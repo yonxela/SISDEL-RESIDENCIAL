@@ -67,6 +67,26 @@ async function run() {
         const page = await newPage({ stepTimeoutMs: 120000 });
         const inside = (code) => page.evaluate(`(async () => { const w = document.querySelector('#frameBox iframe').contentWindow; ${code} })()`);
         const oikos = (js) => inside(`return w.eval(${JSON.stringify(js)});`);
+        // Un clic de VERDAD sobre un elemento de OIKOS (el raton del navegador, no click() por programa). Hace falta donde se comprueba
+        // a donde va el cursor: OIKOS vive en un iframe y Chrome (desde la version 158) no deja que una pagina incrustada tome el foco
+        // por su cuenta, sin un toque de la persona; con click() el boton hace lo suyo pero el cursor se queda fuera, y a quien hace
+        // clic de verdad no le pasa. Devuelve false si en ese punto hay otra cosa encima (asi la prueba dice por que fallo).
+        const clickOikos = async (id) => {
+            const at = await oikos(`(() => {
+                const el = document.getElementById(${JSON.stringify(id)});
+                if (!el) return null;
+                el.scrollIntoView({ block: 'center' });
+                const r = el.getBoundingClientRect(), fr = window.frameElement.getBoundingClientRect();
+                const x = r.left + r.width / 2, y = r.top + r.height / 2;
+                const hit = document.elementFromPoint(x, y);
+                return { x: fr.left + x, y: fr.top + y, hit: !!hit && (hit === el || el.contains(hit)) };
+            })()`);
+            if (!at || !at.hit) return false;
+            await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: at.x, y: at.y });
+            await page.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: at.x, y: at.y, button: 'left', clickCount: 1 });
+            await page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: at.x, y: at.y, button: 'left', clickCount: 1 });
+            return true;
+        };
         const openFinance = async () => {
             await page.goto(`${BASE}/finanzas.html`);
             const state = await page.waitFor(OPENED, 'el Sistema Financiero', 60000);
@@ -321,8 +341,39 @@ async function run() {
         equal('en curso: Pausar y Cancelar envio, y no se puede empezar otro', await panel('running'), ['Enviando recordatorios...', ['Pausar', 'Cancelar envío'], true]);
         equal('en pausa: Continuar y Cancelar envio, y tampoco se empieza otro', await panel('paused', { pausedAt: new Date().toISOString() }), ['Envío en pausa', ['Continuar', 'Cancelar envío', 'Comprobar entregas'], true]);
         equal('detenido por un error: Continuar y Cancelar envio', await panel('error', { errorMessage: 'WhatsApp no responde' }), ['Envío detenido', ['Continuar', 'Cancelar envío', 'Comprobar entregas'], false]);
-        equal('cancelado: no se puede continuar (definitivo) pero si comprobar que llego', (await panel('canceled'))[1], ['Comprobar entregas']);
+        // Desde el 2026-11-27 un envio cancelado sigue con "Continuar con los que faltan": un envio NUEVO solo con quienes quedaron
+        // pendientes o fallaron (antes cancelar era definitivo y no ofrecia nada)
+        equal('cancelado: ofrece Continuar con los que faltan (los pendientes) y comprobar que llego', (await panel('canceled'))[1], ['Continuar con los que faltan (7)', 'Comprobar entregas']);
+        equal('cancelado con fallidos: faltan los pendientes mas los fallidos, y no ofrece reintentar', (await panel('canceled', { pending: 4, failed: 2 }))[1], ['Continuar con los que faltan (6)', 'Comprobar entregas']);
+        equal('cancelado sin nadie pendiente: no hay con quien continuar', (await panel('canceled', { pending: 0, sent: 10 }))[1], ['Comprobar entregas']);
         equal('terminado: comprobar entregas', (await panel('done', { pending: 0, sent: 10 }))[1], ['Comprobar entregas']);
+        // Continuar con los que faltan: el envio nuevo lleva SOLO a los pendientes y fallidos del anterior; a quien ya se le mando no
+        // se le repite, y quien ya no esta en Residentes o no tenia telefono no entra
+        const contIds = await oikos(`reminderSendable((Store.get('residents') || []).filter((r) => r.status !== 'closed' && !r.deleted)).map((r) => String(r.id)).slice(0, 3)`);
+        const contSentBefore = await page.evaluate(`window.__sent.length`);
+        await page.evaluate(`window.__rec = ${JSON.stringify([{ id: contIds[0], status: 'sent' }, { id: contIds[1], status: 'pending' }, { id: contIds[2], status: 'failed' }, { id: 'ya-no-esta', status: 'pending' }, { id: 'sin-telefono', status: 'skipped' }])}; window.__calls.length = 0;`);
+        const contOut = await oikos(`(async () => {
+            const real = { confirm: window.confirm, alert: window.alert };
+            const seen = { confirm: [], alert: [] };
+            window.confirm = (m) => { seen.confirm.push(String(m)); return true; };
+            window.alert = (m) => { seen.alert.push(String(m)); };
+            let wrong = null;
+            try {
+                remCampaign = { id: 'envio-c', status: 'canceled', mode: 'varios', total: 5, sent: 1, failed: 1, skipped: 1, pending: 2, createdAt: new Date().toISOString() };
+                paintReminderBulk();
+                await continueRemCampaign();   // el envio era del otro mensaje: avisa y no manda nada
+                wrong = { alerts: seen.alert.slice(), confirms: seen.confirm.length };
+                seen.alert.length = 0;
+                remCampaign.mode = currentRemMode;
+                await continueRemCampaign();
+            } finally { window.confirm = real.confirm; window.alert = real.alert; }
+            return { wrong, seen, mode: currentRemMode };
+        })()`);
+        const contSent = await page.evaluate(`window.__sent.splice(${contSentBefore})`);
+        record('continuar un envio que era del otro mensaje avisa cual elegir y no manda nada', contIds.length === 3 && contOut.wrong.alerts.length === 1 && /Mensajes varios/.test(contOut.wrong.alerts[0]) && contOut.wrong.confirms === 0, JSON.stringify(contOut.wrong));
+        record('la confirmacion dice a cuantos se manda y a cuantos NO se les repite', contOut.seen.alert.length === 0 && contOut.seen.confirm.length === 1 && /SOLO a los 2 residentes/.test(contOut.seen.confirm[0]) && /A los 1 a los que ya se les mandó NO se les repite/.test(contOut.seen.confirm[0]), JSON.stringify(contOut.seen));
+        equal('y sale UN envio nuevo, enlazado al anterior, solo con el pendiente y el fallido', contSent.map((d) => [d.mode, d.continueOf, d.items.map((it) => it.residentId).sort()]), [[contOut.mode, 'envio-c', [contIds[1], contIds[2]].sort()]]);
+        equal('para saber a quienes les falta lee los destinatarios del envio anterior', await page.evaluate(`window.__calls.map((c) => [c[0], c[1].campaignId])`), [['recipients', 'envio-c']]);
         // Lo que llego de verdad (UltraMsg) y reenviar solo a los que no recibieron
         const delivery = { entregado: 3, enviado: 0, pendiente: 0, en_cola: 0, rechazado: 5, desconocido: 2, sinEnviar: 0, resend: 7, reasons: { temporary_block: 5 }, checkedAt: new Date().toISOString() };
         const withDel = await panel('done', { pending: 0, sent: 10, delivery });
@@ -1748,12 +1799,17 @@ async function run() {
         record('sin ese privilegio ofrece agregarla en su ficha y no muestra el formulario', /no tiene vehículos registrados/.test(mbmNone.sinPrivilegio.text) && mbmNone.sinPrivilegio.add && !mbmNone.sinPrivilegio.form, JSON.stringify(mbmNone.sinPrivilegio));
 
         console.log('\nGasto: boton "Crear nueva categoria"');
-        const catOut = await oikos(`(() => {
+        const catBefore = await oikos(`(() => {
             navigate('accounting'); openModal('modal-expense');
             const d = (id) => document.getElementById(id);
+            return { boton: d('exp-cat-new-btn').offsetParent !== null, abierto: !d('exp-cat-new').classList.contains('hidden') };
+        })()`);
+        await sleep(350);   // la ventana termina de aparecer
+        const catClicked = await clickOikos('exp-cat-new-btn');
+        await sleep(150);
+        const catOut = await oikos(`(() => {
+            const d = (id) => document.getElementById(id);
             const list = () => (Store.get('settings').customExpenseConcepts || []).filter((c) => c === 'Fumigación de Áreas Verdes').length;
-            const before = { boton: d('exp-cat-new-btn').offsetParent !== null, abierto: !d('exp-cat-new').classList.contains('hidden') };
-            d('exp-cat-new-btn').click();
             const opened = [!d('exp-cat-new').classList.contains('hidden'), document.activeElement === d('exp-cat-new-name')];
             d('exp-cat-new-name').value = '  Fumigación de   Áreas Verdes ';
             const enter = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true });
@@ -1766,9 +1822,9 @@ async function run() {
             d('exp-concept-input').value = 'fumi'; filterExpCategories();
             const sugerida = [...document.querySelectorAll('#exp-categ-dropdown > div')].map((x) => x.textContent.trim())[0];
             closeModal('modal-expense');
-            return { before, opened, created, aviso, again, sugerida };
+            return { opened, created, aviso, again, sugerida };
         })()`);
-        equal('el Gasto trae el boton y el recuadro empieza cerrado; el boton lo abre con el foco en el nombre', [catOut.before, catOut.opened], [{ boton: true, abierto: false }, [true, true]]);
+        equal('el Gasto trae el boton y el recuadro empieza cerrado; el boton (con un clic de verdad) lo abre con el foco en el nombre', [catBefore, catClicked, catOut.opened], [{ boton: true, abierto: false }, true, [true, true]]);
         equal('Enter guarda la categoria (sin enviar el gasto) con los espacios limpios y la deja elegida', catOut.created, { enterNoEnvia: true, abierto: false, categoria: 'Fumigación de Áreas Verdes', veces: 1 });
         equal('la misma sin acentos ni mayusculas avisa, se elige la que ya existe y no se repite', [catOut.aviso, catOut.again], ['Ya existe «Fumigación de Áreas Verdes»: al guardar se elige esa.', { categoria: 'Fumigación de Áreas Verdes', veces: 1 }]);
         equal('y sale en las sugerencias de Categoria', catOut.sugerida, 'Fumigación de Áreas Verdes');

@@ -10,6 +10,7 @@ import {
 } from 'firebase/firestore';
 import { getFunctions, connectFunctionsEmulator, httpsCallable } from 'firebase/functions';
 import { PROJECT_ID, EMULATOR, localDate, isoDaysAgo, sha256 } from './lib.mjs';
+import { createPhone } from './telefono-falso.mjs';
 
 const seed = JSON.parse(fs.readFileSync(new URL('./dev-seed.json', import.meta.url), 'utf8'));
 // Catalogo de privilegios (el mismo archivo que cargan las paginas)
@@ -844,6 +845,48 @@ async function run() {
     equal('QR: cancela su alerta desde el telefono', (await qrCall('panicDevice', { action: 'cancel', c: A, v: 'u-ana', secret: qrLink.secret, alertId: qrAlert.alert.id })).alert.status, 'CANCELLED');
     equal('QR: desvincular el telefono', (await qrCall('panicDevice', { action: 'unlink', c: A, v: 'u-ana', secret: qrLink.secret })).ok, true);
     equal('QR: desvinculado ya no envia alertas', (await qrCall('panicDevice', { action: 'alert', c: A, v: 'u-ana', secret: qrLink.secret })).relink, true);
+    // ───────── Ingreso facil: entrar con el Face ID o la huella del telefono, o con el ingreso recordado (ver test-ingreso-facil.mjs) ─────────
+    console.log('\nIngreso facil (Face ID, huella o ingreso recordado)');
+    {
+        const easy = (c, data) => httpsCallable(c.functions, 'easyLogin')(data).then((r) => r.data);
+        const easyErr = async (p) => { try { await p; return 'sin error'; } catch (e) { return String(e.code || e.message).replace(/^functions\//, ''); } };
+        const PAGE = 'http://localhost:5050'; // la pagina de los emuladores (la llave queda atada a "localhost")
+        // Un telefono de mentira que firma como el Face ID de uno de verdad (telefono-falso.mjs)
+        const phone = createPhone({ origin: PAGE, rpId: 'localhost' });
+        equal('facil: sin sesion no se activa nada', [await easyErr(easy(nobody, { action: 'options', origin: PAGE })), await easyErr(easy(nobody, { action: 'remember' }))], ['unauthenticated', 'unauthenticated']);
+        const options = await easy(ana, { action: 'options', origin: PAGE });
+        equal('facil: al vecino, recien entrado con su clave, se le ofrecen el Face ID y recordar', [options.ok, options.biometria, options.recordar, options.name, options.publicKey.rp.id, options.publicKey.authenticatorSelection.userVerification], [true, true, true, 'Ana García', 'localhost', 'required']);
+        equal('facil: al guardia y al administrador, solo el Face ID o la huella', [(await easy(guard, { action: 'options', origin: PAGE })).recordar, (await easy(admin, { action: 'options', origin: PAGE })).recordar], [false, false]);
+        const registered = await easy(ana, { action: 'register', credential: phone.wire(await phone.create({ publicKey: phone.optionsFromServer(options.publicKey) })) });
+        equal('facil: Ana activa el Face ID de su telefono', [registered.ok, registered.kind], [true, 'biometria']);
+        const signNow = async () => phone.wire(await phone.get({ publicKey: phone.optionsFromServer((await easy(nobody, { action: 'challenge', origin: PAGE })).publicKey) }));
+        const signed = await signNow();
+        const entered = await easy(nobody, { action: 'enter', credential: signed });
+        equal('facil: la proxima vez entra con el Face ID, sin clave: la misma sesion', [entered.success, entered.role, entered.redirect, entered.via, entered.session.userId, entered.session.condominioId, 'code' in entered.session], [true, 'vecino', 'vecino.html', 'biometria', 'u-ana', A, false]);
+        const byFace = client();
+        await signInWithCustomToken(byFace.auth, entered.token);
+        await allowed('facil: con esa sesion lee su propia ficha', () => getDoc(rref(byFace, 'usuarios', 'u-ana')));
+        await denied('facil: y nada que no le toque (los codigos)', () => getDocs(query(collection(byFace.db, 'codigos'), where('condominioId', '==', A))));
+        equal('facil: la misma firma copiada no vuelve a entrar', (await easy(nobody, { action: 'enter', credential: signed })).success, false);
+        const stranger = createPhone({ origin: PAGE, rpId: 'localhost' });
+        await stranger.create({ publicKey: { challenge: Buffer.alloc(32), user: { id: Buffer.from(`${A}/u-admin`) } } });
+        const strangerSigned = stranger.wire(await stranger.get({ publicKey: stranger.optionsFromServer((await easy(nobody, { action: 'challenge', origin: PAGE })).publicKey) }));
+        equal('facil: un telefono que no se dio de alta no entra como el administrador', (await easy(nobody, { action: 'enter', credential: strangerSigned })).success, false);
+        const evil = createPhone({ origin: 'https://garita.app.evil.com', rpId: 'localhost' });
+        const evilOptions = await easy(ana, { action: 'options', origin: PAGE });
+        equal('facil: un alta pedida desde otra pagina se rechaza', (await easy(ana, { action: 'register', credential: evil.wire(await evil.create({ publicKey: evil.optionsFromServer(evilOptions.publicKey) })) })).ok, false);
+        const remembered = await easy(ana, { action: 'remember' });
+        const byToken = await easy(nobody, { action: 'token', c: A, token: remembered.token });
+        equal('facil: el vecino sin Face ID pide recordar su ingreso y entra con un toque', [remembered.ok, byToken.success, byToken.via, byToken.session.userId], [true, true, 'recordado', 'u-ana']);
+        equal('facil: el guardia no puede pedir que se recuerde su ingreso', (await easy(guard, { action: 'remember' })).reason, 'rol');
+        equal('facil: una clave al azar inventada no entra', (await easy(nobody, { action: 'token', c: A, token: 'x'.repeat(43) })).success, false);
+        await denied('facil: nadie lee los telefonos desde el navegador (ni el administrador)', () => getDocs(rcol(admin, 'ingreso_dispositivos')));
+        await denied('facil: ni el propio vecino', () => getDocs(rcol(ana, 'ingreso_dispositivos')));
+        await denied('facil: ni los escribe', () => setDoc(rref(ana, 'ingreso_dispositivos', 'x'), { userId: 'u-admin', kind: 'recordado', codeHash: 'x' }));
+        equal('facil: quitarlo del telefono lo anula', [(await easy(nobody, { action: 'forget', c: A, key: remembered.token })).ok, (await easy(nobody, { action: 'token', c: A, token: remembered.token })).gone], [true, true]);
+        equal('facil: y quitar el Face ID tambien', [(await easy(nobody, { action: 'forget', c: A, key: phone.state.lastCreated })).ok, (await easy(nobody, { action: 'enter', credential: await signNow() })).gone], [true, true]);
+        await deleteApp(byFace.app);
+    }
     // Entregar la clave con el QR: la oficina la activa (con su sesion y "Ver y cambiar codigos") y el vecino la ve una sola vez
     const delivery = (c, data) => httpsCallable(c.functions, 'panicCodeDelivery')(data).then((r) => r.data);
     const callErr = async (p) => { try { await p; return 'sin error'; } catch (e) { return String(e.code || e.message).replace(/^functions\//, ''); } };

@@ -14,6 +14,8 @@ setGlobalOptions({
 });
 
 const { login, verifyAccessCode, confirmOwnCode } = require('./src/auth');
+// Ingreso facil: entrar con el Face ID, la huella o el PIN del telefono (o, el vecino sin nada de eso, con la clave recordada)
+const { easyLogin } = require('./src/ingreso-facil');
 const { deleteCondominio, renameCondominio, renameAdmin } = require('./src/condominios');
 // Bancos: cambiar la cuenta favorita con el codigo del administrador (src/bancos.js)
 const { setFavoriteBank } = require('./src/bancos');
@@ -37,7 +39,7 @@ const { pushDevice, onMessagePush, residentMessages } = require('./src/avisos-pu
 const { auditUsers, auditVehicles, auditFinanceResidents, auditFinanceMovements, auditFinanceSettings, auditBankAccounts, auditBankMovements, auditPanicConfig, auditVecinoConfig } = require('./src/bitacora');
 
 module.exports = {
-    login, verifyAccessCode, confirmOwnCode, deleteCondominio, renameCondominio, renameAdmin, setFavoriteBank, anprWebhook,
+    login, verifyAccessCode, confirmOwnCode, easyLogin, deleteCondominio, renameCondominio, renameAdmin, setFavoriteBank, anprWebhook,
     startReminderCampaign, controlReminderCampaign, sendReminderTest, sendReminderOne, sendAccessCode, checkWhatsAppConnection, reconcileReminderCampaign, resendReminderCampaign, processReminderQueue,
     whatsappWebhook, sendChatMessage, markChatRead, loadChatHistory,
     onFinanceMovement, onFinanceSettings, dailyFinance,

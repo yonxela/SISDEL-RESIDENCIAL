@@ -51,6 +51,33 @@ async function findUserByCode(code) {
     };
 }
 
+// Abre la sesion de un usuario de condominio ya identificado (por su clave o por el ingreso facil de su telefono, ver
+// ingreso-facil.js): revisa que pueda entrar (condominio activo, usuario activo y alguna pagina que le toque) y arma la respuesta
+// del login. Devuelve { ok: true, result } o { ok: false, outcome, error }. La clave solo viaja en la sesion si se escribio.
+async function openSession(user, condo, { code } = {}) {
+    if (!user || !CONDO_ROLES.includes(user.role)) return { ok: false, outcome: 'bad_role', error: 'Código de acceso no válido' };
+    if (!condo || condo.active !== true) return { ok: false, outcome: 'condo_inactive', error: 'El condominio no está activo' };
+    if (user.active === false) return { ok: false, outcome: 'user_inactive', error: 'Usuario inactivo. Contacte al administrador.' };
+    const redirect = privilegios.landing(user.role, user.privilegios);
+    if (!redirect) return { ok: false, outcome: 'no_access', error: 'Su usuario no tiene accesos asignados. Contacte al administrador.' };
+
+    const token = await auth.createCustomToken(user.id, { role: user.role, condominioId: user.condominioId });
+    const session = {
+        role: user.role, userId: user.id, userName: user.name, userCasa: user.casa || '',
+        condominioId: user.condominioId, condominioName: condo.name,
+        // Solo las diferencias con los privilegios de su rol; el navegador calcula el resto (privilegios.js)
+        privilegios: privilegios.cleanOverrides(user.privilegios), cargo: user.cargo || ''
+    };
+    if (code) session.code = code;
+    return {
+        ok: true,
+        result: {
+            success: true, token, role: user.role, redirect, session,
+            user: { id: user.id, name: user.name, role: user.role, casa: user.casa || '', condominioId: user.condominioId }
+        }
+    };
+}
+
 const login = onCall(async (request) => {
     const code = normalizeCode(request.data?.code);
     const ip = clientIp(request.rawRequest);
@@ -85,34 +112,14 @@ const login = onCall(async (request) => {
         return { success: false, error: 'Código de acceso no válido' };
     }
     const { user, condo } = found;
-    if (!condo || condo.active !== true) {
-        log('condo_inactive', { condominioId: user.condominioId });
-        return { success: false, error: 'El condominio no está activo' };
+    const opened = await openSession(user, condo, { code });
+    if (!opened.ok) {
+        log(opened.outcome, { condominioId: user.condominioId, userId: user.id, role: user.role });
+        return { success: false, error: opened.error };
     }
-    if (user.active === false) {
-        log('user_inactive', { condominioId: user.condominioId, userId: user.id });
-        return { success: false, error: 'Usuario inactivo. Contacte al administrador.' };
-    }
-    const redirect = privilegios.landing(user.role, user.privilegios);
-    if (!redirect) {
-        log('no_access', { condominioId: user.condominioId, userId: user.id, role: user.role });
-        return { success: false, error: 'Su usuario no tiene accesos asignados. Contacte al administrador.' };
-    }
-
-    const token = await auth.createCustomToken(user.id, { role: user.role, condominioId: user.condominioId });
     await rateLimit.reset('login', ip);
     log('ok', { role: user.role, condominioId: user.condominioId, userId: user.id });
-
-    return {
-        success: true, token, role: user.role, redirect,
-        session: {
-            role: user.role, userId: user.id, userName: user.name, userCasa: user.casa || '',
-            condominioId: user.condominioId, condominioName: condo.name, code,
-            // Solo las diferencias con los privilegios de su rol; el navegador calcula el resto (privilegios.js)
-            privilegios: privilegios.cleanOverrides(user.privilegios), cargo: user.cargo || ''
-        },
-        user: { id: user.id, name: user.name, role: user.role, casa: user.casa || '', condominioId: user.condominioId }
-    };
+    return opened.result;
 });
 
 // Garita: valida el codigo que presenta una persona, sin exponer la lista de codigos
@@ -185,4 +192,4 @@ const confirmOwnCode = onCall(async (request) => {
     return { ok: true };
 });
 
-module.exports = { login, verifyAccessCode, confirmOwnCode };
+module.exports = { login, verifyAccessCode, confirmOwnCode, openSession, CONDO_ROLES };

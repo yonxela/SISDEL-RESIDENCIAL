@@ -402,6 +402,7 @@ condominios/{condoId}
     alertas_panico/{id}             boton de panico de vecinos y guardias
     emergencia/{userId}             contactos de emergencia del vecino
     panico_dispositivos/{huella}    telefonos vinculados al QR de panico de cada vecino (solo el servidor)
+    ingreso_dispositivos/{huella}   ingreso facil: la llave publica del telefono de cada usuario (Face ID, huella o PIN) o la huella de su ingreso recordado (solo el servidor)
     panico_config/general           Configuracion > Boton de panico: telefonos de la garita y la PNC que reciben cada alerta y los textos del aviso (panico.configurar; con bitacora)
     panico_config/entregas          entrega general de claves con el QR de panico (solo el servidor)
     push_dispositivos/{huella}      telefonos con los avisos al celular activados (direccion del servicio de avisos y llaves; solo el servidor)
@@ -410,7 +411,7 @@ mensajes_globales/{msgId}   mensajes del master para todos
 camera_logs_huerfanos/      lecturas de cámara sin condominio válido
 whatsapp_sin_asignar/       mensajes de WhatsApp de números que no son de ningún usuario (solo el master los lee)
 whatsapp_estados/           palomitas de WhatsApp de mensajes que no están en ningún chat (p. ej. recordatorios con plantilla); solo el master
-_privado/                   solo servidor (huella del código master, límites de intentos, llaves de los avisos al celular en _privado/push)
+_privado/                   solo servidor (huella del código master, límites de intentos, llaves de los avisos al celular en _privado/push, sello de los retos del ingreso fácil en _privado/ingreso)
 ```
 
 Los códigos de acceso no se guardan dentro del usuario. Así un guardia o un vecino no puede leer el código del administrador.

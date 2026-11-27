@@ -1014,13 +1014,20 @@ const SISDEL = (() => {
     // ══════════════════════════════════
     async function login(code) {
         const trimmed = normalizeCode(code);
-        const { auth, functions } = services();
+        const { functions } = services();
         const startedAt = performance.now();
 
         const result = await functions.httpsCallable('login')({ code: trimmed });
+        return openSession(result.data, startedAt);
+    }
+
+    // Abre en esta pestana la sesion que devolvio el servidor: la del login con la clave o la del ingreso facil (ingreso-facil.js:
+    // Face ID, huella o la clave recordada del telefono, funcion easyLogin). startedAt: cuando se empezo a pedir, para los tiempos
+    async function openSession(data, startedAt = performance.now()) {
         const callableMs = Math.round(performance.now() - startedAt);
-        const data = result.data || {};
-        if (!data.success) return { success: false, error: data.error || 'Código de acceso no válido' };
+        data = data || {};
+        if (!data.success) return { ...data, success: false, error: data.error || 'Código de acceso no válido' };
+        const { auth } = services();
 
         // La sesion vive solo en esta pestana, igual que sessionStorage
         await auth.setPersistence(firebase.auth.Auth.Persistence.SESSION);
@@ -1124,6 +1131,8 @@ const SISDEL = (() => {
         const fresh = await refreshAccess();
         if (!fresh.ok) { clearSession(); window.location.href = 'index.html'; return null; }
         const current = getSession();
+        // Salio mientras se comprobaba su acceso (toco Salir apenas abrio la pagina): ya no hay sesion
+        if (!current) { window.location.href = 'index.html'; return null; }
         if (page) {
             const entry = PRIV.PAGES.find((p) => p.page === page);
             if (!entry || !PRIV.canEnter(current.role, current.privilegios, entry)) {
@@ -1305,7 +1314,7 @@ const SISDEL = (() => {
         createCameraLog, getCameraLogsToday, getCameraLogsBetween, subscribeCameraLogs,
         createExit, getExitsBetween, getExitsToday,
         createAccess, getAccessBetween, getFirstAccessAt,
-        login, getSession, logout, requireAuth, reportPageLoad, localToday,
+        login, openSession, getSession, logout, requireAuth, reportPageLoad, localToday,
         showToast, copyText, copyButton, formatDate, formatDateTime, getRoleName, getPaymentBadge, confirmDialog, seedDemoData
     };
 })();

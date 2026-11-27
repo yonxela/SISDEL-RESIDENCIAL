@@ -87,6 +87,34 @@
                         <p class="form-subtitle">Condominium Management Portal</p>
                     </div>
 
+                    <!-- Ingreso facil (ingreso-facil.js): si este equipo ya lo activo, el boton para entrar con su Face ID, su huella
+                         o el ingreso recordado, sin escribir la clave. El formulario de la clave sigue debajo -->
+                    <div id="easyBox" class="easy-box" style="display:none;">
+                        <p class="easy-who"><strong id="easyName"></strong><span id="easyCondo"></span></p>
+                        <button type="button" class="btn btn-primary easy-btn" id="easyBtn">
+                            <svg id="easyIconFace" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                                stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                <path d="M4 8V6a2 2 0 0 1 2-2h2" />
+                                <path d="M16 4h2a2 2 0 0 1 2 2v2" />
+                                <path d="M20 16v2a2 2 0 0 1-2 2h-2" />
+                                <path d="M8 20H6a2 2 0 0 1-2-2v-2" />
+                                <path d="M9 9.5v1" />
+                                <path d="M15 9.5v1" />
+                                <path d="M12 9.5v3h-1" />
+                                <path d="M9 15.5a4 4 0 0 0 6 0" />
+                            </svg>
+                            <svg id="easyIconSaved" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                                stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="display:none;">
+                                <rect x="6" y="2" width="12" height="20" rx="2.5" />
+                                <path d="M9.5 12l2 2 3.5-4" />
+                            </svg>
+                            <span id="easyBtnText">Entrar</span>
+                            <span id="easySpinner" style="display:none;" class="spinner"></span>
+                        </button>
+                        <p class="easy-note" id="easyNote"></p>
+                        <div class="easy-sep"><span>o escriba su clave</span></div>
+                    </div>
+
                     <form id="loginForm">
                         <div class="form-group">
                             <label for="accessCode"
@@ -119,12 +147,48 @@
                         </button>
                     </form>
 
+                    <div class="easy-links">
+                        <button type="button" class="easy-link" id="easyForget" style="display:none;">Quitar el ingreso fácil de este equipo</button>
+                        <button type="button" class="easy-link" id="easyOffer" style="display:none;">Entrar más fácil la próxima vez</button>
+                    </div>
+
                     <div class="auth-footer-inner">
                         <span>Terminal ID: 482-A</span>
                         <a href="#">Forgot Code?</a>
                     </div>
                 </div>
             </section>
+        </div>
+
+        <!-- Despues de entrar con la clave: la pregunta para entrar mas facil la proxima vez (Face ID, huella o recordar el ingreso) -->
+        <div class="modal-overlay" id="modalEasy" style="display:none;">
+            <div class="modal easy-modal" role="dialog" aria-modal="true" aria-labelledby="easyAskTitle">
+                <div class="modal-header">
+                    <h3 id="easyAskTitle">Entrar más fácil la próxima vez</h3>
+                    <button type="button" class="btn btn-ghost btn-icon modal-close" id="easyAskClose" title="Ahora no">&times;</button>
+                </div>
+                <div class="easy-ask-icon" aria-hidden="true">
+                    <svg width="56" height="56" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"
+                        stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M4 8V6a2 2 0 0 1 2-2h2" />
+                        <path d="M16 4h2a2 2 0 0 1 2 2v2" />
+                        <path d="M20 16v2a2 2 0 0 1-2 2h-2" />
+                        <path d="M8 20H6a2 2 0 0 1-2-2v-2" />
+                        <path d="M9 9.5v1" />
+                        <path d="M15 9.5v1" />
+                        <path d="M12 9.5v3h-1" />
+                        <path d="M9 15.5a4 4 0 0 0 6 0" />
+                    </svg>
+                </div>
+                <p class="easy-ask-text" id="easyAskText"></p>
+                <p class="easy-ask-small" id="easyAskSmall"></p>
+                <p class="easy-ask-error" id="easyAskError" style="display:none;"></p>
+                <div class="easy-ask-actions">
+                    <button type="button" class="btn btn-primary" id="easyAskYes">Sí, activar</button>
+                    <button type="button" class="btn btn-ghost easy-alt" id="easyAskAlt" style="display:none;">Mejor recordar mi ingreso en este equipo</button>
+                    <button type="button" class="btn btn-ghost" id="easyAskNo">No, gracias</button>
+                </div>
+            </div>
         </div>
 
         <footer class="page-footer-nav">
@@ -148,8 +212,9 @@
     <script src="https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/12.19.0/firebase-functions-compat.js"></script>
     <script src="firebase-client.js?v=20260929"></script>
-    <script src="privilegios.js?v=20261130b"></script>
-    <script src="sisdel-core.js?v=20261130b"></script>
+    <script src="privilegios.js?v=20261130c"></script>
+    <script src="sisdel-core.js?v=20261130c"></script>
+    <script src="ingreso-facil.js?v=20261130c"></script>
     <script src="rondas-core.js?v=20261125a"></script>
     <script src="avisos-push.js?v=20261124a"></script>
     <script>
@@ -220,8 +285,188 @@
                 moonIcon.style.display = isLight ? 'none' : 'block';
             });
 
-            // El formulario de ingreso es lo primero que se ve: el cursor queda en el campo del codigo
-            accessCodeInput.focus();
+            // ─── Ingreso facil (ingreso-facil.js; pedido del usuario el 2026-11-27) ───────────────────────────────────────────
+            // Si este equipo ya lo activo: el boton para entrar con su Face ID, su huella o el ingreso recordado. Si no, despues de
+            // entrar con la clave se pregunta si lo quiere para la proxima vez. El Master siempre entra con su clave.
+            const $ = (id) => document.getElementById(id);
+            const show = (el, on) => { el.style.display = on ? '' : 'none'; };
+            const easy = SisdelIngresoFacil.create({
+                call: (data) => window.sisdelFirebase.functions.httpsCallable('easyLogin')(data).then((r) => r.data)
+            });
+            const shake = () => { loginCard.classList.add('shake'); setTimeout(() => loginCard.classList.remove('shake'), 500); };
+
+            function paintEasy() {
+                const h = easy.hint();
+                show($('easyBox'), !!h);
+                show($('easyForget'), !!h);
+                // Quien dijo "No, gracias" puede pedirlo despues desde aqui
+                show($('easyOffer'), !h && easy.declined());
+                if (!h) return;
+                const bio = h.kind === 'biometria';
+                $('easyName').textContent = h.name || 'Su usuario';
+                $('easyCondo').textContent = h.condo;
+                $('easyBtnText').textContent = bio ? `Entrar con ${easy.label.method}` : 'Entrar sin escribir la clave';
+                show($('easyIconFace'), bio);
+                show($('easyIconSaved'), !bio);
+                $('easyNote').textContent = bio ? '' : 'Este equipo recuerda su ingreso.';
+            }
+            paintEasy();
+            if (easy.hint()) {
+                // El reto para entrar se pide por adelantado: al tocar el boton, la ventana del telefono sale de inmediato
+                easy.prefetch();
+                setInterval(() => { if (!document.hidden) easy.prefetch(); }, 3.5 * 60 * 1000);
+            } else {
+                // Sin ingreso facil, el formulario de la clave es lo primero: el cursor queda en el campo (con el, no: en el
+                // telefono el teclado taparia el boton)
+                accessCodeInput.focus();
+            }
+
+            // La pregunta despues de entrar con la clave. Se cumple cuando la persona decide (o cierra la ventana)
+            function askEasy(offer, logged) {
+                return new Promise((resolve) => {
+                    const modal = $('modalEasy');
+                    const yes = $('easyAskYes');
+                    const alt = $('easyAskAlt');
+                    const no = $('easyAskNo');
+                    const errorBox = $('easyAskError');
+                    let mode = offer.biometria ? 'biometria' : 'recordado';
+                    let busy = false;
+                    let failed = false; // ya hubo un intento que no salio
+                    const setBusy = (on) => { busy = on; [yes, alt, no, $('easyAskClose')].forEach((b) => { b.disabled = on; }); };
+                    const paint = () => {
+                        if (mode === 'biometria') {
+                            $('easyAskText').textContent = `¿Quiere entrar la próxima vez con ${easy.label.long}, sin escribir su clave?`;
+                            $('easyAskSmall').textContent = `Actívelo solo en su propio equipo. Su cara o su huella nunca salen de ${easy.label.where}. Si le cambian la clave, se desactiva solo.`;
+                            yes.textContent = `Sí, activar ${easy.label.method}`;
+                        } else {
+                            $('easyAskText').textContent = '¿Quiere que este equipo recuerde su ingreso? La próxima vez entrará con un toque, sin escribir su clave.';
+                            $('easyAskSmall').textContent = 'Hágalo solo en SU teléfono: quien lo tenga en la mano podrá entrar como usted. Se desactiva si le cambian la clave o si pasa 90 días sin entrar.';
+                            yes.textContent = 'Sí, recordar en este equipo';
+                            show(alt, false);
+                        }
+                    };
+                    const finish = () => { modal.style.display = 'none'; yes.onclick = alt.onclick = no.onclick = $('easyAskClose').onclick = null; resolve(); };
+                    const fail = async (result) => {
+                        failed = true;
+                        errorBox.textContent = result.error || 'No se pudo activar.';
+                        show(errorBox, true);
+                        if (mode === 'biometria') {
+                            // Otro intento necesita otro reto del servidor; el vecino puede, en cambio, pedir que se recuerde su ingreso
+                            const again = await easy.prepare();
+                            if (again && again.biometria) yes.textContent = 'Intentar de nuevo';
+                            else if (offer.recordar) { mode = 'recordado'; paint(); }
+                            else return finish();
+                            show(alt, !!offer.recordar && mode === 'biometria');
+                        }
+                        no.textContent = 'Continuar sin activar';
+                        setBusy(false);
+                    };
+                    const run = async (which) => {
+                        if (busy) return;
+                        setBusy(true);
+                        show(errorBox, false);
+                        // activate() abre la ventana del telefono (Face ID, huella): tiene que salir pegada a este toque
+                        const result = which === 'biometria' ? await easy.activate(logged) : await easy.remember(logged);
+                        if (!result.ok) return fail(result);
+                        SISDEL.showToast(which === 'biometria'
+                            ? `Listo: la próxima vez entre con ${easy.label.method}.`
+                            : 'Listo: la próxima vez entre con un toque, sin escribir su clave.', 'success');
+                        finish();
+                    };
+                    yes.onclick = () => run(mode);
+                    alt.onclick = () => { mode = 'recordado'; paint(); show(errorBox, false); };
+                    no.onclick = () => {
+                        // "Continuar sin activar" (despues de un intento fallido) no es un "no": se vuelve a preguntar la proxima vez
+                        if (!failed) {
+                            easy.decline();
+                            SISDEL.showToast('De acuerdo. Si cambia de idea, en la pantalla de ingreso toque «Entrar más fácil la próxima vez».', 'info');
+                        }
+                        finish();
+                    };
+                    $('easyAskClose').onclick = finish; // la X: ahora no (se pregunta en el siguiente ingreso)
+                    no.textContent = 'No, gracias';
+                    show(alt, false);
+                    show(errorBox, false);
+                    setBusy(false);
+                    paint();
+                    modal.style.display = 'flex';
+                    yes.focus();
+                });
+            }
+            async function offerEasyLogin() {
+                try {
+                    const logged = SISDEL.getSession();
+                    if (!logged || logged.role === 'master' || easy.hint() || easy.declined()) return;
+                    // Que se le puede ofrecer se sabe sin el servidor: la pregunta sale de inmediato y, mientras la persona la lee,
+                    // se pide al servidor lo necesario para activar
+                    const offer = await easy.offerFor(logged);
+                    if (!offer) return;
+                    easy.prepare();
+                    await askEasy(offer, logged);
+                } catch (err) {
+                    console.warn('ingreso facil:', err); // sin esto el ingreso sigue igual
+                }
+            }
+
+            // Lo que sigue a un ingreso correcto, con la clave o con el ingreso facil
+            async function afterLogin(result, { offer }) {
+                const userName = result.user ? result.user.name : 'Administrador Master';
+                SISDEL.showToast(`Bienvenido, ${userName}`, 'success');
+                // Primero los avisos (la pregunta del permiso tiene que salir pegada al toque de Ingresar), despues el ingreso facil
+                // y al final la ubicacion
+                await enableNoticesAtLogin();
+                if (offer) await offerEasyLogin();
+                await askLocationAtLogin();
+                // Si venia de otro modulo (por ejemplo RONDIN) y su usuario puede entrar, vuelve ahi
+                let target = result.redirect;
+                const next = new URLSearchParams(window.location.search).get('next');
+                const entry = SISDEL.PRIV.PAGES.find((p) => p.page === next);
+                const logged = SISDEL.getSession();
+                if (entry && logged && logged.role !== 'master' && SISDEL.PRIV.canEnter(logged.role, logged.privilegios, entry)) target = entry.page;
+                // Desde un aviso del celular (sw-avisos.js): despues de entrar, el portal abre los mensajes
+                if (target === 'vecino.html' && new URLSearchParams(window.location.search).get('abrir') === 'mensajes') target += '#mensajes';
+                setTimeout(() => {
+                    window.location.href = target;
+                }, 500);
+            }
+
+            // El boton del ingreso facil
+            $('easyBtn').addEventListener('click', async () => {
+                const btn = $('easyBtn');
+                if (btn.disabled) return;
+                btn.disabled = true;
+                show($('easySpinner'), true);
+                const startedAt = performance.now();
+                let result = null;
+                try {
+                    // enter() abre la ventana del telefono (Face ID, huella): tiene que salir pegada a este toque
+                    const data = await easy.enter();
+                    result = data.success ? await SISDEL.openSession(data, startedAt) : data;
+                } catch (err) {
+                    console.error('Ingreso facil:', err);
+                    result = { success: false, error: 'Error de conexión remota' };
+                }
+                if (result.success) return afterLogin(result, { offer: false });
+                shake();
+                SISDEL.showToast(result.error || 'No se pudo entrar. Escriba su clave.', result.canceled ? 'warning' : 'error');
+                btn.disabled = false;
+                show($('easySpinner'), false);
+                paintEasy(); // si el servidor ya no reconoce este equipo, el boton se va y queda el formulario de la clave
+                if (!easy.hint()) accessCodeInput.focus();
+            });
+            $('easyForget').addEventListener('click', async () => {
+                if (!confirm('¿Quitar el ingreso fácil de este equipo? Para entrar tendrá que escribir su clave.')) return;
+                await easy.forget();
+                paintEasy();
+                SISDEL.showToast('Listo: este equipo ya no entra solo.', 'success');
+                accessCodeInput.focus();
+            });
+            $('easyOffer').addEventListener('click', () => {
+                easy.wantAgain();
+                paintEasy();
+                SISDEL.showToast('Listo. Escriba su clave y entre: al entrar se le preguntará.', 'info');
+                accessCodeInput.focus();
+            });
 
             // --- Auth Logic ---
             loginForm.addEventListener('submit', async (e) => {
@@ -237,36 +482,19 @@
                 try {
                     const result = await SISDEL.login(code);
                     if (result.success) {
-                        const userName = result.user ? result.user.name : 'Administrador Master';
-                        SISDEL.showToast(`Bienvenido, ${userName}`, 'success');
-                        // Primero los avisos (la pregunta del permiso tiene que salir pegada al toque de Ingresar) y despues la ubicacion
-                        await enableNoticesAtLogin();
-                        await askLocationAtLogin();
-                        // Si venia de otro modulo (por ejemplo RONDIN) y su usuario puede entrar, vuelve ahi
-                        let target = result.redirect;
-                        const next = new URLSearchParams(window.location.search).get('next');
-                        const entry = SISDEL.PRIV.PAGES.find((p) => p.page === next);
-                        const logged = SISDEL.getSession();
-                        if (entry && logged && logged.role !== 'master' && SISDEL.PRIV.canEnter(logged.role, logged.privilegios, entry)) target = entry.page;
-                        // Desde un aviso del celular (sw-avisos.js): despues de entrar, el portal abre los mensajes
-                        if (target === 'vecino.html' && new URLSearchParams(window.location.search).get('abrir') === 'mensajes') target += '#mensajes';
-                        setTimeout(() => {
-                            window.location.href = target;
-                        }, 500);
+                        await afterLogin(result, { offer: true });
                     } else {
-                        loginCard.classList.add('shake');
                         SISDEL.showToast(result.error || 'Acceso denegado', 'error');
                         btnSubmit.disabled = false;
                         if (loadingSpinner) loadingSpinner.style.display = 'none';
-                        setTimeout(() => loginCard.classList.remove('shake'), 500);
+                        shake();
                     }
                 } catch (err) {
                     console.error("Login Error:", err);
-                    loginCard.classList.add('shake');
                     SISDEL.showToast("Error de conexión remota", 'error');
                     btnSubmit.disabled = false;
                     if (loadingSpinner) loadingSpinner.style.display = 'none';
-                    setTimeout(() => loginCard.classList.remove('shake'), 500);
+                    shake();
                 }
             });
         });
@@ -287,6 +515,33 @@
                 transform: rotate(360deg);
             }
         }
+
+        /* Ingreso facil: el boton grande (Face ID, huella o ingreso recordado) arriba del formulario de la clave */
+        .easy-box { margin-bottom: 1.25rem; }
+        .easy-who { margin: 0 0 0.75rem; text-align: center; color: #fff; line-height: 1.35; }
+        .easy-who strong { display: block; font-size: 1.15rem; font-weight: 700; overflow-wrap: anywhere; }
+        .easy-who span { display: block; font-size: 0.85rem; color: rgba(255, 255, 255, 0.65); overflow-wrap: anywhere; }
+        .easy-btn { width: 100%; min-height: 60px; font-size: 1.15rem; font-weight: 700; gap: 0.6rem; background: linear-gradient(135deg, #10b981, #059669); border-color: transparent; }
+        .easy-btn:hover { background: linear-gradient(135deg, #34d399, #10b981); }
+        .easy-btn:disabled { opacity: 0.7; }
+        .easy-note { margin: 0.5rem 0 0; text-align: center; font-size: 0.8rem; color: rgba(255, 255, 255, 0.6); }
+        .easy-note:empty { display: none; }
+        .easy-sep { display: flex; align-items: center; gap: 0.75rem; margin-top: 1.25rem; color: rgba(255, 255, 255, 0.5); font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.05em; }
+        .easy-sep::before, .easy-sep::after { content: ''; flex: 1; height: 1px; background: rgba(255, 255, 255, 0.15); }
+        .easy-links { display: flex; flex-direction: column; align-items: center; gap: 0.25rem; margin-top: 1rem; }
+        .easy-link { background: none; border: 0; padding: 0.35rem 0.5rem; font: inherit; font-size: 0.85rem; color: var(--primary-light); text-decoration: underline; cursor: pointer; }
+        .easy-link:hover { color: #fff; }
+        /* La pregunta despues de entrar con la clave */
+        .easy-modal { max-width: 440px; padding: 1.5rem; }
+        .easy-modal h3 { margin: 0; font-size: 1.2rem; }
+        .easy-ask-icon { display: flex; justify-content: center; margin: 0.75rem 0; color: #10b981; }
+        .easy-ask-text { margin: 0 0 0.75rem; font-size: 1.05rem; font-weight: 600; line-height: 1.45; color: var(--text-primary); }
+        .easy-ask-small { margin: 0 0 1rem; font-size: 0.85rem; line-height: 1.5; color: var(--text-muted); }
+        .easy-ask-error { margin: 0 0 1rem; padding: 0.65rem 0.8rem; border-radius: 10px; font-size: 0.85rem; line-height: 1.45; background: var(--danger-bg); color: #fca5a5; border: 1px solid rgba(239, 68, 68, 0.35); }
+        body.light-mode .easy-ask-error { color: #b91c1c; }
+        .easy-ask-actions { display: flex; flex-direction: column; gap: 0.5rem; }
+        .easy-ask-actions .btn { width: 100%; min-height: 50px; font-size: 1rem; }
+        .easy-ask-actions .easy-alt { border: 1px solid var(--border-strong); }
     </style>
 </body>
 

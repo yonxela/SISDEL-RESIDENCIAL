@@ -883,6 +883,12 @@ service cloud.firestore {
       match /panico_dispositivos/{deviceId} {
         allow read, write: if false;
       }
+      // Ingreso facil (entrar con el Face ID, la huella o el PIN del telefono, o con el ingreso recordado del vecino): la llave
+      // publica de cada telefono, o la huella de su clave al azar, con la huella de la clave de acceso con que se activo. Con
+      // ellas se abre una sesion: solo la funcion easyLogin las lee y escribe
+      match /ingreso_dispositivos/{deviceId} {
+        allow read, write: if false;
+      }
       // Entrega de la clave de acceso con el QR de panico (una sola vez, la activa la oficina): quien la activo, hasta cuando, cuando
       // se vio y en que telefono, con la historia de cada entrega; nunca la clave. Solo las funciones panicCodeDelivery y
       // panicCodeReveal (functions/src/panico-qr.js)

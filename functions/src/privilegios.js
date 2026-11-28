@@ -183,6 +183,9 @@
                 { key: 'finanzas.residentes_editar', sub: 'Residentes', parent: 'finanzas.usar', label: 'Editar residentes', description: 'Cambiar nombre, teléfono, DPI, lote y observaciones.', requires: ['finanzas.residentes_ver', 'usuarios.editar'], enforce: 'reglas' },
                 // Finiquitar y eliminar residentes estan en la tarjeta "Privilegios de gerente"
                 { key: 'finanzas.residentes_contactar', sub: 'Residentes', parent: 'finanzas.usar', label: 'Mensajes a los residentes', description: 'Escribir a los residentes desde Finanzas (Mensajes): por WhatsApp, uno por uno o a todos desde el WhatsApp del condominio (lo envía el servidor, de a poco), o por garita.app (a cada uno en su campana de Mensajes y en su celular si activó los avisos).', requires: ['finanzas.residentes_ver'], enforce: 'reglas' },
+                // Pedido del usuario el 2026-11-28 (plantilla PROGRAMA SEGURIDAD): "Generar codigo boton de panico" del menu de cada residente era del
+                // privilegio de mensajes; ahora tiene el suyo para dar solo eso (quien ya tenia "Mensajes a los residentes" lo sigue viendo)
+                { key: 'finanzas.residentes_panico', sub: 'Residentes', parent: 'finanzas.usar', label: 'Generar el código del botón de pánico', description: 'La opción «Generar código botón de pánico» del menú de cada residente: la tarjeta con su QR para imprimir, descargar en PDF, copiar el enlace o enviarlo por WhatsApp. No da acceso a los mensajes a los residentes (quien tiene «Mensajes a los residentes» también la ve). Entregar la clave con el QR pide además ver las claves de acceso.', requires: ['finanzas.residentes_ver'], enforce: 'pantalla' },
 
                 { key: 'finanzas.cuotas_mes', sub: 'Cuotas y cargos', parent: 'finanzas.usar', label: 'Cuota del mes: aplicarla a todos los residentes', description: 'El botón Cuota del mes de Residentes y la generación automática de cuotas: carga la cuota de un mes a todos los residentes. Con el cobro manual activado en Configuración, cada vez pide la clave de quien la aplica. Quitarlo deja a ese usuario sin el botón.', requires: ['finanzas.residentes_ver'], sensitive: true, enforce: 'reglas' },
                 // Cargos y multas, cuotas por mes, anular cargos y corregir cuotas duplicadas cuelgan de "Modificar saldos de
@@ -408,6 +411,17 @@
             description: 'Solo el Sistema Financiero (residentes, pagos, egresos y reportes) y los datos de los vecinos que necesita. Los privilegios de gerente (cargos y saldos, anular, cambiar fechas y nombres, eliminar) se le marcan aparte.',
             // Sin el reporte de marbetes ni el de visitas: piden ver los vehiculos y las visitas de los vecinos, que el contador no necesita
             claves: [...tree('usuarios.ver'), 'usuarios.crear', 'usuarios.editar', 'usuarios.ficha', 'mensajes.recibir', ...without(tree('finanzas.ver', 'finanzas.usar'), 'finanzas.reportes_marbetes', 'finanzas.reportes_visitas')]
+        },
+        {
+            id: 'sys-programa-seguridad', name: 'PROGRAMA SEGURIDAD', role: 'operador', system: true,
+            description: 'En Residentes de Finanzas solo genera, imprime, descarga en PDF y envia por WhatsApp los marbetes y los codigos del boton de panico, y agrega las placas de los vehiculos de los vecinos. Nada mas: sin cobros, saldos, mensajes, visitas ni edicion de residentes.',
+            // Exacto (no `tree`): ver los vecinos y su contacto, ver y REGISTRAR vehiculos (la placa se agrega desde la ventana del marbete), el reporte de
+            // marbetes, exportar (imprimir, PDF y WhatsApp) y el codigo del boton de panico. "Registrar vehiculos" cuelga del paraguas de administrar visitas y
+            // vehiculos: queda solo esa accion (editar, borrar y crear visitas quedan en false). Sin "Crear visitas" aunque el reporte de marbetes lo pida en la
+            // pantalla de privilegios: la plantilla da solo lo que se pidio (exceptRequires)
+            claves: ['usuarios.ver', 'usuarios.contacto', 'visitas.ver', 'vehiculos.ver', 'visitas.gestionar', 'vehiculos.crear', 'mensajes.recibir',
+                'finanzas.ver', 'finanzas.usar', 'finanzas.residentes_ver', 'finanzas.reportes_marbetes', 'finanzas.reportes_exportar', 'finanzas.residentes_panico'],
+            exceptRequires: ['visitas.crear']
         },
         {
             id: 'sys-jefe-seguridad', name: 'Jefe de seguridad', role: 'operador', system: true,

@@ -113,12 +113,14 @@
         [/^sendResidentMarbeteWhatsApp\(/, ['reportes_exportar', 'residentes_contactar']],
         // "Gestionar visita" del menu de cada residente (pedido del usuario el 2026-11-24): se ofrece a quien puede generar marbetes (y el puente
         // del padre solo existe con visitas.ver y visitas.crear); imprimir y PDF piden exportar y WhatsApp, exportar o contactar, como el marbete
+        // Agregar la placa de un vehiculo del residente desde la ventana del marbete (el privilegio de registrar vehiculos lo pide el puente y las reglas)
+        [/^marbeteAddVehicle\(/, ['reportes_marbetes']],
         [/^(openVisitModal|vsmCreate|vsmShow|vsmCancel)\(/, ['reportes_marbetes']],
         [/^(vsmPrint|vsmDownloadPdf)\(/, ['reportes_exportar']],
         [/^vsmWhatsApp\(/, ['reportes_exportar', 'residentes_contactar']],
         // Generar codigo boton de panico (menu de cada residente): la tarjeta del QR, su enlace y mandarselo por WhatsApp (el privilegio de
         // contactar residentes)
-        [/^(openPanicQr|panicQrSetSize|panicQrSetPaper|panicQrCopyLink|printPanicQr|downloadPanicQrPDF|sendPanicQrWhatsApp|panicDeliveryArm|panicDeliveryCancel|panicDeliveryLoad)\(/, ['residentes_contactar']],
+        [/^(openPanicQr|panicQrSetSize|panicQrSetPaper|panicQrCopyLink|printPanicQr|downloadPanicQrPDF|sendPanicQrWhatsApp|panicDeliveryArm|panicDeliveryCancel|panicDeliveryLoad)\(/, ['residentes_panico', 'residentes_contactar']],
         // Enviar clave de acceso (menu de cada residente): mandar un mensaje al residente; la opcion solo sale si el usuario ve las claves
         // (el puente de claves pide usuarios.codigos) y el servidor lo vuelve a pedir al mandarla desde el numero del condominio
         [/^(openSendCode|sendCodeMine|sendCodeServer|copyCodeMessage)\(/, ['residentes_contactar']],
@@ -169,7 +171,11 @@
         [['cuotas_meses'], ['#res-retro-wrap', '#residents-table-body .dropdown button[onclick^="openResidentFeeMonths("]']],
         [['residentes_finiquitar'], ['#residents-table-body .dropdown button[onclick^="openFiniquito("]', '#residents-table-body .dropdown button[onclick^="reactivateResident("]', '#modal-finiquito']],
         [['residentes_eliminar'], ['#residents-table-body .dropdown button[onclick^="deleteResident("]']],
-        [['residentes_contactar'], ['#view-residents button[onclick="openReminders()"]', '#residents-table-body .dropdown button[onclick^="contactWhatsApp("]', '#residents-table-body .dropdown button[onclick^="contactMyWhatsApp("]', '#residents-table-body .dropdown button[onclick^="openPanicQr("]', '#modal-panico-qr', '#residents-table-body .dropdown button[onclick^="openSendCode("]', '#modal-clave', '#modal-reminders', '#modal-contact']],
+        // El codigo del boton de panico de un residente: su privilegio propio o el de mensajes (como siempre)
+        [['residentes_panico', 'residentes_contactar'], ['#residents-table-body .dropdown button[onclick^="openPanicQr("]', '#modal-panico-qr']],
+        // El menu de la izquierda de cada residente (Estado de cuenta y mensajes) no sale si no hay nada que mostrar en el
+        [['residentes_estado', 'residentes_contactar', 'whatsapp_chat'], ['#residents-table-body button.drop-btn[title="Estado de cuenta y mensajes"]']],
+        [['residentes_contactar'], ['#view-residents button[onclick="openReminders()"]', '#residents-table-body .dropdown button[onclick^="contactWhatsApp("]', '#residents-table-body .dropdown button[onclick^="contactMyWhatsApp("]', '#residents-table-body .dropdown button[onclick^="openSendCode("]', '#modal-clave', '#modal-reminders', '#modal-contact']],
         [['cuotas_mes'], ['#view-residents button[onclick="openFeeRun()"]', '#modal-fee-run']],
         [['cuotas_corregir'], ['.dup-fee-banner button[onclick="fixDuplicateFees()"]']],
         [['cargos_crear'], ['#view-accounting button[onclick="openModal(\'modal-bulk-charge\')"]', '#modal-bulk-charge']],

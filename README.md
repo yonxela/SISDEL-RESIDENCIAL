@@ -41,7 +41,7 @@ Dónde se usa: en `admin.html`, botón **Configuración** (`admin.html#configura
 
 <!-- BEGIN tabla-privilegios (scripts/generar-tabla-privilegios.mjs) -->
 
-165 privilegios: 34 paraguas y 131 acciones. **Garantía** dice quién hace cumplir cada uno: *Reglas* = las reglas de Firestore (o el servidor) lo rechazan aunque se salten la pantalla; *Pantalla* = solo oculta o bloquea en la interfaz (lectura de datos que las reglas no separan por campo).
+166 privilegios: 34 paraguas y 132 acciones. **Garantía** dice quién hace cumplir cada uno: *Reglas* = las reglas de Firestore (o el servidor) lo rechazan aunque se salten la pantalla; *Pantalla* = solo oculta o bloquea en la interfaz (lectura de datos que las reglas no separan por campo).
 
 ### Privilegios de gerente
 
@@ -165,6 +165,7 @@ Dónde se usa: en `admin.html`, botón **Configuración** (`admin.html#configura
 | `finanzas.residentes_crear` | Registrar residentes nuevos **(sensible)**. Crea también al vecino en SISDEL con su código de acceso (que se muestra al guardar): equivale a poder entrar como ese vecino. | los de su paraguas | Reglas |
 | `finanzas.residentes_editar` | Editar residentes. Cambiar nombre, teléfono, DPI, lote y observaciones. | los de su paraguas | Reglas |
 | `finanzas.residentes_contactar` | Mensajes a los residentes. Escribir a los residentes desde Finanzas (Mensajes): por WhatsApp, uno por uno o a todos desde el WhatsApp del condominio (lo envía el servidor, de a poco), o por garita.app (a cada uno en su campana de Mensajes y en su celular si activó los avisos). | los de su paraguas | Reglas |
+| `finanzas.residentes_panico` | Generar el código del botón de pánico. La opción «Generar código botón de pánico» del menú de cada residente: la tarjeta con su QR para imprimir, descargar en PDF, copiar el enlace o enviarlo por WhatsApp. No da acceso a los mensajes a los residentes (quien tiene «Mensajes a los residentes» también la ve). Entregar la clave con el QR pide además ver las claves de acceso. | los de su paraguas | Pantalla |
 | `finanzas.cuotas_mes` | Cuota del mes: aplicarla a todos los residentes **(sensible)**. El botón Cuota del mes de Residentes y la generación automática de cuotas: carga la cuota de un mes a todos los residentes. Con el cobro manual activado en Configuración, cada vez pide la clave de quien la aplica. Quitarlo deja a ese usuario sin el botón. | los de su paraguas | Reglas |
 | `finanzas.contabilidad_ver` | Ver la contabilidad. La lista de pagos y egresos con sus filtros y detalle. | los de su paraguas | Pantalla |
 | `finanzas.comprobantes` | Imprimir y descargar comprobantes. El comprobante de un ingreso o egreso y la imagen del documento adjunto. | los de su paraguas | Pantalla |

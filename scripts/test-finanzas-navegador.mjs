@@ -1723,18 +1723,29 @@ async function run() {
         record('Descargar PDF: un marbete por pagina, del tamano del marbete (72 x 106 mm), con el nombre del residente en el archivo', /^marbete-casa-12-ana-garcia\.pdf$/.test(mbmOut.pdf.saved) && mbmOut.pdf.pages === 2 && JSON.stringify(mbmOut.pdf.size) === JSON.stringify([72, 106]) && mbmOut.pdf.plates, JSON.stringify(mbmOut.pdf));
         record('WhatsApp en la computadora: descarga el PDF y abre el chat de Ana con sus placas y el codigo de cada marbete', mbmOut.desk.downloads.length === 1 && /\.pdf$/.test(mbmOut.desk.downloads[0]) && /50255555678/.test(mbmOut.desk.url) && /Hola Ana García/.test(mbmOut.desk.text) && /P-222BBB/.test(mbmOut.desk.text) && /MARTEST2/.test(mbmOut.desk.text) && /MARTEST1/.test(mbmOut.desk.text), JSON.stringify(mbmOut.desk).slice(0, 300));
         record('WhatsApp en el celular: comparte el PDF (WhatsApp lo adjunta) con el texto, sin descargar ni abrir otra ventana', !!mbmOut.phone && /\.pdf$/.test(mbmOut.phone.name) && mbmOut.phone.type === 'application/pdf' && mbmOut.phone.size > 2000 && /P-987XYZ/.test(mbmOut.phone.text) && mbmOut.phone.opened === '' && mbmOut.phone.downloads === 0, JSON.stringify(mbmOut.phone));
-        // Un residente sin vehiculo: lo dice y ofrece agregar la placa en su ficha
+        // Un residente sin vehiculo: lo dice y ofrece agregar la placa (aqui mismo, con "Registrar vehiculos"; si no, en su ficha)
         const mbmNone = await oikos(`(() => {
             closeModal('modal-marbete');
             const realGet = Store.get;
             Store.get = function (k) { return k === 'residents' ? realGet.call(Store, k).concat([{ id: 'mb-sin-vehiculo', name: 'Sin <b>Vehiculo</b>', unit: 'Casa 99', status: 'active', balance: 0 }]) : realGet.call(Store, k); };
+            const bridge = window.parent.sisdelResidentVehicles;
+            const out = {};
+            // Con el privilegio de registrar vehiculos (el administrador lo tiene): el formulario de la ventana, no el atajo a la ficha
             openMarbete('mb-sin-vehiculo');
-            const out = { text: document.getElementById('mbm-body').textContent, add: !!document.getElementById('mbm-add-plate'), actionsHidden: document.getElementById('mbm-actions').classList.contains('hidden'), info: document.getElementById('mbm-info').innerHTML };
+            out.text = document.getElementById('mbm-body').textContent; out.add = !!document.getElementById('mbm-add-plate'); out.form = !document.getElementById('mbm-add').classList.contains('hidden');
+            out.actionsHidden = document.getElementById('mbm-actions').classList.contains('hidden'); out.info = document.getElementById('mbm-info').innerHTML;
             closeModal('modal-marbete');
+            // Sin el privilegio: el atajo a la ficha y sin formulario
+            const saved = bridge.can.create; bridge.can.create = false;
+            openMarbete('mb-sin-vehiculo');
+            out.sinPrivilegio = { text: document.getElementById('mbm-body').textContent, add: !!document.getElementById('mbm-add-plate'), form: !document.getElementById('mbm-add').classList.contains('hidden') };
+            closeModal('modal-marbete');
+            bridge.can.create = saved;
             Store.get = realGet;
             return out;
         })()`);
-        record('sin vehiculo: lo dice, ofrece agregar la placa en su ficha, no muestra los botones y el nombre se escapa', /no tiene vehículos registrados/.test(mbmNone.text) && mbmNone.add && mbmNone.actionsHidden && mbmNone.info.includes('&lt;b&gt;Vehiculo') && !mbmNone.info.includes('<b>'), JSON.stringify(mbmNone));
+        record('sin vehiculo: lo dice, ofrece agregar la placa aqui mismo (formulario) con el privilegio de registrar vehiculos, no muestra los botones y el nombre se escapa', /no tiene vehículos registrados/.test(mbmNone.text) && /Agregue su placa aquí abajo/.test(mbmNone.text) && mbmNone.form && !mbmNone.add && mbmNone.actionsHidden && mbmNone.info.includes('&lt;b&gt;Vehiculo') && !mbmNone.info.includes('<b>'), JSON.stringify(mbmNone));
+        record('sin ese privilegio ofrece agregarla en su ficha y no muestra el formulario', /no tiene vehículos registrados/.test(mbmNone.sinPrivilegio.text) && mbmNone.sinPrivilegio.add && !mbmNone.sinPrivilegio.form, JSON.stringify(mbmNone.sinPrivilegio));
 
         console.log('\nGasto: boton "Crear nueva categoria"');
         const catOut = await oikos(`(() => {

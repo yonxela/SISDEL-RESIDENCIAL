@@ -149,7 +149,7 @@ async function run() {
             return { sum, tables };
         })()`);
         record('el presupuesto del año es la suma de los 12 meses de todas las lineas (Q23,300.00)', /Q23,300\.00/.test(year.sum[0]), JSON.stringify(year.sum));
-        equal('hay dos tablas: por categoria (con lo acumulado a la fecha) y mes a mes con los 12 meses', [year.tables.length, year.tables[0].head.includes('Presupuesto a la fecha'), year.tables[1].head.slice(1, 13)], [2, true, ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic']]);
+        equal('hay dos tablas: por categoria (con las columnas de los meses que ya pasaron, "Ene–Nov", y no "a la fecha") y mes a mes con los 12 meses', [year.tables.length, year.tables[0].head.some((h) => /^Presupuesto Ene/.test(h)) && year.tables[0].head.some((h) => /^Gastado Ene/.test(h)) && !year.tables[0].head.some((h) => /a la fecha/i.test(h)), year.tables[1].head.slice(1, 13)], [2, true, ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic']]);
         const energiaRow = year.tables[0].rows.find((r) => r[0] === NAMES.energia);
         equal('la fila de la energia: presupuesto del año Q12,500.00 y gastado Q700.00', energiaRow && energiaRow.slice(1, 3), ['Q12,500.00', 'Q700.00']);
         const gridRow = year.tables[1].rows.find((r) => r[0] === NAMES.energia);
@@ -158,7 +158,7 @@ async function run() {
         console.log('\nTablero');
         await oikos(`navigate('dashboard')`);
         const dash = await oikos(`(() => { ${VIS} const el = document.getElementById('dash-budget'); return { vis: vis(el), text: el.innerText.replace(/\\s+/g, ' ').trim() }; })()`);
-        record('el tablero muestra el presupuesto del mes y el acumulado del año, con su semaforo en rojo (se paso)', dash.vis && /Presupuesto de gastos/i.test(dash.text) && /Excedido/.test(dash.text) && /Acumulado a la fecha/i.test(dash.text) && /categor[ií]as? excedidas? este mes/.test(dash.text), dash.text);
+        record('el tablero muestra el presupuesto del mes y el acumulado del año, con su semaforo en rojo (se paso)', dash.vis && /Presupuesto de gastos/i.test(dash.text) && /Excedido/.test(dash.text) && /Acumulado Ene/i.test(dash.text) && /categor[ií]as? excedidas? este mes/.test(dash.text), dash.text);
 
         console.log('\nReporte: Gastos contra el presupuesto');
         await oikos(`navigate('reports'); selectReport('budget')`);

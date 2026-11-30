@@ -1016,7 +1016,7 @@
                                     <label for="bud-rep-view" class="block text-[11px] font-semibold uppercase text-slate-500 dark:text-slate-400 mb-1">Vista</label>
                                     <select id="bud-rep-view" onchange="budRepFiltersChanged()" class="px-3 py-2 bg-slate-50 dark:bg-slate-700 dark:text-white border border-slate-200 dark:border-slate-600 rounded-lg outline-none text-sm">
                                         <option value="month">Un mes</option>
-                                        <option value="year">Todo el año (con lo acumulado a la fecha)</option>
+                                        <option value="year">Todo el año (y lo acumulado de los meses que ya pasaron)</option>
                                         <option value="grid">Mes a mes</option>
                                     </select>
                                 </div>
@@ -3928,6 +3928,13 @@
             const r = Math.round(p);
             return (p > 100 && r <= 100) || (p < 100 && r >= 100) ? p.toFixed(1) + ' %' : r + ' %';
         }
+        // Como se llaman las columnas del acumulado del año: los meses que ya pasaron ("Ene–Nov"), para que no se confundan con lo
+        // gastado (pedido del usuario el 2026-11-30: "Presupuesto a la fecha" parecia lo gastado). Sin meses transcurridos, "a la fecha".
+        function budRangeLabel(through) {
+            if (!(through > 0)) return 'a la fecha';
+            const m = SisdelPresupuesto.MONTHS_SHORT;
+            return through === 1 ? m[0] : `${m[0]}–${m[through - 1]}`;
+        }
         function budCurrentYear() { return new Date().getFullYear(); }
         function budDefaultMonth(year) { const now = new Date(); return year === now.getFullYear() ? now.getMonth() + 1 : (year < now.getFullYear() ? 12 : 1); }
         function budData() {
@@ -4051,13 +4058,14 @@
             const through = cmp.through;
             const ytdTone = budTone(t.ytdStatus);
             const dateName = through > 0 ? P.MONTHS[through - 1] : '';
+            const rng = budRangeLabel(through);
             document.getElementById('bud-summary').innerHTML = [
                 budCard(`Presupuesto del ${budYear}`, budMoney(t.budget), 'La suma de los 12 meses'),
                 budCard('Gastado en el año', budMoney(t.spent), t.budget > 0 ? `${budPct(t.pct)} del presupuesto del año` : ''),
                 through > 0
-                    ? budCard(`Gastado a la fecha (hasta ${budEsc(dateName)})`, budMoney(t.ytdSpent), `de ${budMoney(t.ytdBudget)} presupuestados hasta ese mes${t.ytdBudget > 0 ? ' · ' + budPct(t.ytdPct) : ''}`, ytdTone.text)
+                    ? budCard(`Gastado ${budEsc(rng)}`, budMoney(t.ytdSpent), `de ${budMoney(t.ytdBudget)} presupuestados en esos meses${t.ytdBudget > 0 ? ' · ' + budPct(t.ytdPct) : ''}`, ytdTone.text)
                     : budCard('Gastado a la fecha', budMoney(0), `El ${budYear} todavía no empieza`),
-                budCard('Semáforo a la fecha', budBadge(through > 0 ? t.ytdStatus : 'empty'), through > 0 ? budCounts({ red: cmp.rows.filter(r => r.ytdStatus === 'red').length, yellow: cmp.rows.filter(r => r.ytdStatus === 'yellow').length, green: cmp.rows.filter(r => r.ytdStatus === 'green').length, noBudget: cmp.rows.filter(r => r.ytdStatus === 'no_budget').length }) : '')
+                budCard(`Semáforo ${budEsc(rng)}`, budBadge(through > 0 ? t.ytdStatus : 'empty'), through > 0 ? budCounts({ red: cmp.rows.filter(r => r.ytdStatus === 'red').length, yellow: cmp.rows.filter(r => r.ytdStatus === 'yellow').length, green: cmp.rows.filter(r => r.ytdStatus === 'green').length, noBudget: cmp.rows.filter(r => r.ytdStatus === 'no_budget').length }) : '')
             ].join('');
             if (!cmp.rows.length) { document.getElementById('bud-body').innerHTML = budEmptyState(d); return; }
             const th = 'px-3 py-2 text-right whitespace-nowrap', thl = 'px-3 py-2 text-left whitespace-nowrap';
@@ -4067,7 +4075,7 @@
             }).join('');
             const totalRow = `<tr class="bg-slate-50 dark:bg-slate-700/50 font-bold"><td class="px-3 py-2 dark:text-white">Total</td><td class="${th} font-mono">${budMoney(t.budget)}</td><td class="${th} font-mono">${budMoney(t.spent)}</td><td class="${th} font-mono">${t.over > 0 ? '-' + budMoney(t.over) : budMoney(t.remaining)}</td><td class="${th} font-mono">${budMoney(t.ytdBudget)}</td><td class="${th} font-mono">${budMoney(t.ytdSpent)}</td><td class="${th} font-mono ${ytdTone.text}">${t.ytdBudget > 0 ? budPct(t.ytdPct) : '—'}</td><td class="${thl}">${through > 0 ? budBadge(t.ytdStatus) : ''}</td></tr>`;
             const head = 'text-[11px] uppercase tracking-wider text-slate-600 dark:text-slate-300 bg-slate-50 dark:bg-slate-700/50';
-            const table1 = `<div class="bg-white dark:bg-slate-800 rounded-2xl shadow-sm border border-slate-100 dark:border-slate-700 overflow-hidden"><div class="px-5 pt-4"><h3 class="font-semibold dark:text-white">Por categoría</h3><p class="text-xs text-slate-500 dark:text-slate-400">«A la fecha» compara lo gastado con lo presupuestado de enero${through > 1 ? ' a ' + budEsc(dateName.toLowerCase()) : ''}${through === 0 ? ' (el año todavía no empieza)' : ''}.</p></div><div class="overflow-x-auto mt-3"><table class="w-full text-sm"><thead class="${head}"><tr><th class="${thl}">Categoría</th><th class="${th}">Presupuesto del año</th><th class="${th}">Gastado</th><th class="${th}">Disponible</th><th class="${th}">Presupuesto a la fecha</th><th class="${th}">Gastado a la fecha</th><th class="${th}">% a la fecha</th><th class="${thl}">Estado</th></tr></thead><tbody class="divide-y divide-slate-200 dark:divide-slate-600 text-slate-700 dark:text-slate-200">${catRows}${totalRow}</tbody></table></div></div>`;
+            const table1 = `<div class="bg-white dark:bg-slate-800 rounded-2xl shadow-sm border border-slate-100 dark:border-slate-700 overflow-hidden"><div class="px-5 pt-4"><h3 class="font-semibold dark:text-white">Por categoría</h3><p class="text-xs text-slate-500 dark:text-slate-400">${through > 0 ? `Las columnas «${budEsc(rng)}» son la parte del presupuesto del año que corresponde a los meses que ya pasaron (enero${through > 1 ? ' a ' + budEsc(dateName.toLowerCase()) : ''}) y lo gastado en esos mismos meses; no son lo gastado del año.` : 'El año todavía no empieza: aún no hay meses transcurridos.'}</p></div><div class="overflow-x-auto mt-3"><table class="w-full text-sm"><thead class="${head}"><tr><th class="${thl}">Categoría</th><th class="${th}">Presupuesto del año</th><th class="${th}">Gastado</th><th class="${th}">Disponible</th><th class="${th}">Presupuesto ${budEsc(rng)}</th><th class="${th}">Gastado ${budEsc(rng)}</th><th class="${th}">% ${budEsc(rng)}</th><th class="${thl}">Estado</th></tr></thead><tbody class="divide-y divide-slate-200 dark:divide-slate-600 text-slate-700 dark:text-slate-200">${catRows}${totalRow}</tbody></table></div></div>`;
             // Mes a mes: lo gastado de cada mes (y debajo lo presupuestado), coloreado por el semaforo del mes
             const cell = (b, s, i) => {
                 const started = i < through;
@@ -4094,10 +4102,11 @@
             const year = now.getFullYear(), month = now.getMonth() + 1;
             if (!d.api || !P || !P.yearLines(d.lines, year).length) { el.classList.add('hidden'); el.innerHTML = ''; return; }
             const m = P.compareMonth(d.lines, d.txs, year, month, { dayKey: localDayKey }).totals;
-            const y = P.compareYear(d.lines, d.txs, year, { dayKey: localDayKey }).totals;
+            const yearCmp = P.compareYear(d.lines, d.txs, year, { dayKey: localDayKey });
+            const y = yearCmp.totals;
             const block = (title, t, spent, budget, status, pct) => `<div class="min-w-0"><div class="flex items-center justify-between gap-2"><p class="text-xs font-semibold uppercase text-slate-500 dark:text-slate-400">${title}</p>${budBadge(status)}</div><p class="mt-1 font-mono text-lg font-black dark:text-white">${budMoney(spent)} <span class="text-sm font-semibold text-slate-400">de ${budMoney(budget)}</span></p><div class="mt-2">${budBar(pct, status)}</div><p class="text-xs mt-1 text-slate-500 dark:text-slate-400">${budget > 0 ? budPct(pct) + ' usado' : 'Sin presupuesto'}${t.over > 0 ? ` · excedido en ${budMoney(t.over)}` : ''}</p></div>`;
             el.classList.remove('hidden');
-            el.innerHTML = `<div class="bg-white dark:bg-slate-800 rounded-2xl shadow-sm border border-slate-100 dark:border-slate-700 p-6 hover:shadow-md transition"><div class="flex items-center gap-2 mb-4"><i class="fas fa-bullseye text-blue-500"></i><h3 class="text-lg font-semibold text-slate-900 dark:text-white">Presupuesto de gastos</h3><span class="ml-auto text-xs text-blue-600 dark:text-blue-400 font-semibold">Ver el presupuesto <i class="fas fa-arrow-right ml-1"></i></span></div><div class="grid grid-cols-1 md:grid-cols-2 gap-6">${block(budEsc(P.MONTHS[month - 1]) + ' ' + year, m, m.spent, m.budget, m.status, m.pct)}${block('Acumulado a la fecha del ' + year, y, y.ytdSpent, y.ytdBudget, y.ytdStatus, y.ytdPct)}</div>${m.red > 0 ? `<p class="mt-3 text-xs font-semibold text-rose-600 dark:text-rose-400"><i class="fas fa-exclamation-triangle mr-1"></i>${m.red} categoría${m.red === 1 ? '' : 's'} excedida${m.red === 1 ? '' : 's'} este mes</p>` : ''}</div>`;
+            el.innerHTML = `<div class="bg-white dark:bg-slate-800 rounded-2xl shadow-sm border border-slate-100 dark:border-slate-700 p-6 hover:shadow-md transition"><div class="flex items-center gap-2 mb-4"><i class="fas fa-bullseye text-blue-500"></i><h3 class="text-lg font-semibold text-slate-900 dark:text-white">Presupuesto de gastos</h3><span class="ml-auto text-xs text-blue-600 dark:text-blue-400 font-semibold">Ver el presupuesto <i class="fas fa-arrow-right ml-1"></i></span></div><div class="grid grid-cols-1 md:grid-cols-2 gap-6">${block(budEsc(P.MONTHS[month - 1]) + ' ' + year, m, m.spent, m.budget, m.status, m.pct)}${block('Acumulado ' + budEsc(budRangeLabel(yearCmp.through)) + ' ' + year, y, y.ytdSpent, y.ytdBudget, y.ytdStatus, y.ytdPct)}</div>${m.red > 0 ? `<p class="mt-3 text-xs font-semibold text-rose-600 dark:text-rose-400"><i class="fas fa-exclamation-triangle mr-1"></i>${m.red} categoría${m.red === 1 ? '' : 's'} excedida${m.red === 1 ? '' : 's'} este mes</p>` : ''}</div>`;
         }
 
         // Aviso en el formulario de Gasto: lo gastado del mes en la categoria escrita contra su presupuesto, con este gasto.
@@ -9757,6 +9766,7 @@
             const t = cmp.totals;
             const through = cmp.through;
             const dateName = through > 0 ? P.MONTHS[through - 1] : '';
+            const rng = budRangeLabel(through);
             if (view === 'year') {
                 const rows = cmp.rows.map(r => [budEsc(r.name), money(r.budget), money(r.spent), r.over > 0 ? '-' + money(r.over) : money(r.remaining), money(r.ytdBudget), money(r.ytdSpent), through > 0 && r.ytdStatus !== 'no_budget' ? budPct(r.ytdPct) : '—', through > 0 ? label(r.ytdStatus) : '']);
                 return finish({
@@ -9764,11 +9774,11 @@
                     highlights: [
                         { tone: 'total', value: money(t.budget), label: `presupuesto del ${year}` },
                         { tone: 'none', value: money(t.spent), label: t.budget > 0 ? `gastado en el año (${budPct(t.pct)})` : 'gastado en el año' },
-                        { tone: through > 0 ? (tone(t.ytdStatus) || 'none') : 'none', value: money(t.ytdSpent), label: through > 0 ? `gastado a la fecha, de ${money(t.ytdBudget)} presupuestados hasta ${dateName.toLowerCase()}` : 'gastado a la fecha' },
-                        { tone: cmp.rows.some(r => r.ytdStatus === 'red') ? 'owed' : 'paid', value: String(cmp.rows.filter(r => r.ytdStatus === 'red').length), label: 'categorías excedidas a la fecha' }
+                        { tone: through > 0 ? (tone(t.ytdStatus) || 'none') : 'none', value: money(t.ytdSpent), label: through > 0 ? `gastado ${rng}, de ${money(t.ytdBudget)} presupuestados en esos meses` : 'gastado a la fecha' },
+                        { tone: cmp.rows.some(r => r.ytdStatus === 'red') ? 'owed' : 'paid', value: String(cmp.rows.filter(r => r.ytdStatus === 'red').length), label: `categorías excedidas ${rng}` }
                     ],
-                    highlightsNote: note(`año ${year}` + (through > 0 ? ` · a la fecha: hasta ${dateName.toLowerCase()}` : '')),
-                    headers: ['Categoría', 'Presupuesto del año', 'Gastado', 'Disponible', 'Presupuesto a la fecha', 'Gastado a la fecha', '% a la fecha', 'Estado a la fecha'],
+                    highlightsNote: note(`año ${year}` + (through > 0 ? ` · ${rng}: los meses que ya pasaron, hasta ${dateName.toLowerCase()}` : '')),
+                    headers: ['Categoría', 'Presupuesto del año', 'Gastado', 'Disponible', `Presupuesto ${rng}`, `Gastado ${rng}`, `% ${rng}`, `Estado ${rng}`],
                     leftCols: [7],
                     rows, rowsMeta: rows.map(() => null),
                     cellStatus: cmp.rows.map(r => [null, null, null, null, null, null, through > 0 ? tone(r.ytdStatus) : null, through > 0 ? tone(r.ytdStatus) : null]),

@@ -165,7 +165,11 @@
             // Pestana Propietario del formulario de residente (nombre del dueno, NIT, direccion, DPI, observaciones)
             '#res-tab-owner', '#form-resident [data-res-pane="owner"]'
         ]],
-        [['residentes_estado'], ['#residents-table-body .dropdown button[onclick^="openEstadoCuenta("]', '#modal-estado-cuenta', '#inc-balance-box', '#inc-tabs', '#inc-pane-detalle', '.ec-quick']],
+        // Sin ver estados de cuenta tampoco se ve lo que debe cada residente en la lista: ni la columna Saldo (con su mora y su saldo a favor) ni la
+        // marca MORA junto al nombre (pedido del usuario el 2026-11-30 para la plantilla PROGRAMA SEGURIDAD de La Perla); el orden "Mayor morosidad
+        // primero" se quita en install (paso 7)
+        [['residentes_estado'], ['#residents-table-body .dropdown button[onclick^="openEstadoCuenta("]', '#modal-estado-cuenta', '#inc-balance-box', '#inc-tabs', '#inc-pane-detalle', '.ec-quick',
+            '#th-res-bal', '#residents-table-body td:nth-child(6)', '#residents-table-body .resident-mora']],
         [['residentes_crear'], ['#view-residents button[onclick="openModal(\'modal-resident\')"]']],
         [['residentes_editar'], ['#residents-table-body button[onclick^="editResident("]', '#res-nav', '#res-jump-wrap', '#res-bulk-type-btn', '#modal-bulk-type', '#res-assign-fase-btn', '#rem-fase-assign', '#modal-assign-fases', '#rem-rec-list button[onclick^="editResident("]']],
         [['cuotas_meses'], ['#res-retro-wrap', '#residents-table-body .dropdown button[onclick^="openResidentFeeMonths("]']],
@@ -443,6 +447,20 @@
             notice.setAttribute('style', 'position:fixed;inset:0;z-index:99999;display:flex;align-items:center;justify-content:center;background:#f8fafc;color:#334155;font:600 16px sans-serif;text-align:center;padding:24px');
             notice.textContent = 'Su usuario no tiene pantallas del Sistema Financiero asignadas. Pida al administrador que le asigne privilegios.';
             doc.body.appendChild(notice);
+        }
+
+        // 7. Sin ver estados de cuenta la lista de residentes no se ordena por lo que deben (el orden diria quien debe mas): se quita esa opcion
+        // y, si este equipo la tenia guardada, vuelve al orden alfabetico
+        if (!can(PREFIX + 'residentes_estado')) {
+            try {
+                const order = doc.getElementById('res-order');
+                const debt = order && order.querySelector('option[value="debt"]');
+                if (debt) {
+                    const wasDebt = order.value === 'debt';
+                    debt.remove();
+                    if (wasDebt && typeof win.resOrderChanged === 'function') { order.value = 'name'; win.resOrderChanged('name'); }
+                }
+            } catch (e) { /* OIKOS cambio: la columna y la marca ya quedan ocultas por la hoja */ }
         }
         return { firstView: first };
     }

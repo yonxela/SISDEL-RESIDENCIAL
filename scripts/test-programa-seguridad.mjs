@@ -57,6 +57,17 @@ async function run() {
         })()`);
         equal('en "Mas opciones" solo estan Generar marbete y Generar codigo boton de panico (sin Gestionar visita, cuotas, finiquitar ni eliminar)', row.mas, ['Generar marbete', 'Generar código botón de pánico']);
         record('el menu de estado de cuenta y mensajes no sale, ni el lapiz de editar, ni el boton Mensajes', !row.fav && !row.edit && !row.reminders, JSON.stringify(row));
+        // Sin la columna Saldo ni la marca MORA, y sin el orden por morosidad (pedido del usuario el 2026-11-30)
+        const bal = await oikos(`(() => { ${VIS}
+            const heads = Array.from(document.querySelectorAll('#view-residents thead th')).filter(vis).map((th) => th.textContent.trim());
+            const cells = Array.from(document.querySelectorAll('#residents-table-body td:nth-child(6)')).filter(vis).length;
+            const money = Array.from(document.querySelectorAll('#residents-table-body tr')).some((tr) => vis(tr) && /Q\s?-?[\d,]+\.\d\d/.test(tr.innerText));
+            const mora = Array.from(document.querySelectorAll('#residents-table-body .resident-mora')).filter(vis).length;
+            const orders = Array.from(document.querySelectorAll('#res-order option')).map((o) => o.value);
+            return { heads, cells, money, mora, orders };
+        })()`);
+        record('la lista de residentes no muestra la columna Saldo ni ningun monto, ni la marca MORA', !bal.heads.some((h) => /saldo/i.test(h)) && bal.cells === 0 && !bal.money && bal.mora === 0, JSON.stringify(bal));
+        record('y no se puede ordenar por "Mayor morosidad" (el orden diria quien debe mas)', !bal.orders.includes('debt') && bal.orders.includes('name'), JSON.stringify(bal.orders));
 
         console.log('\nPROGRAMA SEGURIDAD: marbetes');
         await oikos(`openMarbete('u-ana')`);

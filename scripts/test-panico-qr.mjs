@@ -289,7 +289,16 @@ const devicePathOf = (condo, secret) => `condominios/${condo}/panico_dispositivo
 process.env.FUNCTIONS_EMULATOR = 'true';
 const firebasePath = require.resolve('../functions/src/firebase.js');
 require.cache[firebasePath] = { id: firebasePath, filename: firebasePath, loaded: true, exports: { db: fakeDb, auth: {} } };
-const { linkPanicDevice, panicDevice, panicCodeDelivery, panicCodeReveal, notifyHousehold } = require('../functions/src/panico-qr.js');
+const { linkPanicDevice, panicDevice, panicCodeDelivery, panicCodeReveal, notifyHousehold, _test: QRT } = require('../functions/src/panico-qr.js');
+// Una entrega cuenta solo si fue despues de la clave vigente (2026-11-30: al cambiar las claves de los vecinos, el QR vuelve a ofrecer la nueva)
+{
+    const d = { status: 'delivered', deliveredAt: '2026-11-01T10:00:00.000Z', deliveredOn: 'iPhone', history: [{ status: 'delivered', deliveredAt: '2026-10-01T10:00:00.000Z' }, { status: 'cancelled', cancelledAt: '2026-10-05T10:00:00.000Z' }] };
+    const after = QRT.forCode(d, '2026-11-30T10:00:00.000Z');
+    equal('forCode: una entrega de antes de la clave vigente ya no cuenta (ni la de la historia); lo que no fue entrega se queda', [QRT.deliveryState(after).status, after.history.length, after.history[0].status], ['none', 1, 'cancelled']);
+    equal('forCode: la entrega despues de la clave vigente si cuenta; sin fecha de la clave, todo igual que antes', [QRT.deliveryState(QRT.forCode(d, '2026-10-15T00:00:00.000Z')).status, QRT.forCode(d, ''), QRT.forCode(null, '2026-11-30')], ['delivered', d, null]);
+    const cp = { enabled: true, until: new Date(Date.now() + 86400000).toISOString() };
+    equal('forCode: con la entrega general activa, a quien recibio la clave VIEJA se le vuelve a ofrecer la nueva', [QRT.deliverable(d, cp, 'u'), QRT.deliverable(after, cp, 'u')], [null, 'general']);
+}
 
 let ipCounter = 0;
 const req = (data, ip) => ({ auth: null, data, rawRequest: { headers: { 'user-agent': 'Prueba/1.0', 'x-forwarded-for': ip || `10.0.0.${++ipCounter % 250}` }, ip: '127.0.0.1' } });

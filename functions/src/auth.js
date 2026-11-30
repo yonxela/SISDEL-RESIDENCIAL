@@ -1,4 +1,5 @@
 // Login por codigo de acceso y verificacion de codigos en garita
+const crypto = require('crypto');
 const { onCall, HttpsError } = require('firebase-functions/v2/https');
 const { logger } = require('firebase-functions/v2');
 const { db, auth } = require('./firebase');
@@ -16,6 +17,19 @@ const CONFIRM_LIMIT = { max: 5, windowMs: 10 * 60 * 1000 };
 // Roles de condominio que pueden entrar (el master tiene su propia ruta). A donde van lo decide
 // privilegios.landing: la pagina de su rol y, si el administrador se la quito, la primera que si le toca.
 const CONDO_ROLES = [ROLES.ADMIN, ROLES.VECINO, ROLES.POLICIA, ROLES.AUDITOR, ROLES.SUPERVISOR, ROLES.OPERADOR];
+
+// Una clave que se cambio por seguridad (scripts/rotar-claves-vecinos.mjs, 2026-11-30) deja solo su huella en _privado (nunca la clave):
+// quien entra con ella lee que paso y a quien pedir la nueva, en vez de "codigo no valido"
+async function retiredCode(code) {
+    if (!code || code.includes('/') || code.length > 64) return null;
+    const snap = await db.doc(`_privado/codigos_retirados/items/${crypto.createHash('sha256').update(code).digest('hex')}`).get();
+    return snap.exists ? snap.data() : null;
+}
+function retiredMessage(retired) {
+    let when = '';
+    try { when = new Date(retired.retiredAt).toLocaleDateString('es-GT', { timeZone: 'America/Guatemala', day: 'numeric', month: 'long', year: 'numeric' }); } catch (e) { when = ''; }
+    return `Esta clave ya no sirve: se cambió por seguridad${when ? ` el ${when}` : ''}. Pida su clave nueva a la administración${retired.condoName ? ` de ${retired.condoName}` : ''}.`;
+}
 
 // Busca el usuario dueno de un codigo. Devuelve null si el codigo no existe
 async function findUserByCode(code) {
@@ -63,6 +77,8 @@ const login = onCall(async (request) => {
     const found = await findUserByCode(code);
     if (!found || !CONDO_ROLES.includes(found.user.role)) {
         await rateLimit.hit('login', ip, LOGIN_LIMIT);
+        const retired = found ? null : await retiredCode(code);
+        if (retired) { log('retired'); return { success: false, error: retiredMessage(retired) }; }
         log(found ? 'bad_role' : 'not_found');
         return { success: false, error: 'Código de acceso no válido' };
     }

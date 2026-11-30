@@ -129,8 +129,8 @@
     <script src="https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/12.19.0/firebase-functions-compat.js"></script>
     <script src="firebase-client.js?v=20260929"></script>
-    <script src="privilegios.js?v=20261128a"></script>
-    <script src="sisdel-core.js?v=20261128a"></script>
+    <script src="privilegios.js?v=20261130a"></script>
+    <script src="sisdel-core.js?v=20261130a"></script>
     <script src="finanzas-datos.js?v=20261112a"></script>
     <script src="finanzas-sync.js?v=20261130a"></script>
     <script src="finanzas-bloqueo.js?v=20261130a"></script>
@@ -652,7 +652,7 @@
                     SISDEL.showToast(`Se descartó ${count === 1 ? 'un cambio' : count + ' cambios'}: su usuario no tiene el privilegio para hacerlo.`, 'warning');
                 },
                 // Un residente agregado en OIKOS es un vecino nuevo de SISDEL, con su codigo de acceso
-                newAccessCode: (name) => SISDEL.generateAccessCode(condoName, name),
+                newAccessCode: () => SISDEL.generateAccessCode(),
                 onResidentCreated: (name, code) => {
                     SISDEL.showToast(`${name} quedó registrado como vecino en SISDEL. Código de acceso: ${code}`, 'success');
                 },

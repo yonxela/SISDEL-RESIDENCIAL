@@ -34,6 +34,10 @@
             .top-bar { flex-wrap: wrap; gap: 0.75rem; }
             .top-bar-actions { flex-wrap: wrap; justify-content: flex-end; margin-left: auto; }
         }
+        /* La clave de acceso junto al nombre en la lista de usuarios (pedido del usuario el 2026-11-30: "un 30 % mas grande y color mas
+           visible"): 0.975rem (antes 0.75), en negrita y celeste brillante como la clave de Finanzas; mas oscuro en el tema claro */
+        .user-code { font-size: 0.975rem; font-weight: 800; letter-spacing: 0.04em; color: #7dd3fc; }
+        body.light-mode .user-code { color: #0369a1; }
     </style>
 </head>
 
@@ -383,9 +387,9 @@
     <script src="https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/12.19.0/firebase-functions-compat.js"></script>
     <script src="firebase-client.js?v=20260929"></script>
-    <script src="privilegios.js?v=20261128a"></script>
+    <script src="privilegios.js?v=20261130a"></script>
     <script src="accesos.js?v=20261123c"></script>
-    <script src="sisdel-core.js?v=20261128a"></script>
+    <script src="sisdel-core.js?v=20261130a"></script>
     <script src="sisdel-busqueda.js?v=20261115a"></script>
     <script src="privilegios-ui.js?v=20261125m"></script>
     <script src="reportes-export.js?v=20261115a"></script>
@@ -607,7 +611,7 @@
                     <div class="list-item">
                         <div class="avatar" style="${u.paymentStatus === 'moroso' ? 'background:var(--danger);' : ''}">${esc(u.name.charAt(0))}</div>
                         <div class="item-info">
-                            <div class="item-name">${esc(u.name)} ${u.accessCode ? `<code style="font-size:0.75rem; color:var(--accent);">${esc(u.accessCode)}</code> ${SISDEL.copyButton(u.accessCode)}` : ''}</div>
+                            <div class="item-name">${esc(u.name)} ${u.accessCode ? `<code class="user-code">${esc(u.accessCode)}</code> ${SISDEL.copyButton(u.accessCode)}` : ''}</div>
                             <div class="item-detail">${esc(SISDEL.getRoleName(u.role))} ${u.cargo ? '· ' + esc(u.cargo) : ''} ${u.casa ? '· ' + esc(u.casa) : ''} ${u.fase ? '· ' + esc(u.fase) : ''}</div>
                         </div>
                         <div style="display:flex; gap:0.5rem; align-items:center;">

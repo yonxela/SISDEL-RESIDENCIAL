@@ -75,18 +75,20 @@ const SISDEL = (() => {
 
     function uniqueSuffix() { return Math.random().toString(36).slice(2, 4).toUpperCase(); }
 
-    // Primera letra sin acentos. Si no es letra o numero se usa X
-    function initial(text) {
-        const letter = String(text || '').trim().normalize('NFD').replace(/[̀-ͯ]/g, '').charAt(0).toUpperCase();
-        return /^[A-Z0-9]$/.test(letter) ? letter : 'X';
+    // Clave de acceso: 7 caracteres al azar (pedido del usuario el 2026-11-30: "volver mas seguro el codigo de acceso de los residentes").
+    // Sin los que se confunden al dictarla o escribirla (0/O, 1/I/L): 31 posibles por caracter, unos 27 mil millones de claves. La de
+    // antes (inicial del condominio + inicial del nombre + 3 numeros, RC123) se adivinaba en minutos. La misma regla en
+    // scripts/lib-claves.mjs (la usa el cambio de claves de todos los vecinos; una prueba exige que sean iguales)
+    const CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+    const CODE_LENGTH = 7;
+    function generateAccessCode() {
+        const values = new Uint32Array(CODE_LENGTH);
+        crypto.getRandomValues(values);
+        return Array.from(values, (n) => CODE_ALPHABET[n % CODE_ALPHABET.length]).join('');
     }
 
-    function generateAccessCode(condominioName, userName) {
-        const numbers = String(Math.floor(100 + Math.random() * 900));
-        return initial(condominioName) + initial(userName) + numbers;
-    }
-
-    function isValidCodeFormat(code) { return /^[A-Z]{2}\d{3}$/i.test(code); }
+    // Las dos formas: la de antes (RC123) y la nueva de 7 al azar
+    function isValidCodeFormat(code) { return /^[A-Z]{2}\d{3}$/i.test(code) || new RegExp(`^[${CODE_ALPHABET}]{${CODE_LENGTH}}$`, 'i').test(code); }
 
     function byCreatedDesc(a, b) { return String(b.createdAt || '').localeCompare(String(a.createdAt || '')); }
 
@@ -410,7 +412,7 @@ const SISDEL = (() => {
             let lastError = null;
             const proposed = normalizeCode(preferredCode);
             for (let attempt = 0; attempt < 12; attempt++) {
-                const accessCode = attempt === 0 && /^[A-Z0-9]{4,8}$/.test(proposed) ? proposed : generateAccessCode(condo.name, name);
+                const accessCode = attempt === 0 && /^[A-Z0-9]{4,8}$/.test(proposed) ? proposed : generateAccessCode();
                 const batch = db().batch();
                 batch.set(db().collection(COL.codes).doc(accessCode), {
                     condominioId, userId: userRef.id, role, createdAt: nowIso()

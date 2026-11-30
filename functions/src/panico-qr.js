@@ -392,11 +392,21 @@ function campaignState(cp, now = Date.now()) {
 }
 
 // La clave vigente del vecino en este condominio (la mas nueva)
-async function currentCode(condoId, userId) {
+async function currentCodeInfo(condoId, userId) {
     const snap = await db.collection('codigos').where('userId', '==', userId).get();
     const codes = snap.docs.filter((d) => d.data().condominioId === condoId)
         .sort((a, b) => String(b.data().createdAt || '').localeCompare(String(a.data().createdAt || '')));
-    return codes.length ? codes[0].id : '';
+    return codes.length ? { code: codes[0].id, createdAt: String(codes[0].data().createdAt || '') } : { code: '', createdAt: '' };
+}
+async function currentCode(condoId, userId) { return (await currentCodeInfo(condoId, userId)).code; }
+// Una entrega cuenta solo si fue DESPUES de crearse la clave vigente (2026-11-30: al cambiar las claves de los vecinos por seguridad, el QR
+// vuelve a ofrecer la clave nueva aunque ya se hubiera entregado la de antes). Solo para decidir y mostrar: lo guardado no se toca
+function forCode(d, codeAt) {
+    if (!d || !codeAt) return d;
+    const after = (h) => !!h && !!h.deliveredAt && String(h.deliveredAt) >= codeAt;
+    const history = Array.isArray(d.history) ? d.history.filter((h) => !h || !h.deliveredAt || after(h)) : d.history;
+    if (d.status === 'delivered' && !after(d)) return { ...d, status: null, deliveredAt: '', deliveredOn: '', history };
+    return { ...d, history };
 }
 
 // En que telefono se vio (para que el vecino y la oficina sepan si fue el suyo), sin guardar mas datos del aparato
@@ -462,8 +472,8 @@ const panicCodeDelivery = onCall(async (request) => {
     const log = (outcome, extra = {}) => logger.info('qr panico: entrega de la clave', { action, outcome, condominioId: condoId, userId, by: caller.id, ...extra });
 
     if (action === 'status') {
-        const [snap, cpSnap] = await Promise.all([ref.get(), db.doc(campaignPath(condoId)).get()]);
-        const d = snap.exists ? snap.data() : null;
+        const [snap, cpSnap, codeInfo] = await Promise.all([ref.get(), db.doc(campaignPath(condoId)).get(), currentCodeInfo(condoId, userId)]);
+        const d = forCode(snap.exists ? snap.data() : null, codeInfo.createdAt);
         const cp = cpSnap.exists ? cpSnap.data() : null;
         return { ok: true, ...deliveryState(d), general: { active: campaignActive(cp), until: cp && cp.until ? cp.until : '', covers: campaignCovers(cp, userId, d) } };
     }
@@ -573,8 +583,8 @@ const panicCodeReveal = onCall(async (request) => {
     const secret = SECRET_RE.test(String(data.secret || '')) ? String(data.secret) : '';
     const ref = db.doc(deliveryPath(condoId, userId));
     const cpRef = db.doc(campaignPath(condoId));
-    const [snap, cpSnap, neighbor] = await Promise.all([ref.get(), cpRef.get(), loadNeighbor(condoId, userId)]);
-    const d = snap.exists ? snap.data() : null;
+    const [snap, cpSnap, neighbor, codeInfo] = await Promise.all([ref.get(), cpRef.get(), loadNeighbor(condoId, userId), currentCodeInfo(condoId, userId)]);
+    const d = forCode(snap.exists ? snap.data() : null, codeInfo.createdAt);
     const cp = cpSnap.exists ? cpSnap.data() : null;
     const state = deliveryState(d);
     const usable = !!neighbor.condo && neighbor.condo.active === true && !!neighbor.user && neighbor.user.role === ROLES.VECINO && neighbor.user.active !== false;
@@ -588,7 +598,7 @@ const panicCodeReveal = onCall(async (request) => {
     }
 
     if (!usable) { log('not_allowed'); return { ok: false, error: 'La clave de este QR no se puede entregar. Pídala en la administración.' }; }
-    const code = await currentCode(condoId, userId);
+    const code = codeInfo.code;
     if (!code) { log('no_code'); return { ok: false, error: 'Este vecino no tiene clave de acceso. Pídala en la administración.' }; }
     const problem = neighborProblem(neighbor);
     if (mineAgain) {
@@ -611,7 +621,7 @@ const panicCodeReveal = onCall(async (request) => {
         const cpCur = await tx.get(cpRef);
         const c = cur.exists ? cur.data() : null;
         const g = cpCur.exists ? cpCur.data() : null;
-        const via = deliverable(c, g, userId);
+        const via = deliverable(forCode(c, codeInfo.createdAt), g, userId);
         if (!via) return false;
         const delivered = { status: 'delivered', deliveredAt: nowIso(), deliveredOn: deviceKind(userAgent), deliveredDevice: deviceHash, deliveredUserAgent: userAgent };
         if (via === 'oficina') tx.set(ref, { ...c, ...delivered, via: 'oficina' });
@@ -626,7 +636,7 @@ const panicCodeReveal = onCall(async (request) => {
         return true;
     });
     if (!won) {
-        const after = deliveryState((await ref.get()).data());
+        const after = deliveryState(forCode((await ref.get()).data(), codeInfo.createdAt));
         log('not_armed', { status: after.status });
         if (after.status === 'delivered') return { ok: false, delivered: true, deliveredAt: after.deliveredAt, deliveredOn: after.deliveredOn, error: 'La clave de este QR ya se entregó. Si no fue usted quien la vio, avise a la administración para que le cambie la clave.' };
         return { ok: false, error: 'La entrega de la clave no está activa. Pídala en la administración (la activan al entregarle el QR).' };
@@ -640,4 +650,4 @@ const panicCodeReveal = onCall(async (request) => {
     return { ok: true, code, ...(linked ? { secret: linked } : {}), ...(replaced ? { replaced } : {}), ...info(neighbor), problem, alert: null };
 });
 
-module.exports = { linkPanicDevice, panicDevice, panicCodeDelivery, panicCodeReveal, notifyHousehold, _test: { cleanSubscription, cleanPos, neighborProblem, deliveryState, deviceKind, campaignCovers, deliverable } };
+module.exports = { linkPanicDevice, panicDevice, panicCodeDelivery, panicCodeReveal, notifyHousehold, _test: { cleanSubscription, cleanPos, neighborProblem, deliveryState, deviceKind, campaignCovers, deliverable, forCode } };

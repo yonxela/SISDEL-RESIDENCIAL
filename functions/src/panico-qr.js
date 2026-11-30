@@ -624,7 +624,13 @@ const panicCodeReveal = onCall(async (request) => {
         const via = deliverable(forCode(c, codeInfo.createdAt), g, userId);
         if (!via) return false;
         const delivered = { status: 'delivered', deliveredAt: nowIso(), deliveredOn: deviceKind(userAgent), deliveredDevice: deviceHash, deliveredUserAgent: userAgent };
-        if (via === 'oficina') tx.set(ref, { ...c, ...delivered, via: 'oficina' });
+        // Una entrega de la oficina puede dejar ver la clave MAS DE UNA VEZ (usesLeft, que pone un administrador para un caso puntual: pedido
+        // del usuario el 2026-11-30 para un vecino de La Perla que vio su clave justo antes del cambio de claves): mientras le queden, sigue
+        // activa y cada vista queda en la historia; con la ultima queda entregada como siempre
+        if (via === 'oficina' && Number(c.usesLeft) > 1) {
+            const history = [...(Array.isArray(c.history) ? c.history : []), historyEntry({ ...c, ...delivered, via: 'oficina' })].slice(-HISTORY_MAX);
+            tx.set(ref, { ...c, usesLeft: Number(c.usesLeft) - 1, history, lastDeliveredAt: delivered.deliveredAt, lastDeliveredOn: delivered.deliveredOn });
+        } else if (via === 'oficina') tx.set(ref, { ...c, ...delivered, via: 'oficina', ...(c.usesLeft !== undefined ? { usesLeft: 0 } : {}) });
         else {
             // Por la entrega general: queda como una entrega de quien activo la general (lo anterior del vecino, a la historia)
             const history = c ? [...(Array.isArray(c.history) ? c.history : []), historyEntry(c)].slice(-HISTORY_MAX) : [];

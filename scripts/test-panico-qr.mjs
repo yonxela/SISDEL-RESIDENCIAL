@@ -768,6 +768,20 @@ console.log('\nReglas y paginas');
     yes('el reporte no manda nada a otro servicio para hacer el QR (sin APIs de QR externas)', !/api\.qrserver|chart\.googleapis|quickchart/i.test(rp + read('panico-qr.js')));
 }
 
+console.log('\nUna entrega de la oficina que deja ver la clave DOS veces (usesLeft, para un caso puntual: 2026-11-30)');
+{
+    seed();
+    const reveal2 = (data, ua) => panicCodeReveal.run({ auth: null, data, rawRequest: { headers: { 'user-agent': ua, 'x-forwarded-for': `10.2.0.${++ipCounter % 250}` }, ip: '127.0.0.1' } });
+    const path2 = 'condominios/c1/panico_entregas/u-ana';
+    store.set(path2, { userId: 'u-ana', condominioId: 'c1', status: 'armed', via: 'oficina', armedAt: new Date().toISOString(), armedUntil: new Date(Date.now() + 86400000).toISOString(), armedByName: 'Soporte', usesLeft: 2, history: [] });
+    const one = await reveal2({ action: 'claim', c: 'c1', v: 'u-ana' }, 'iPhone');
+    equal('la primera vista muestra la clave y la entrega SIGUE activa con una vista mas (queda en la historia)', [one.ok, one.code, store.get(path2).status, store.get(path2).usesLeft, store.get(path2).history.length, store.get(path2).history[0].status], [true, 'VA101', 'armed', 1, 1, 'delivered']);
+    equal('el QR la sigue ofreciendo', (await reveal2({ action: 'peek', c: 'c1', v: 'u-ana' }, 'Android')).available, true);
+    const two = await reveal2({ action: 'claim', c: 'c1', v: 'u-ana' }, 'Android');
+    equal('la segunda vista tambien, y con ella queda entregada como siempre', [two.ok, two.code, store.get(path2).status, store.get(path2).usesLeft], [true, 'VA101', 'delivered', 0]);
+    equal('una tercera ya no (ni la ofrece)', [(await reveal2({ action: 'claim', c: 'c1', v: 'u-ana' }, 'otro')).ok, (await reveal2({ action: 'peek', c: 'c1', v: 'u-ana' }, 'otro')).available], [false, false]);
+}
+
 console.log(`\nResultado: ${passed} correctas, ${failures.length} fallas`);
 if (failures.length) failures.forEach((f) => console.log(`  - ${f}`));
 process.exit(failures.length ? 1 : 0);

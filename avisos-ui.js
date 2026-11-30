@@ -55,6 +55,24 @@
         .av-item p { margin: 0 0 0.5rem; color: var(--text-secondary); line-height: 1.5; white-space: pre-line; word-break: break-word; }
         .av-new { display: inline-block; margin-left: 0.4rem; padding: 0.05rem 0.45rem; border-radius: 999px; background: var(--primary); color: #fff; font-size: 0.68rem; font-weight: 800; vertical-align: 2px; }
         .av-empty { padding: 1.25rem; text-align: center; color: var(--text-muted); }
+        /* El mensaje NUEVO, llamativo (pedido del usuario el 2026-11-30: "debe mostrar con letras de color llamativo el nuevo mensaje
+           y algun pequeno boton si se quiere ver mensajes anteriores"): recuadro ambar, la etiqueta NUEVO MENSAJE que late, el asunto
+           en amarillo y el texto mas grande; los ya vistos quedan detras de "Ver mensajes anteriores" */
+        .av-new-title { margin: 0 0 0.7rem; font-size: 1.15rem; font-weight: 900; letter-spacing: 0.02em; color: #facc15; }
+        .av-item.nuevo { border: 2px solid #facc15; border-left-width: 6px; background: linear-gradient(135deg, rgba(250, 204, 21, 0.18), rgba(245, 158, 11, 0.08)); box-shadow: 0 0 0 4px rgba(250, 204, 21, 0.10); }
+        .av-item.nuevo .av-new { display: inline-block; margin: 0 0 0.5rem; padding: 0.2rem 0.65rem; border-radius: 999px; background: #facc15; color: #1f2937; font-size: 0.75rem; font-weight: 900; letter-spacing: 0.06em; animation: avNewPulse 1.6s ease-in-out infinite; }
+        @keyframes avNewPulse { 50% { box-shadow: 0 0 0 6px rgba(250, 204, 21, 0.28); } }
+        .av-item.nuevo .av-item-head strong { color: #fde047; font-size: 1.18rem; font-weight: 900; }
+        .av-item.nuevo .av-body { color: #ffffff; font-size: 1.1rem; font-weight: 600; line-height: 1.55; }
+        body.light-mode .av-new-title { color: #b45309; }
+        body.light-mode .av-item.nuevo { border-color: #f59e0b; background: #fffbeb; box-shadow: 0 0 0 4px rgba(245, 158, 11, 0.12); }
+        body.light-mode .av-item.nuevo .av-item-head strong { color: #b45309; }
+        body.light-mode .av-item.nuevo .av-body { color: #111827; }
+        .av-none { margin: 0 0 0.7rem; padding: 0.85rem 1rem; border-radius: var(--radius-md); background: var(--bg-item); color: var(--text-secondary); font-weight: 600; text-align: center; }
+        .av-older-btn { display: inline-flex; align-items: center; gap: 0.35rem; margin: 0.15rem 0 0.8rem; font-size: 0.85rem; }
+        .av-older-btn svg { transition: transform 0.2s; }
+        .av-older-btn[aria-expanded="true"] svg { transform: rotate(180deg); }
+        .av-older .av-item { opacity: 0.92; }
         .av-actions { position: sticky; bottom: 0; padding: 0.85rem 0 1.25rem; background: var(--bg-surface-solid); }
         .av-actions .btn { width: 100%; }
     `;
@@ -206,19 +224,34 @@
             bell.title = n ? `${base} (${n} nuevo${n === 1 ? '' : 's'})` : base;
         }
 
+        // Arriba, los NUEVOS (llamativos); los ya vistos, detras del boton pequeno "Ver mensajes anteriores (N)"
+        let showOlder = false;
+        const ICON_DOWN = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>';
+        function itemHtml(m, isNew) {
+            return `
+                <div class="av-item${isNew ? ' nuevo' : ''}">
+                    ${isNew ? '<span class="av-new">NUEVO MENSAJE</span>' : ''}
+                    <div class="av-item-head">
+                        <strong>${esc(m.subject || 'Mensaje')}</strong>
+                        <span class="text-xs text-muted">${esc(SISDEL.formatDateTime(m.createdAt))}</span>
+                    </div>
+                    <p class="av-body">${esc(m.body)}</p>
+                    <span class="text-xs text-muted">De: ${esc(m.fromName || 'Administración')}</span>
+                </div>`;
+        }
         function paintList() {
             const list = $('avList');
             if (!messages.length) { list.innerHTML = '<p class="av-empty">No hay mensajes de la administración en los últimos 60 días.</p>'; return; }
             const seen = seenSet();
-            list.innerHTML = messages.map((m) => `
-                <div class="av-item${seen.has(m.id) ? '' : ' nuevo'}">
-                    <div class="av-item-head">
-                        <strong>${esc(m.subject || 'Mensaje')}${seen.has(m.id) ? '' : '<span class="av-new">Nuevo</span>'}</strong>
-                        <span class="text-xs text-muted">${esc(SISDEL.formatDateTime(m.createdAt))}</span>
-                    </div>
-                    <p>${esc(m.body)}</p>
-                    <span class="text-xs text-muted">De: ${esc(m.fromName || 'Administración')}</span>
-                </div>`).join('');
+            const fresh = messages.filter((m) => !seen.has(m.id));
+            const older = messages.filter((m) => seen.has(m.id));
+            list.innerHTML = (fresh.length
+                ? `<p class="av-new-title" role="status">${fresh.length === 1 ? 'Tiene un mensaje nuevo' : `Tiene ${fresh.length} mensajes nuevos`}</p>${fresh.map((m) => itemHtml(m, true)).join('')}`
+                : '<p class="av-none">No tiene mensajes nuevos.</p>')
+                + (older.length
+                    ? `<button type="button" class="btn btn-ghost btn-sm av-older-btn" id="avOlderBtn" aria-expanded="${showOlder ? 'true' : 'false'}">${showOlder ? 'Ocultar mensajes anteriores' : `Ver mensajes anteriores (${older.length})`} ${ICON_DOWN}</button>`
+                        + (showOlder ? `<div class="av-older">${older.map((m) => itemHtml(m, false)).join('')}</div>` : '')
+                    : '');
         }
 
         function paintPhone() {
@@ -323,6 +356,7 @@
 
         function open() {
             note = state === 'cargando' ? null : note;
+            if (!overlayOpen()) showOlder = false;
             paintList();
             paint();
             overlay.style.display = 'flex';
@@ -339,6 +373,11 @@
             if (btn && (overlay.contains(btn) || invite.contains(btn))) act(btn.dataset.av);
         });
         bell.addEventListener('click', () => { loadMessages().then(open).catch(open); });
+        $('avList').addEventListener('click', (event) => {
+            if (!event.target.closest('#avOlderBtn')) return;
+            showOlder = !showOlder;
+            paintList();
+        });
         $('avClose').addEventListener('click', close);
         $('avOk').addEventListener('click', close);
         overlay.addEventListener('click', (event) => { if (event.target === overlay) close(); });

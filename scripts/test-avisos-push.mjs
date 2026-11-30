@@ -310,7 +310,7 @@ console.log('\nPaginas, manifiesto, iconos, reglas y funciones');
     yes('en el portal, el primer toque (fuera del panico, de otras ventanas y de los campos) pregunta si todavia no se permitio', /doc\.addEventListener\('pointerup', firstTouch, true\);/.test(ui) && /#panicBtnHost, \.pb-host, input, textarea, select/.test(ui) && /avisos\.auto\(session\.userId, \{ ask: true \}\)/.test(ui));
     yes('la invitacion no sale a quien apago los avisos', /const show = \['inactivo', 'ios-instalar', 'otro-usuario'\]\.includes\(state\) && !off/.test(ui));
     yes('la ventana de avisos tiene la X de cerrar del sistema', /<button class="btn btn-ghost btn-icon modal-close" type="button" id="avClose"/.test(ui));
-    yes('lo que escribe la administracion se escapa al pintarlo (asunto, texto y quien lo manda)', /\$\{esc\(m\.subject \|\| 'Mensaje'\)\}/.test(ui) && /<p>\$\{esc\(m\.body\)\}<\/p>/.test(ui) && /esc\(m\.fromName/.test(ui));
+    yes('lo que escribe la administracion se escapa al pintarlo (asunto, texto y quien lo manda)', /\$\{esc\(m\.subject \|\| 'Mensaje'\)\}/.test(ui) && /<p class="av-body">\$\{esc\(m\.body\)\}<\/p>/.test(ui) && /esc\(m\.fromName/.test(ui));
     yes('"nuevo" es por persona y por equipo; la marca "leido" se sigue poniendo para la administracion', /SEEN_PREFIX = 'sisdel_msg_vistos_'/.test(ui) && /SISDEL\.markMessageRead\(m\.id\)/.test(ui));
     yes('sin "Recibir mensajes" no se monta nada', /if \(!canReceive\) return null;/.test(ui));
     // SISDEL es un const global de sisdel-core.js (NO window.SISDEL): asi se publico la primera version y la campana no salia
@@ -412,7 +412,7 @@ console.log('\nApagados por ahora (2026-11-24: "no es practico, solo va a poner 
         const matches = (filters, m) => filters.every(([f, op, v]) => (op === 'in' ? v.includes(m[f]) : m[f] === v));
         const nodes = {};
         const el = (id) => nodes[id] || (nodes[id] = { id, hidden: false, style: {}, textContent: '', innerHTML: '', className: '', title: '', dataset: {}, classList: { contains: () => false, add() {}, remove() {}, toggle() {} },
-            setAttribute() {}, addEventListener() {}, appendChild() {}, insertBefore() {}, contains: () => false, closest: () => null, parentNode: null });
+            handlers: {}, setAttribute() {}, addEventListener(t, fn) { (this.handlers[t] = this.handlers[t] || []).push(fn); }, appendChild() {}, insertBefore() {}, contains: () => false, closest: () => null, parentNode: null });
         const docListeners = {};
         const created = [];
         const fakeDoc = { head: el('head'), body: el('body'), visibilityState: 'visible', createElement: (t) => { const n = el(t + Math.random()); created.push(n); return n; }, getElementById: el,
@@ -421,7 +421,8 @@ console.log('\nApagados por ahora (2026-11-24: "no es practico, solo va a poner 
         const session = { userId: 'v-1', role: 'vecino', condominioId: 'c-1' };
         const fakeS = { can: () => true, showToast: (t) => toasts.push(t), formatDateTime: (v) => v, markMessageRead: async () => true,
             getMessages: async () => stored.slice() };
-        const ctx = { window: {}, document: fakeDoc, navigator: {}, localStorage: { getItem: () => null, setItem() {} }, sessionStorage: { getItem: () => null, setItem() {} }, setTimeout, clearTimeout, console };
+        const store = new Map();
+        const ctx = { window: {}, document: fakeDoc, navigator: {}, localStorage: { getItem: (k) => (store.has(k) ? store.get(k) : null), setItem: (k, v) => store.set(k, String(v)), removeItem: (k) => store.delete(k) }, sessionStorage: { getItem: () => null, setItem() {} }, setTimeout, clearTimeout, console };
         ctx.window = ctx;
         ctx.sisdelFirebase = { db: fakeDb };
         vm.runInNewContext(ui, ctx);
@@ -435,6 +436,24 @@ console.log('\nApagados por ahora (2026-11-24: "no es practico, solo va a poner 
         listeners.filter((l) => matches(l.filters, msg)).forEach((l) => l.onNext({ docs: [{ data: () => msg }], docChanges: () => [{ type: 'added' }] }));
         await new Promise((r) => setTimeout(r, 700));
         yes('llega un mensaje con el portal abierto: avisa y abre la ventana con el mensaje', modal.style.display === 'flex' && /Hola PEDRO/.test(el('avList').innerHTML) && /mensaje nuevo/.test(toasts.join(' ')), JSON.stringify({ display: modal.style.display, toasts }));
+        // El nuevo, llamativo; los ya vistos detras de un boton pequeno (2026-11-30: "con letras de color llamativo el nuevo mensaje y
+        // algun pequeno boton si se quiere ver mensajes anteriores")
+        const list = el('avList');
+        yes('el mensaje nuevo sale destacado: "Tiene un mensaje nuevo" y la etiqueta NUEVO MENSAJE', /Tiene un mensaje nuevo/.test(list.innerHTML) && /class="av-item nuevo"/.test(list.innerHTML) && /NUEVO MENSAJE/.test(list.innerHTML) && !/avOlderBtn/.test(list.innerHTML));
+        handle.close();
+        const msg2 = { id: 'm-2', toRole: 'all', subject: 'Corte de agua', body: 'Mañana sin agua', createdAt: new Date(Date.now() + 1000).toISOString(), condominioId: 'c-1' };
+        stored.push(msg2);
+        listeners.filter((l) => matches(l.filters, msg2)).forEach((l) => l.onNext({ docs: [{ data: () => msg2 }], docChanges: () => [{ type: 'added' }] }));
+        await new Promise((r) => setTimeout(r, 700));
+        yes('al llegar otro: solo el nuevo destacado y el anterior escondido detras de "Ver mensajes anteriores (1)"', modal.style.display === 'flex' && /Mañana sin agua/.test(list.innerHTML) && !/Hola PEDRO/.test(list.innerHTML) && /Ver mensajes anteriores \(1\)/.test(list.innerHTML), list.innerHTML.slice(0, 300));
+        const clickOlder = () => list.handlers.click.forEach((fn) => fn({ target: { closest: (sel) => (sel === '#avOlderBtn' ? {} : null) } }));
+        clickOlder();
+        yes('el boton muestra los anteriores sin destacar (y dice Ocultar)', /<div class="av-older">[\s\S]*Hola PEDRO/.test(list.innerHTML) && /Ocultar mensajes anteriores/.test(list.innerHTML) && (list.innerHTML.match(/class="av-item nuevo"/g) || []).length === 1);
+        clickOlder();
+        yes('y otro toque los vuelve a esconder', !/Hola PEDRO/.test(list.innerHTML) && /Ver mensajes anteriores \(1\)/.test(list.innerHTML));
+        handle.close();
+        handle.open();
+        yes('sin nada nuevo: "No tiene mensajes nuevos" y el boton de los anteriores', /No tiene mensajes nuevos/.test(list.innerHTML) && /Ver mensajes anteriores \(2\)/.test(list.innerHTML));
         handle.stop();
         equal('al salir deja de escuchar', listeners.length, 0);
     })();

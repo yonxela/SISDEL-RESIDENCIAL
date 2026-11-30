@@ -45,6 +45,17 @@ class Connection {
     }
 }
 
+// Emuladores en otros puertos (cuando otra sesion tiene los de siempre): las paginas SIEMPRE van a los puertos de siempre
+// (5050, 8080, 9099, 5001), asi que con SISDEL_EMU_PUERTOS="5050=5150,8080=8180,9099=9199,5001=5101" Chrome lleva por debajo
+// cada puerto al nuevo (--host-resolver-rules); la pagina no lo nota y sigue viendose en localhost:5050
+export function portRules(spec = process.env.SISDEL_EMU_PUERTOS) {
+    const pairs = String(spec || '').split(',').map((p) => p.trim().split('=')).filter((p) => p.length === 2 && /^\d+$/.test(p[0]) && /^\d+$/.test(p[1]));
+    if (!pairs.length) return [];
+    const rules = [];
+    for (const [from, to] of pairs) for (const host of ['localhost', '127.0.0.1']) rules.push(`MAP ${host}:${from} ${host}:${to}`);
+    return [`--host-resolver-rules=${rules.join(', ')}`];
+}
+
 // Abre Chrome. Devuelve { newPage, close }.
 // extraArgs: opciones de Chrome de mas (por ejemplo, un microfono de prueba para el audio del boton de panico)
 export async function launch(chromePath, extraArgs = []) {
@@ -53,7 +64,7 @@ export async function launch(chromePath, extraArgs = []) {
     const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'sisdel-chrome-'));
     const child = spawn(executable, [
         '--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--no-first-run',
-        '--no-default-browser-check', '--window-size=1280,900', ...extraArgs, 'about:blank'
+        '--no-default-browser-check', '--window-size=1280,900', ...portRules(), ...extraArgs, 'about:blank'
     ], { stdio: ['ignore', 'ignore', 'pipe'] });
     const wsUrl = await new Promise((resolve, reject) => {
         const timer = setTimeout(() => reject(new Error('Chrome no arranco')), 20000);

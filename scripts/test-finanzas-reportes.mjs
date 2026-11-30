@@ -56,7 +56,7 @@ const longAgo = R.monthBalance([tx('a', 'income', '2026-06-01T15:00:00.000Z', 10
 equal('una fecha Desde mal escrita (1900) no llena la tabla: arranca en el primer mes con movimientos', [longAgo.months.length, longAgo.months[0].key], [1, '2026-06']);
 equal('dos anos completos son 24 filas', R.monthBalance([], { from: '2025-01-01', to: '2026-12-31' }).months.length, 24);
 
-// Las tres graficas del tablero (pedido del usuario, 2026-11-18): Ingresos, Gastos y Saldo del mes de 3 meses
+// Las tres graficas del tablero (una por mes desde el 2026-11-30, cada una con Ingresos, Egresos y Saldo): las cifras de 3 meses
 console.log('\nTablero: ingresos, gastos y saldo de 3 meses (cashMonths)');
 {
     const w = R.cashMonths(txs, { end: '2026-03', count: 3, dayKey: gtDay });

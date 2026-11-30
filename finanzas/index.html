@@ -517,13 +517,16 @@
                     </div>
                     <!-- SISDEL: saldo en bancos (se calcula: apertura + ingresos - egresos de cada cuenta) -->
                     <div id="dash-bank" class="hidden cursor-pointer" onclick="navigate('banks')"></div>
-                    <!-- SISDEL: Ingresos, gastos y saldo por mes en tres graficas de barras de 3 meses, con flechas para ver meses
-                         anteriores (pedido del usuario, 2026-11-18; antes una sola grafica "Tendencia" de los ultimos 3 meses).
-                         Las cifras son las del reporte "Ingresos, egresos y saldo por mes" (SisdelReportesOikos.cashMonths) -->
+                    <!-- SISDEL: Ingresos, egresos y saldo por mes. UNA GRAFICA POR MES (pedido del usuario, 2026-11-30: "graficas en barras
+                         verticales, ingresos, egresos y saldos de septiembre, de octubre y luego el mes actual"): tres tarjetas, una por
+                         mes (del mas antiguo al mas reciente), cada una con sus tres barras verticales: Ingresos, Egresos y Saldo. Antes
+                         (2026-11-18) eran tres graficas por concepto (Ingresos, Gastos y Saldo) con una barra por mes. Las tres van en
+                         la misma escala para poder comparar un mes con otro; las flechas corren los tres meses. Las cifras son las del
+                         reporte "Ingresos, egresos y saldo por mes" (SisdelReportesOikos.cashMonths) -->
                     <div id="dash-months" class="bg-white dark:bg-slate-800 rounded-2xl shadow-sm border border-slate-100 dark:border-slate-700 p-6">
                         <div class="flex flex-wrap items-start justify-between gap-3 mb-4">
                             <div>
-                                <h3 class="text-lg font-semibold text-slate-900 dark:text-white" id="lbl-chart-title">Ingresos, gastos y saldo por mes</h3>
+                                <h3 class="text-lg font-semibold text-slate-900 dark:text-white" id="lbl-chart-title">Ingresos, egresos y saldo por mes</h3>
                                 <p class="text-sm text-slate-500 dark:text-slate-400 mt-0.5" id="dash-months-range"></p>
                             </div>
                             <div class="flex flex-wrap items-center gap-2">
@@ -534,28 +537,35 @@
                             </div>
                         </div>
                         <p id="dash-months-note" class="hidden mb-4 text-sm rounded-lg px-3 py-2 bg-amber-50 text-amber-800 dark:bg-amber-900/30 dark:text-amber-300"></p>
-                        <div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
-                            <div class="rounded-xl border border-slate-100 dark:border-slate-700 p-4">
-                                <div class="flex items-baseline justify-between gap-2">
-                                    <p class="text-sm font-semibold uppercase text-emerald-600 dark:text-emerald-400">Ingresos</p>
-                                    <p class="text-xs text-slate-500 dark:text-slate-400">3 meses: <span id="dash-months-total-income" class="font-bold text-emerald-600 dark:text-emerald-400"></span></p>
+                        <div class="grid grid-cols-1 lg:grid-cols-3 gap-4" id="dash-months-grid">
+                            <div class="rounded-xl border border-slate-100 dark:border-slate-700 p-4" id="dash-month-0">
+                                <div class="flex items-center justify-between gap-2" style="min-height:1.75rem">
+                                    <p class="text-sm font-bold uppercase tracking-wide text-slate-700 dark:text-slate-100" id="dash-month-title-0"></p>
+                                    <span id="dash-month-now-0" class="hidden text-xs font-semibold px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200 dark:bg-blue-900/40 dark:text-blue-300 dark:border-blue-800" title="El mes en curso va hasta hoy">Mes actual</span>
                                 </div>
-                                <div class="h-56 relative w-full mt-2"><canvas id="dash-chart-income"></canvas></div>
+                                <div class="h-56 relative w-full mt-2"><canvas id="dash-chart-m0"></canvas></div>
                             </div>
-                            <div class="rounded-xl border border-slate-100 dark:border-slate-700 p-4">
-                                <div class="flex items-baseline justify-between gap-2">
-                                    <p class="text-sm font-semibold uppercase text-rose-600 dark:text-rose-400">Gastos</p>
-                                    <p class="text-xs text-slate-500 dark:text-slate-400">3 meses: <span id="dash-months-total-expense" class="font-bold text-rose-600 dark:text-rose-400"></span></p>
+                            <div class="rounded-xl border border-slate-100 dark:border-slate-700 p-4" id="dash-month-1">
+                                <div class="flex items-center justify-between gap-2" style="min-height:1.75rem">
+                                    <p class="text-sm font-bold uppercase tracking-wide text-slate-700 dark:text-slate-100" id="dash-month-title-1"></p>
+                                    <span id="dash-month-now-1" class="hidden text-xs font-semibold px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200 dark:bg-blue-900/40 dark:text-blue-300 dark:border-blue-800" title="El mes en curso va hasta hoy">Mes actual</span>
                                 </div>
-                                <div class="h-56 relative w-full mt-2"><canvas id="dash-chart-expense"></canvas></div>
+                                <div class="h-56 relative w-full mt-2"><canvas id="dash-chart-m1"></canvas></div>
                             </div>
-                            <div class="rounded-xl border border-slate-100 dark:border-slate-700 p-4">
-                                <div class="flex items-baseline justify-between gap-2">
-                                    <p class="text-sm font-semibold uppercase text-blue-600 dark:text-blue-400" title="Ingresos menos gastos de cada mes">Saldo del mes</p>
-                                    <p class="text-xs text-slate-500 dark:text-slate-400">3 meses: <span id="dash-months-total-balance" class="font-bold"></span></p>
+                            <div class="rounded-xl border border-slate-100 dark:border-slate-700 p-4" id="dash-month-2">
+                                <div class="flex items-center justify-between gap-2" style="min-height:1.75rem">
+                                    <p class="text-sm font-bold uppercase tracking-wide text-slate-700 dark:text-slate-100" id="dash-month-title-2"></p>
+                                    <span id="dash-month-now-2" class="hidden text-xs font-semibold px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200 dark:bg-blue-900/40 dark:text-blue-300 dark:border-blue-800" title="El mes en curso va hasta hoy">Mes actual</span>
                                 </div>
-                                <div class="h-56 relative w-full mt-2"><canvas id="dash-chart-balance"></canvas></div>
+                                <div class="h-56 relative w-full mt-2"><canvas id="dash-chart-m2"></canvas></div>
                             </div>
+                        </div>
+                        <!-- El total de los tres meses, que ademas dice de que color es cada barra -->
+                        <div id="dash-months-totals" class="mt-4 flex flex-wrap items-center gap-x-6 gap-y-1 text-sm text-slate-600 dark:text-slate-300">
+                            <span class="font-semibold">Total de los 3 meses:</span>
+                            <span><span class="inline-block w-3 h-3 rounded-sm align-middle mr-1.5" style="background:#10b981"></span>Ingresos <span id="dash-months-total-income" class="font-bold text-emerald-600 dark:text-emerald-400"></span></span>
+                            <span><span class="inline-block w-3 h-3 rounded-sm align-middle mr-1.5" style="background:#f43f5e"></span>Egresos <span id="dash-months-total-expense" class="font-bold text-rose-600 dark:text-rose-400"></span></span>
+                            <span title="Ingresos menos egresos"><span class="inline-block w-3 h-3 rounded-sm align-middle mr-1.5" style="background:#3b82f6"></span>Saldo <span id="dash-months-total-balance" class="font-bold"></span></span>
                         </div>
                     </div>
                 </div>
@@ -2593,10 +2603,12 @@
         };
 
         let currentView = 'dashboard', residentBeingEditedId = null;
-        // SISDEL: las tres graficas del tablero (Ingresos, Gastos y Saldo del mes): DASH_MONTHS_COUNT meses que terminan en
-        // dashMonthsEnd ('AAAA-MM'; null = el mes en curso). Van aqui arriba porque el tablero se pinta al arrancar
+        // SISDEL: las tres graficas del tablero (una por mes, cada una con Ingresos, Egresos y Saldo): DASH_MONTHS_COUNT meses que
+        // terminan en dashMonthsEnd ('AAAA-MM'; null = el mes en curso). Van aqui arriba porque el tablero se pinta al arrancar
         const DASH_MONTHS_COUNT = 3;
         let dashMonthsEnd = null, dashCharts = {};
+        // Las barras de cada mes, en este orden (dato del mes, nombre de la barra y color); el saldo negativo va en rojo
+        const DASH_BARS = [['income', 'Ingresos', '#10b981'], ['expense', 'Egresos', '#f43f5e'], ['balance', 'Saldo', '#3b82f6']];
         let currentCompanyCode = null;
         let generatedCode = '------';
 
@@ -4285,12 +4297,15 @@
             renderChart(txs);
         }
 
-        // SISDEL: Ingresos, gastos y saldo por mes en tres graficas de barras (pedido del usuario, 2026-11-18). Antes era una
-        // sola grafica "Tendencia" de los ultimos 3 meses que agrupaba por new Date(t.date) (no por el dia local de los
-        // reportes) y sin el ano. Ahora las cifras son las de SisdelReportesOikos.cashMonths: las mismas del reporte
-        // "Ingresos, egresos y saldo por mes" (pagos y gastos vivos por su dia local; las cuotas y cargos no son dinero).
+        // SISDEL: Ingresos, egresos y saldo por mes, UNA GRAFICA POR MES (pedido del usuario, 2026-11-30: "graficas en barras
+        // verticales, ingresos, egresos y saldos de septiembre, de octubre y luego el mes actual"): tres tarjetas, del mes mas
+        // antiguo al mas reciente, cada una con sus tres barras: Ingresos, Egresos y Saldo (ingresos menos egresos). Del
+        // 2026-11-18 al 2026-11-30 eran tres graficas por concepto con una barra por mes; antes, una sola "Tendencia" que
+        // agrupaba por new Date(t.date) y sin el ano. Las cifras son las de SisdelReportesOikos.cashMonths: las mismas del
+        // reporte "Ingresos, egresos y saldo por mes" (pagos y gastos vivos por su dia local; las cuotas y cargos no son dinero).
         // "Mes anterior" / "Mes siguiente" corren la ventana un mes: nunca despues del mes en curso ni antes del primer mes
-        // con pagos o gastos. Cada barra lleva su monto escrito; el saldo negativo va en rojo.
+        // con pagos o gastos. Cada barra lleva su monto escrito; el saldo negativo va en rojo y hacia abajo. Las tres graficas
+        // comparten la escala (dashScale): una barra de Q500 de un mes no se ve igual de alta que una de Q50,000 de otro.
         function dashMonthNow() { return localDayKey(new Date()).slice(0, 7); }
         function dashMonthsEndKey() { const now = dashMonthNow(); return dashMonthsEnd && dashMonthsEnd < now ? dashMonthsEnd : now; }
         function dashMonthsData(txs) {
@@ -4351,30 +4366,44 @@
             const isDark = document.documentElement.classList.contains('dark');
             const tc = isDark ? '#cbd5e1' : '#475569';
             const grid = isDark ? '#334155' : '#f1f5f9';
-            const labels = months.map(m => m.label);
-            dashChart('income', 'Ingresos', labels, months.map(m => m.income), months.map(() => '#10b981'), tc, grid);
-            dashChart('expense', 'Gastos', labels, months.map(m => m.expense), months.map(() => '#f43f5e'), tc, grid);
-            dashChart('balance', 'Saldo del mes', labels, months.map(m => m.balance), months.map(m => (m.balance < 0 ? '#f43f5e' : '#3b82f6')), tc, grid);
+            const scale = dashScale(months);
+            months.forEach((m, i) => {
+                const title = SisdelReportesOikos.monthLong(m.key);
+                setText('dash-month-title-' + i, title.charAt(0).toUpperCase() + title.slice(1));
+                const badge = document.getElementById('dash-month-now-' + i);
+                if (badge) badge.classList.toggle('hidden', m.key !== now);
+                dashChart(i, m, scale, tc, grid);
+            });
         }
-        // Una grafica de barras del tablero (una barra por mes) con el monto escrito sobre cada barra (debajo si es negativo)
-        function dashChart(key, label, labels, values, colors, tc, grid) {
-            const canvas = document.getElementById('dash-chart-' + key);
+        // La escala comun de las tres graficas: del menor al mayor monto de los tres meses (con el cero dentro) y un 12 % de
+        // aire para el monto escrito sobre cada barra. Con la misma sugerencia las tres quedan con el mismo eje
+        function dashScale(months) {
+            const all = [];
+            months.forEach(m => all.push(Number(m.income) || 0, Number(m.expense) || 0, Number(m.balance) || 0));
+            const hi = Math.max(0, ...all), lo = Math.min(0, ...all);
+            return { max: hi * 1.12, min: lo * 1.12, allZero: all.every(v => !v) };
+        }
+        // La grafica de un mes del tablero (i: 0 el mas antiguo): tres barras verticales, Ingresos, Egresos y Saldo, con el
+        // monto escrito sobre cada barra (debajo si es negativo; en corto, "Q125.4 mil", si no cabe sobre su barra)
+        function dashChart(i, month, scale, tc, grid) {
+            const canvas = document.getElementById('dash-chart-m' + i);
             if (!canvas) return;
-            if (dashCharts[key]) dashCharts[key].destroy();
-            const allZero = values.every(v => !v);
-            dashCharts[key] = new Chart(canvas, {
+            if (dashCharts[i]) dashCharts[i].destroy();
+            const values = DASH_BARS.map(b => Number(month[b[0]]) || 0);
+            const colors = DASH_BARS.map((b, j) => (b[0] === 'balance' && values[j] < 0 ? '#f43f5e' : b[2]));
+            dashCharts[i] = new Chart(canvas, {
                 type: 'bar',
-                data: { labels, datasets: [{ label, data: values, backgroundColor: colors, borderRadius: 6, maxBarThickness: 64 }] },
+                data: { labels: DASH_BARS.map(b => b[1]), datasets: [{ label: month.label, data: values, backgroundColor: colors, borderRadius: 6, maxBarThickness: 64 }] },
                 options: {
                     responsive: true,
                     maintainAspectRatio: false,
                     animation: { duration: 250 },
                     layout: { padding: { top: 24, bottom: 4 } },
-                    plugins: { legend: { display: false }, tooltip: { callbacks: { label: (c) => `${label}: ${dashMoney(c.parsed.y)}` } } },
+                    plugins: { legend: { display: false }, tooltip: { callbacks: { title: () => month.label, label: (c) => `${c.label}: ${dashMoney(c.parsed.y)}` } } },
                     scales: {
                         x: { ticks: { color: tc, font: { weight: '600' } }, grid: { display: false } },
                         // Todo en cero: sin numeros en el eje (0.1, 0.2... confunden); el aviso de arriba dice por que
-                        y: { beginAtZero: true, grace: '12%', ticks: { display: !allZero, color: tc, callback: (v) => dashMoneyShort(v) }, grid: { color: grid } }
+                        y: { beginAtZero: true, suggestedMax: scale.max, suggestedMin: scale.min, ticks: { display: !scale.allZero, color: tc, maxTicksLimit: 7, callback: (v) => dashMoneyShort(v) }, grid: { color: grid } }
                     }
                 },
                 plugins: [{
@@ -4382,14 +4411,20 @@
                     afterDatasetsDraw(chart) {
                         const ctx = chart.ctx;
                         const meta = chart.getDatasetMeta(0);
+                        const slot = meta.data.length > 1 ? Math.abs(meta.data[1].x - meta.data[0].x) : chart.width;
                         ctx.save();
                         ctx.fillStyle = tc;
                         ctx.font = '600 12px Inter, sans-serif';
                         ctx.textAlign = 'center';
-                        meta.data.forEach((bar, i) => {
-                            const v = Number(chart.data.datasets[0].data[i]) || 0;
-                            ctx.textBaseline = v < 0 ? 'top' : 'bottom';
-                            ctx.fillText(dashMoney(v), bar.x, v < 0 ? bar.y + 4 : bar.y - 4);
+                        meta.data.forEach((bar, j) => {
+                            const v = Number(chart.data.datasets[0].data[j]) || 0;
+                            let text = dashMoney(v);
+                            if (ctx.measureText(text).width > slot - 6) text = dashMoneyShort(v);
+                            // Una barra negativa lleva su monto debajo; si ahi no cabe (se encimaria con el nombre de la barra),
+                            // va sobre la linea del cero, que queda libre porque la barra cuelga hacia abajo
+                            const below = v < 0 && bar.y + 18 <= chart.chartArea.bottom;
+                            ctx.textBaseline = below ? 'top' : 'bottom';
+                            ctx.fillText(text, bar.x, below ? bar.y + 4 : (v < 0 ? bar.base : bar.y) - 4);
                         });
                         ctx.restore();
                     }

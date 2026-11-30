@@ -1343,7 +1343,7 @@ async function run() {
         equal('las anulaciones llegan a la nube', await idle(), 'ok');
         equal('en la nube quedan anulados, con su motivo (nada se borra)', [(await txRef(sajSaved.tx.id).get()).get('deleted'), (await txRef(sajDown.tx.id).get()).get('deleted')], [true, true]);
 
-        console.log('\nTablero: ingresos, gastos y saldo por mes en tres graficas, con flechas');
+        console.log('\nTablero: una grafica por mes (Ingresos, Egresos y Saldo), con flechas');
         // Un gasto de hace 4 meses registrado "en otro equipo" (directo en la nube): asi hay meses atras a donde ir
         const gtNow = new Date(Date.now() - 6 * 3600000);
         const monthKeyAgo = (n) => new Date(Date.UTC(gtNow.getUTCFullYear(), gtNow.getUTCMonth() - n, 1)).toISOString().slice(0, 7);
@@ -1351,40 +1351,59 @@ async function run() {
         const dashStamp = new Date().toISOString();
         await txRef('dash-test-old').set({ id: 'dash-test-old', type: 'expense', amount: 75, date: `${oldKey}-15T18:00:00.000Z`, concept: 'Gasto de prueba del tablero', category: 'Mantenimiento', created_at: dashStamp, updated_at: dashStamp });
         await waitFor('un gasto de hace 4 meses registrado en otro equipo llega a OIKOS', () => oikos(`Store.get('transactions').some((t) => t.id === 'dash-test-old')`), 60000);
-        // Lo que muestran las tres graficas y, aparte, lo que suman a mano los pagos y gastos vivos de esos meses
+        // Lo que muestran las tres graficas (una por mes: [ingresos, egresos, saldo]) y, aparte, lo que suman a mano los pagos y
+        // gastos vivos de esos meses
         const DASH = `(() => {
             navigate('dashboard');
-            const chartOf = (k) => Chart.getChart(document.getElementById('dash-chart-' + k));
-            const bars = (k) => (chartOf(k) ? chartOf(k).data.datasets[0].data.map(Number) : null);
+            const chartOf = (i) => Chart.getChart(document.getElementById('dash-chart-m' + i));
+            const charts = [0, 1, 2].map(chartOf);
+            // La barra j (0 ingresos, 1 egresos, 2 saldo) de cada uno de los tres meses
+            const bars = (j) => (charts.every(Boolean) ? charts.map((c) => Number(c.data.datasets[0].data[j])) : null);
+            const shown = (id) => { const el = document.getElementById(id); return !!el && !el.classList.contains('hidden'); };
             const end = dashMonthsEndKey();
             const keys = [2, 1, 0].map((i) => SisdelReportesOikos.addMonths(end, -i));
             const txs = Store.get('transactions');
             const sum = (type, key) => Math.round(txs.filter((t) => t.type === type && localDayKey(t.date).slice(0, 7) === key).reduce((s, t) => s + (parseFloat(t.amount) || 0), 0) * 100) / 100;
             const noteEl = document.getElementById('dash-months-note');
             return {
-                keys, labels: chartOf('income') ? chartOf('income').data.labels : null,
-                income: bars('income'), expense: bars('expense'), balance: bars('balance'),
+                keys, labels: charts.every(Boolean) ? charts.map((c) => c.data.labels) : null,
+                titles: [0, 1, 2].map((i) => document.getElementById('dash-month-title-' + i).textContent),
+                titlesWanted: keys.map((k) => { const t = SisdelReportesOikos.monthLong(k); return t.charAt(0).toUpperCase() + t.slice(1); }),
+                nowBadge: [0, 1, 2].map((i) => shown('dash-month-now-' + i)),
+                income: bars(0), expense: bars(1), balance: bars(2),
+                colors: charts.every(Boolean) ? charts.map((c) => c.data.datasets[0].backgroundColor) : null,
+                yAxis: charts.every(Boolean) ? charts.map((c) => [c.scales.y.min, c.scales.y.max]) : null,
+                sectionTitle: document.getElementById('lbl-chart-title').textContent,
                 byHand: keys.map((k) => [sum('income', k), sum('expense', k), Math.round((sum('income', k) - sum('expense', k)) * 100) / 100]),
                 range: document.getElementById('dash-months-range').textContent,
                 prev: document.getElementById('dash-months-prev').disabled, next: document.getElementById('dash-months-next').disabled, today: document.getElementById('dash-months-today').disabled,
                 note: noteEl.classList.contains('hidden') ? '' : noteEl.textContent,
                 totals: ['income', 'expense', 'balance'].map((k) => document.getElementById('dash-months-total-' + k).textContent),
                 totalsByHand: [0, 1, 2].map((j) => dashMoney(Math.round(keys.reduce((s, k, i) => s + [sum('income', k), sum('expense', k), sum('income', k) - sum('expense', k)][j], 0) * 100) / 100)),
-                yTicks: chartOf('income') ? chartOf('income').options.scales.y.ticks.display : null,
-                old: !!document.getElementById('trendChart')
+                yTicks: charts[0] ? charts[0].options.scales.y.ticks.display : null,
+                old: !!document.getElementById('trendChart') || !!document.getElementById('dash-chart-income')
             };
         })()`;
         const sameAsHand = (d) => d.income.every((v, i) => v === d.byHand[i][0]) && d.expense.every((v, i) => v === d.byHand[i][1]) && d.balance.every((v, i) => v === d.byHand[i][2]);
         let dash = await oikos(DASH);
-        equal('tres graficas (Ingresos, Gastos y Saldo del mes) de los ultimos 3 meses, con el ano en cada mes; la de Tendencia ya no esta',
-            [dash.keys, dash.labels && dash.labels.length, [dash.income, dash.expense, dash.balance].every((b) => b && b.length === 3), dash.old],
-            [[monthKeyAgo(2), monthKeyAgo(1), monthKeyAgo(0)], 3, true, false]);
-        record('los labels dicen el mes y el ano (Nov 2026)', dash.labels.every((l) => /^[A-Z][a-z]{2} \d{4}$/.test(l)), JSON.stringify(dash.labels));
+        equal('tres graficas, una por cada uno de los ultimos 3 meses (del mas antiguo al mes en curso); las de un concepto por grafica y la de Tendencia ya no estan',
+            [dash.keys, dash.labels && dash.labels.length, [dash.income, dash.expense, dash.balance].every((b) => b && b.length === 3), dash.old, dash.sectionTitle],
+            [[monthKeyAgo(2), monthKeyAgo(1), monthKeyAgo(0)], 3, true, false, 'Ingresos, egresos y saldo por mes']);
+        equal('cada grafica trae tres barras verticales, en este orden: Ingresos, Egresos y Saldo', dash.labels, [0, 1, 2].map(() => ['Ingresos', 'Egresos', 'Saldo']));
+        equal('el titulo de cada grafica dice su mes y su ano (Septiembre de 2026)', [dash.titles, dash.titles.every((t) => /^[A-ZÁÉÍÓÚ][a-záéíóú]+ de \d{4}$/.test(t))], [dash.titlesWanted, true]);
+        equal('la ultima grafica es el mes en curso y lo dice ("Mes actual"); las otras dos no', dash.nowBadge, [false, false, true]);
         record('cada barra es la suma de los pagos (o gastos) vivos de su mes; el saldo, ingresos menos gastos', sameAsHand(dash), JSON.stringify(dash));
-        equal('los totales de los 3 meses arriba de cada grafica', dash.totals, dash.totalsByHand);
+        record('los ingresos van en verde, los egresos en rosa y el saldo en azul (en rojo si es negativo)',
+            dash.colors.every((c, i) => c[0] === '#10b981' && c[1] === '#f43f5e' && c[2] === (dash.balance[i] < 0 ? '#f43f5e' : '#3b82f6')), JSON.stringify(dash.colors));
+        record('las tres graficas van en la misma escala (se puede comparar un mes con otro) y cubren todas sus barras',
+            dash.yAxis.every((a) => a[0] === dash.yAxis[0][0] && a[1] === dash.yAxis[0][1])
+            && dash.yAxis[0][1] >= Math.max(0, ...dash.income, ...dash.expense, ...dash.balance) && dash.yAxis[0][0] <= Math.min(0, ...dash.balance), JSON.stringify(dash.yAxis));
+        equal('los totales de los 3 meses debajo de las graficas', dash.totals, dash.totalsByHand);
         equal('en el mes en curso: no se puede ir adelante ni a "Mes actual", si hacia atras (hay un gasto de hace 4 meses)', [dash.prev, dash.next, dash.today, dash.range.endsWith('(el mes en curso va hasta hoy)')], [false, true, true, true]);
         dash = await oikos(`(() => { document.getElementById('dash-months-prev').click(); return ${DASH}; })()`);
-        equal('"Mes anterior" corre las tres graficas un mes hacia atras', [dash.keys, dash.next, dash.today, sameAsHand(dash)], [[monthKeyAgo(3), monthKeyAgo(2), monthKeyAgo(1)], false, false, true]);
+        equal('"Mes anterior" corre las tres graficas un mes hacia atras (ninguna es ya el mes actual) y siguen en la misma escala',
+            [dash.keys, dash.next, dash.today, sameAsHand(dash), dash.titles, dash.nowBadge, dash.yAxis.every((a) => a[0] === dash.yAxis[0][0] && a[1] === dash.yAxis[0][1])],
+            [[monthKeyAgo(3), monthKeyAgo(2), monthKeyAgo(1)], false, false, true, dash.titlesWanted, [false, false, false], true]);
         const windowZero = dash.byHand.every((m) => m[0] === 0 && m[1] === 0);
         record('sin pagos ni gastos en la ventana un aviso dice por que (y el eje no muestra 0.1, 0.2...); con pagos no hay aviso',
             windowZero ? (dash.note.startsWith('No hay pagos ni gastos registrados en estos meses') && dash.yTicks === false) : (dash.note === '' && dash.yTicks === true), JSON.stringify([windowZero, dash.note, dash.yTicks]));
@@ -1394,7 +1413,7 @@ async function run() {
         dash = await oikos(`(() => { document.getElementById('dash-months-next').click(); return ${DASH}; })()`);
         equal('"Mes siguiente" la corre un mes hacia adelante', [dash.keys[0], dash.prev, sameAsHand(dash)], [monthKeyAgo(3), false, true]);
         dash = await oikos(`(() => { document.getElementById('dash-months-today').click(); return ${DASH}; })()`);
-        equal('"Mes actual" vuelve a los ultimos 3 meses', [dash.keys[2], dash.next, dash.today], [monthKeyAgo(0), true, true]);
+        equal('"Mes actual" vuelve a los ultimos 3 meses', [dash.keys[2], dash.next, dash.today, dash.nowBadge], [monthKeyAgo(0), true, true, [false, false, true]]);
         const dashRep = await oikos(`(() => { document.getElementById('dash-months-prev').click(); document.getElementById('dash-months-report').click(); const out = { view: currentView, key: currentReportKey, title: document.getElementById('rep-current').textContent, from: document.getElementById('rep-from').value, to: document.getElementById('rep-to').value }; dashMonthsGo(0); return out; })()`);
         const lastDayAgo1 = new Date(Date.UTC(gtNow.getUTCFullYear(), gtNow.getUTCMonth(), 0)).toISOString().slice(0, 10);
         equal('"Ver el reporte" abre Ingresos, egresos y saldo por mes de esos mismos meses', dashRep, { view: 'reports', key: 'month-balance', title: 'Ingresos, egresos y saldo por mes', from: `${monthKeyAgo(3)}-01`, to: lastDayAgo1 });

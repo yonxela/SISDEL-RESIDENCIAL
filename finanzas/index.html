@@ -836,7 +836,7 @@
                     </div>
                     <p class="text-sm text-slate-500 dark:text-slate-400 max-w-3xl" id="bud-help">El presupuesto de cada categoría se reparte en los 12 meses del año; el del año es la suma de los meses. Lo gastado sale de los gastos que se registran en Contabilidad, por su categoría.</p>
                     <div id="bud-status" class="hidden text-sm px-4 py-3 rounded-xl border border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-700/50 dark:bg-amber-900/20 dark:text-amber-300"></div>
-                    <div id="bud-summary" class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4"></div>
+                    <div id="bud-summary" class="grid grid-cols-2 xl:grid-cols-4 gap-3 md:gap-4"></div>
                     <div id="bud-body" class="space-y-6"></div>
                 </div>
                 <!-- VIEW 5: REPORTES -->
@@ -3921,7 +3921,13 @@
         var budEdit;
         function budEsc(v) { return String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;'); }
         function budMoney(amount) { const v = parseFloat(amount) || 0; return (v < 0 ? '-' : '') + formatMoney(Math.abs(v)); }
-        function budPct(p) { return !isFinite(p) ? '—' : (p > 999 ? '>999 %' : Math.round(p) + ' %'); }
+        // Un decimal solo cuando el redondeo cruzaria el 100 % (100.2 % es "Excedido": no debe decir "100 %")
+        function budPct(p) {
+            if (!isFinite(p)) return '—';
+            if (p > 999) return '>999 %';
+            const r = Math.round(p);
+            return (p > 100 && r <= 100) || (p < 100 && r >= 100) ? p.toFixed(1) + ' %' : r + ' %';
+        }
         function budCurrentYear() { return new Date().getFullYear(); }
         function budDefaultMonth(year) { const now = new Date(); return year === now.getFullYear() ? now.getMonth() + 1 : (year < now.getFullYear() ? 12 : 1); }
         function budData() {
@@ -3943,7 +3949,7 @@
             return `<div class="h-2.5 rounded-full bg-slate-100 dark:bg-slate-700 overflow-hidden" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.min(100, Math.round(pct))}"><div class="h-full ${budTone(status).bar}" style="width:${status === 'no_budget' ? 100 : Math.max(0, Math.min(100, pct))}%"></div></div>`;
         }
         function budCard(label, value, sub, valueClass) {
-            return `<div class="bg-white dark:bg-slate-800 rounded-2xl shadow-sm border border-slate-100 dark:border-slate-700 p-5"><p class="text-xs font-semibold uppercase text-slate-500 dark:text-slate-400">${label}</p><div class="text-2xl font-black font-mono mt-1 ${valueClass || 'dark:text-white'}">${value}</div>${sub ? `<p class="text-xs text-slate-500 dark:text-slate-400 mt-1">${sub}</p>` : ''}</div>`;
+            return `<div class="bg-white dark:bg-slate-800 rounded-2xl shadow-sm border border-slate-100 dark:border-slate-700 p-4 md:p-5 min-w-0"><p class="text-xs font-semibold uppercase text-slate-500 dark:text-slate-400">${label}</p><div class="text-lg md:text-2xl font-black font-mono mt-1 break-words ${valueClass || 'dark:text-white'}">${value}</div>${sub ? `<p class="text-xs text-slate-500 dark:text-slate-400 mt-1">${sub}</p>` : ''}</div>`;
         }
         // Se suscribe una sola vez a los cambios del presupuesto (otro equipo, el servidor): vuelve a pintar lo que se ve
         function ensureBudgetSubscription() {

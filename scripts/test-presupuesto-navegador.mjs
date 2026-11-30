@@ -74,8 +74,11 @@ async function run() {
         record('el menu Presupuesto se ofrece al administrador', await oikos(`(() => { ${VIS} return vis(document.getElementById('nav-budget')); })()`));
         record('sin presupuesto no hay tarjeta en el tablero', await oikos(`(() => { ${VIS} navigate('dashboard'); return !vis(document.getElementById('dash-budget')); })()`));
         await oikos(`navigate('budget')`);
-        record('la pantalla dice que el año todavia no tiene presupuesto y ofrece editarlo', await oikos(`(() => { ${VIS} return /todavía no tiene presupuesto/.test(document.getElementById('bud-body').innerText) && vis(document.getElementById('btn-bud-edit')) && vis(document.getElementById('btn-bud-copy')) === true; })()`)
-            || await oikos(`(() => { ${VIS} return /todavía no tiene presupuesto/.test(document.getElementById('bud-body').innerText) && vis(document.getElementById('btn-bud-edit')); })()`));
+        // La pantalla se pinta cuando llega la primera lectura del presupuesto: se espera (con la maquina cargada tarda mas)
+        const emptyOk = `(() => { const w = document.querySelector('#frameBox iframe').contentWindow; const d = w.document; const vis = (e) => !!e && w.getComputedStyle(e).display !== 'none'; return /todavía no tiene presupuesto/.test(d.getElementById('bud-body').innerText) && vis(d.getElementById('btn-bud-edit')) && vis(d.getElementById('btn-bud-copy')); })()`;
+        let emptyState = true;
+        try { await page.waitFor(emptyOk, 'la pantalla sin presupuesto', 15000); } catch (e) { emptyState = false; }
+        record('la pantalla dice que el año todavia no tiene presupuesto y ofrece editarlo y copiar', emptyState, await oikos(`document.getElementById('bud-body').innerText.slice(0, 200) + ' | ' + document.getElementById('bud-status').textContent`));
         equal('"Copiar otro año" avisa que no hay otro año con presupuesto', await oikos(`(() => { openBudgetCopy(); return !document.getElementById('modal-budget-copy').classList.contains('hidden-section'); })()`), false);
 
         console.log('\nGastos antes del presupuesto');
@@ -119,7 +122,9 @@ async function run() {
         record('un gasto que se pasa del tope lo dice (se pasa Q400.00, 180 %) y se guarda igual', hRep.hidden === false && /se pasa Q400\.00 \(180 %\)/.test(hRep.text), JSON.stringify(hRep));
         const hSin = await oikos(`(async () => { openModal('modal-expense'); const set = (id, v) => { const el = document.getElementById(id); el.value = v; el.dispatchEvent(new Event('input', { bubbles: true })); }; set('exp-concept-input', 'Presupuesto Prueba Sin Linea'); set('exp-amount', '50'); const h = document.getElementById('exp-budget-hint'); const r = { hidden: h.classList.contains('hidden'), text: h.textContent }; closeModal('modal-expense'); return r; })()`);
         record('una categoria sin presupuesto tambien lo avisa', hSin.hidden === false && /no tiene presupuesto/.test(hSin.text), JSON.stringify(hSin));
-        await page.waitFor(`(() => { const w = document.querySelector('#frameBox iframe').contentWindow; return w.Store.get('transactions').filter((t) => t.type === 'expense' && /^Presupuesto Prueba/.test(t.concept || '')).length === 4; })()`, 'los cuatro gastos', 15000);
+        await sleep(1500);
+        equal('los cuatro gastos quedan en OIKOS', await oikos(`Store.get('transactions').filter((t) => t.type === 'expense' && /^Presupuesto Prueba/.test(t.concept || '')).map((t) => t.concept + ':' + t.amount).sort()`),
+            [`${NAMES.energia}:700`, `${NAMES.gasolina}:120`, `${NAMES.limpieza}:400`, `${NAMES.reparaciones}:900`].sort());
 
         console.log('\nPantalla Presupuesto: mensual');
         await oikos(`navigate('budget'); budSetView('month')`);
@@ -153,11 +158,11 @@ async function run() {
         console.log('\nTablero');
         await oikos(`navigate('dashboard')`);
         const dash = await oikos(`(() => { ${VIS} const el = document.getElementById('dash-budget'); return { vis: vis(el), text: el.innerText.replace(/\\s+/g, ' ').trim() }; })()`);
-        record('el tablero muestra el presupuesto del mes y el acumulado del año, con su semaforo en rojo (se paso)', dash.vis && /Presupuesto de gastos/.test(dash.text) && /Excedido/.test(dash.text) && /Acumulado a la fecha/.test(dash.text) && /categor[ií]as? excedidas? este mes/.test(dash.text), dash.text);
+        record('el tablero muestra el presupuesto del mes y el acumulado del año, con su semaforo en rojo (se paso)', dash.vis && /Presupuesto de gastos/i.test(dash.text) && /Excedido/.test(dash.text) && /Acumulado a la fecha/i.test(dash.text) && /categor[ií]as? excedidas? este mes/.test(dash.text), dash.text);
 
         console.log('\nReporte: Gastos contra el presupuesto');
         await oikos(`navigate('reports'); selectReport('budget')`);
-        await page.waitFor(`document.querySelector('#frameBox iframe').contentWindow.currentReportData && /Gastos contra el presupuesto/.test(document.querySelector('#frameBox iframe').contentWindow.currentReportData.title)`, 'el reporte', 15000);
+        await page.waitFor(`document.querySelector('#frameBox iframe').contentWindow.eval("typeof currentReportData !== 'undefined' && !!currentReportData && /Gastos contra el presupuesto/.test(currentReportData.title)")`, 'el reporte', 15000);
         const rep = await oikos(`(() => { const d = currentReportData; const rows = d.rows.map((r, i) => ({ name: r[0], cells: r, st: d.cellStatus[i] })); return { title: d.title, headers: d.headers, rows, totals: d.totals, legend: d.legend.map((l) => l.tone), cells: document.querySelectorAll('#rep-tbody td.bg-amber-300').length }; })()`);
         const repBy = Object.fromEntries(rep.rows.map((r) => [r.name, r]));
         equal('el reporte del mes trae las columnas del presupuesto', rep.headers, ['Categoría', 'Presupuesto', 'Gastado', 'Disponible', '% usado', 'Estado']);
@@ -166,7 +171,8 @@ async function run() {
         record('el amarillo se pinta en la pantalla', rep.cells >= 1, String(rep.cells));
         // Excel, impresion, PDF y WhatsApp salen del mismo modelo: el amarillo lleva el estilo 6 del Excel y el nombre de la categoria no se pierde
         const model = await oikos(`(() => { const x = SisdelReportesOikos.exportModel(currentReportData, { excel: true }); const wa = SisdelReportesOikos.exportModel(currentReportData, { excel: false }); const flat = x.tables ? x.tables[0].rows : x.rows; return { styles: flat.map((r) => r.map((c) => (c && typeof c === 'object' ? c.s : null)).filter((s) => s != null)), wa: !!wa }; })()`);
-        record('el Excel pinta el amarillo (estilo 6), el verde (5) y el rojo (4)', JSON.stringify(model.styles.flat()).includes('6') && JSON.stringify(model.styles.flat()).includes('5') && JSON.stringify(model.styles.flat()).includes('4'), JSON.stringify(model.styles));
+        const excelStyles = new Set(model.styles.flat(2));
+        record('el Excel pinta el amarillo (estilo 6), el verde (5) y el rojo (4)', [4, 5, 6].every((s) => excelStyles.has(s)), JSON.stringify(model.styles));
         for (const view of ['year', 'grid']) {
             await oikos(`(() => { document.getElementById('bud-rep-view').value = ${JSON.stringify(view)}; budRepFiltersChanged(); })()`);
             const v = await oikos(`({ title: currentReportData.title, headers: currentReportData.headers.length, rows: currentReportData.rows.length, status: currentReportData.cellStatus.length === currentReportData.rows.length })`);

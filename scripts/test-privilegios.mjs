@@ -783,6 +783,11 @@ yes('admin.html carga la pantalla de privilegios', /privilegios-ui\.js/.test(rea
         /function dashScale\(months\) \{[\s\S]{0,420}return \{ max: hi \* 1\.12, min: lo \* 1\.12, allZero: all\.every\(v => !v\) \};/.test(oikos)
         && /suggestedMax: scale\.max, suggestedMin: scale\.min, ticks: \{ display: !scale\.allZero/.test(oikos)
         && /if \(ctx\.measureText\(text\)\.width > slot - 6\) text = dashMoneyShort\(v\);/.test(oikos));
+    // El nombre del condominio en la barra de finanzas.html, un 30 % mas grande (pedido del usuario, 2026-11-30: de 1rem a 1.3rem;
+    // en el celular de 0.9rem a 1.17rem, y sigue en una linea con puntos suspensivos si no cabe)
+    yes('en la barra de Finanzas el nombre del condominio va un 30 % mas grande (1.3rem; en el celular 1.17rem) y no se parte en dos lineas',
+        /\.fin-brand h1 \{ font-size: 1\.3rem; line-height: 1\.2; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; \}/.test(read('finanzas.html'))
+        && /@media \(max-width: 640px\) \{[\s\S]{0,900}\.fin-brand h1 \{ font-size: 1\.17rem; \}/.test(read('finanzas.html')) && /<h1 id="condoName">/.test(read('finanzas.html')));
     yes('las variables de las graficas del tablero se declaran arriba (el tablero se pinta al arrancar)', oikos.indexOf('let dashMonthsEnd = null, dashCharts = {};') > 0 && oikos.indexOf('let dashMonthsEnd = null, dashCharts = {};') < oikos.indexOf('function renderDashboard()') && oikos.indexOf('const DASH_MONTHS_COUNT = 3;') < oikos.indexOf('function renderDashboard()') && oikos.indexOf('const DASH_BARS = ') > 0 && oikos.indexOf('const DASH_BARS = ') < oikos.indexOf('function renderDashboard()'));
     yes('un pago igual (mismo residente y monto) de los ultimos minutos pide confirmar, y el boton Registrar queda apagado despues de guardar', /findRecentSamePayment\(document\.getElementById\('inc-resident'\)\.value, amt\)/.test(oikos) && /if \(same && !confirm\(/.test(oikos) && /if \(type === 'income'\) \{ const regBtn = document\.getElementById\('btn-inc-reg'\); if \(regBtn\) regBtn\.disabled = true; \}/.test(oikos) && /renderIncomeBalance\(\); checkIncomeDoc\(\);/.test(oikos));
     // La clave del residente bajo su nombre (pedido del dueno, 2026-11-17)

@@ -9,13 +9,16 @@
 // scripts/set-whatsapp-plantillas.mjs):
 //   metaToken, metaPhoneId            claves de Meta (secretas)
 //   channel: 'meta'                   manda SOLO por Meta (sin caer a UltraMsg); sin esto todo sigue como antes
-//   metaTemplates: { mora, general }  { name, language, params: ['nombre', 'casa', ...], body }  (no secretas)
+//   metaTemplates: { mora, general, estado }  { name, language, params: ['nombre', 'casa', ...], body, header? }  (no secretas)
+//   La de estado (estado_cuenta, pedido del usuario el 2026-11-30) lleva un DOCUMENTO arriba (header: 'document'): el estado de
+//   cuenta en PDF de cada vecino, que OIKOS arma y el servidor sube a Meta antes de mandar (uploadMedia + sendTemplateWithDocument).
 const TIMEOUT_MS = 10000;
 const API = 'https://graph.facebook.com/v21.0';
 // Datos de cada residente que una plantilla puede usar (los mismos {nombre}, {casa}... de los mensajes de OIKOS) y `aviso`: el texto
 // que la administracion escribe en OIKOS para Mensajes varios (pedido del usuario el 2026-11-25: convocatorias, cortes de agua,
 // cobros...), que va dentro de una plantilla con un hueco para el (aviso_general)
-const VARIABLES = ['nombre', 'casa', 'saldo', 'cuotas', 'mora', 'condominio', 'aviso'];
+// `fecha`: el dia del estado de cuenta (30/11/2026), para la plantilla del estado de cuenta en PDF
+const VARIABLES = ['nombre', 'casa', 'saldo', 'cuotas', 'mora', 'condominio', 'aviso', 'fecha'];
 // Las plantillas de los avisos enviadas a Meta el 2026-11-25 (Utilidad, espanol), con el dato de cada hueco
 const DEFAULT_TEMPLATES = {
     mora: {
@@ -25,6 +28,13 @@ const DEFAULT_TEMPLATES = {
     general: {
         name: 'aviso_general', language: 'es', params: ['nombre', 'condominio', 'aviso'],
         body: 'Hola {{1}}, la administración de {{2}} le informa: {{3}}. Si tiene alguna duda, comuníquese con la administración de su residencial.'
+    },
+    // La del ESTADO DE CUENTA EN PDF (pedido del usuario el 2026-11-30: "enviar estado de cuenta a cada vecino en un mensaje automatico
+    // como un archivo PDF"): Utilidad, con el PDF de cada vecino como documento arriba del texto. Se crea en Meta con
+    // set-whatsapp-plantillas.mjs --crear-estado y, aprobada, se carga con --estado
+    estado: {
+        name: 'estado_cuenta', language: 'es', header: 'document', params: ['nombre', 'condominio', 'casa', 'fecha', 'saldo'],
+        body: 'Hola {{1}}, la administración de {{2}} le envía el estado de cuenta de su propiedad {{3}} al {{4}}, en el archivo adjunto. Saldo pendiente: {{5}}. Si ya realizó su pago, se lo agradecemos y puede ignorar este mensaje.'
     },
     // La del CHAT de OIKOS (enviada el 2026-11-27, Marketing: como Utilidad Meta la rechazaba): lo escrito en el chat, corto, como
     // un mensaje normal, para escribirle a un vecino fuera de las 24 horas. Se carga con set-whatsapp-plantillas.mjs --chat
@@ -45,12 +55,16 @@ function normalizeTemplate(raw, variables = VARIABLES) {
     const language = String(raw.language || 'es').trim() || 'es';
     const params = Array.isArray(raw.params) ? raw.params.map((p) => String(p).trim().toLowerCase()) : [];
     if (params.some((p) => !variables.includes(p))) return null;
-    return { name, language, params, body: String(raw.body || '') };
+    // Una plantilla con un documento arriba (el estado de cuenta en PDF): cada envio lleva su archivo
+    return { name, language, params, body: String(raw.body || ''), ...(raw.header === 'document' ? { header: 'document' } : {}) };
 }
-// Plantilla de un tipo de aviso: 'mora' (mensaje por morosidad) o 'general' (mensajes varios)
+// Plantilla de un tipo de aviso: 'mora' (mensaje por morosidad), 'varios' (mensajes varios: la general) o 'estado' (el estado de
+// cuenta en PDF: solo vale si su plantilla lleva el documento arriba)
 function templateFor(config, mode) {
-    const key = mode === 'varios' ? 'general' : 'mora';
-    return normalizeTemplate(config && config.metaTemplates && config.metaTemplates[key]);
+    const key = mode === 'varios' ? 'general' : mode === 'estado' ? 'estado' : 'mora';
+    const tpl = normalizeTemplate(config && config.metaTemplates && config.metaTemplates[key]);
+    if (key === 'estado' && tpl && tpl.header !== 'document') return null;
+    return tpl;
 }
 // Meta rechaza parametros vacios, con saltos de linea, tabuladores o mas de 4 espacios seguidos
 const cleanParam = (v) => String(v == null ? '' : v).replace(/[\r\n\t]+/g, ' ').replace(/ {2,}/g, ' ').trim().slice(0, 1000) || '-';
@@ -63,14 +77,17 @@ function bodyParamCount(body) {
     return numbers.length ? Math.max(...numbers) : 0;
 }
 
-function buildTemplatePayload(to, tpl, params) {
-    return {
-        messaging_product: 'whatsapp', to, type: 'template',
-        template: {
-            name: tpl.name, language: { code: tpl.language },
-            components: params.length ? [{ type: 'body', parameters: params.map((text) => ({ type: 'text', text })) }] : []
-        }
-    };
+// document: { id, filename } (el archivo ya subido a Meta) para una plantilla con un documento arriba
+function buildTemplatePayload(to, tpl, params, document) {
+    const components = [];
+    if (document && document.id) components.push({ type: 'header', parameters: [{ type: 'document', document: { id: String(document.id), filename: String(document.filename || 'documento.pdf') } }] });
+    if (params.length) components.push({ type: 'body', parameters: params.map((text) => ({ type: 'text', text })) });
+    return { messaging_product: 'whatsapp', to, type: 'template', template: { name: tpl.name, language: { code: tpl.language }, components } };
+}
+// El nombre del archivo como lo ve el vecino en WhatsApp: sin barras ni caracteres raros, con .pdf
+function cleanFileName(name) {
+    const base = String(name || '').normalize('NFC').replace(/[\\/:*?"<>|\u0000-\u001f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 90) || 'documento';
+    return /\.pdf$/i.test(base) ? base : `${base}.pdf`;
 }
 
 async function post(config, payload, fetchImpl) {
@@ -95,6 +112,37 @@ async function post(config, payload, fetchImpl) {
 }
 // { ok, id } o { ok: false, code, error }. Nunca lleva el token.
 const sendTemplate = (config, to, tpl, params, fetchImpl = fetch) => post(config, buildTemplatePayload(to, tpl, params), fetchImpl);
+
+// Sube un archivo a Meta (POST /{numero}/media) y devuelve { ok, id } (Meta lo guarda 30 dias) o { ok: false, code, error }.
+// file: { buffer, fileName, mime }. Espera mas que un mensaje: un PDF tarda en subir.
+async function uploadMedia(config, file, fetchImpl = fetch) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), TIMEOUT_MS * 3);
+    try {
+        const mime = file.mime || 'application/pdf';
+        const form = new FormData();
+        form.append('messaging_product', 'whatsapp');
+        form.append('type', mime);
+        form.append('file', new Blob([file.buffer], { type: mime }), cleanFileName(file.fileName));
+        const res = await fetchImpl(`${API}/${encodeURIComponent(config.metaPhoneId)}/media`, {
+            method: 'POST', headers: { Authorization: `Bearer ${config.metaToken}` }, body: form, signal: controller.signal
+        });
+        const data = await res.json().catch(() => ({}));
+        if (res.ok && data && data.id) return { ok: true, id: String(data.id) };
+        const e = (data && data.error) || {};
+        return { ok: false, code: e.code || res.status, error: `No se pudo subir el archivo: ${String(e.error_user_msg || e.message || `HTTP ${res.status}`).slice(0, 260)}` };
+    } catch (error) {
+        return { ok: false, code: 0, error: 'Meta no respondió al subir el archivo' };
+    } finally {
+        clearTimeout(timer);
+    }
+}
+// Una plantilla con un documento arriba: sube el archivo y manda la plantilla con el. { ok, id } o { ok: false, code, error }
+async function sendTemplateWithDocument(config, to, tpl, params, file, fetchImpl = fetch) {
+    const up = await uploadMedia(config, file, fetchImpl);
+    if (!up.ok) return up;
+    return post(config, buildTemplatePayload(to, tpl, params, { id: up.id, filename: cleanFileName(file.fileName) }), fetchImpl);
+}
 const sendText = (config, to, message, fetchImpl = fetch) => post(config, { messaging_product: 'whatsapp', to, type: 'text', text: { preview_url: true, body: message } }, fetchImpl);
 
 // Limite de Meta: cuantas PERSONAS DISTINTAS pueden recibir mensajes iniciados por la empresa (plantillas fuera de las 24 h del
@@ -140,5 +188,6 @@ function describeConnection(conn) {
 
 module.exports = {
     VARIABLES, DEFAULT_TEMPLATES, usesMeta, normalizeTemplate, templateFor, templateParams, renderTemplate, bodyParamCount, cleanParam,
-    buildTemplatePayload, sendTemplate, sendText, connection, describeConnection, TIER_LIMITS, limitOfTier
+    buildTemplatePayload, sendTemplate, sendText, connection, describeConnection, TIER_LIMITS, limitOfTier,
+    cleanFileName, uploadMedia, sendTemplateWithDocument
 };

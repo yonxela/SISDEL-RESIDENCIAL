@@ -62,7 +62,7 @@ const pause = () => 0;
 const run = (extra = {}) => R.processQueue({ db, whatsapp, sleep, pause, schedule: null, ...extra });
 
 async function wipe() {
-    for (const col of ['usuarios', 'finanzas_residentes', 'recordatorios_envios', 'recordatorios_individuales', 'recordatorios_dia', 'whatsapp_chats']) {
+    for (const col of ['usuarios', 'finanzas_residentes', 'recordatorios_envios', 'recordatorios_individuales', 'recordatorios_dia', 'whatsapp_chats', 'recordatorios_archivos']) {
         for (const doc of (await condoRef.collection(col).get()).docs) await db.recursiveDelete(doc.ref);
     }
     for (const doc of (await db.collection('colas_envios').where('condominioId', '==', CONDO).get()).docs) await doc.ref.delete();
@@ -917,6 +917,96 @@ console.log('\nTope de Meta: personas distintas en 24 horas moviles, el resto sa
     await wipeMeta();
     cfg = SIMULADO;
     connState = CONNECTED;
+}
+
+// ───────── El estado de cuenta en PDF (pedido del usuario el 2026-11-30) ─────────
+console.log('\nEstado de cuenta en PDF: cada vecino recibe SU archivo');
+{
+    reset();
+    const other = { id: 'otro', name: 'Otra persona' };
+    const pdfOf = (id, extra = '') => Buffer.from(`%PDF-1.4\n% estado de cuenta de ${id}${extra}\n${'x'.repeat(80)}\n%%EOF`);
+    const b64 = (buf) => buf.toString('base64');
+    const stage = (batchId, files, who = caller) => R.stageFiles({ db, condominioId: CONDO, caller: who, data: { batchId, files } });
+    const file = (id, extra) => ({ residentId: id, fileName: `Estado de cuenta ${id}.pdf`, pdf: b64(pdfOf(id, extra)) });
+    const fileDoc = async (docId) => (await condoRef.collection(R.FILES_COL).doc(docId).get()).data();
+    await user('e1', { phone: '5555-7101' });
+    await user('e2', { phone: '5555-7102' });
+    await user('e3', { phone: '5555-7103' });
+    await user('e4', { phone: '5555-7101' });   // el mismo telefono que e1: un propietario con dos lotes
+    await user('e5', { phone: '5555-7105' });
+
+    await rejects('una tanda con un nombre raro no se acepta', () => stage('../x', [file('e1')]), 'invalid-argument');
+    await rejects('un archivo que no es un PDF no se acepta', () => stage('tanda-0001', [{ residentId: 'e1', pdf: b64(Buffer.from('hola, no soy un pdf'.repeat(10))) }]), 'invalid-argument');
+    await rejects('un PDF de mas de 900 KB no se acepta', () => stage('tanda-0001', [{ residentId: 'e1', pdf: b64(Buffer.concat([pdfOf('e1'), Buffer.alloc(R.MAX_PDF_BYTES)])) }]), 'invalid-argument');
+    await rejects(`mas de ${R.MAX_STAGE_FILES} archivos en una llamada no`, () => stage('tanda-0001', Array.from({ length: R.MAX_STAGE_FILES + 1 }, (_, i) => file('e1', String(i)))), 'invalid-argument');
+    await rejects('un archivo sin residente no', () => stage('tanda-0001', [{ residentId: 'a/b', pdf: b64(pdfOf('e1')) }]), 'invalid-argument');
+    const up = await stage('tanda-0001', [file('e1'), file('e2'), file('e4')]);
+    equal('suben los PDF de la tanda', up, { stored: 3, batchId: 'tanda-0001' });
+    const f1 = await fileDoc('tanda-0001__e1');
+    ok('cada archivo queda con su residente, su tamano, su huella y quien lo subio, y el PDF tal cual', f1.residentId === 'e1' && f1.size === pdfOf('e1').length && /^[0-9a-f]{64}$/.test(f1.sha256) && f1.createdBy.id === 'adm' && Buffer.from(f1.pdf).equals(pdfOf('e1')) && f1.mime === 'application/pdf');
+    equal('volver a subir el MISMO archivo (un reintento) cuenta como subido', (await stage('tanda-0001', [file('e1')])).stored, 1);
+    await rejects('pero no se reemplaza con otro contenido (lo que se subio no se cambia)', () => stage('tanda-0001', [file('e1', ' distinto')]), 'failed-precondition');
+    await stage('tanda-0001', [file('e5')], other);   // el de e5 lo subio OTRA persona
+    const createEstado = (ids, extra = {}) => R.createCampaign({ db, whatsapp, condominioId: CONDO, caller, data: { mode: 'estado', items: ids.map((id) => ({ residentId: id, text: `Su estado de cuenta, ${id}`, file: 'tanda-0001__e1' })), ...extra } });
+    await rejects('sin la tanda de archivos no se crea un envio de estado de cuenta', () => createEstado(['e1']), 'invalid-argument');
+    const c = await createEstado(['e1', 'e2', 'e3', 'e4', 'e5'], { filesBatch: 'tanda-0001' });
+    const cs = await camp(c.id);
+    equal('el envio es de estado de cuenta y recuerda su tanda', [cs.mode, cs.filesBatch, c.pending, c.skipped], ['estado', 'tanda-0001', 3, 2]);
+    equal('quien no tiene su PDF se omite (e3), aunque el navegador mande el archivo de otro', (await dest(c.id, 'e3')).reason, 'sin el PDF de su estado de cuenta');
+    equal('un PDF que subio otra persona tampoco se usa (e5)', (await dest(c.id, 'e5')).reason, 'sin el PDF de su estado de cuenta');
+    equal('cada destinatario apunta a SU archivo', [(await dest(c.id, 'e1')).file, (await dest(c.id, 'e2')).file, (await dest(c.id, 'e2')).fileName], ['tanda-0001__e1', 'tanda-0001__e2', 'Estado de cuenta e2.pdf']);
+    equal('dos lotes del mismo telefono reciben cada uno su estado de cuenta (no se juntan)', (await dest(c.id, 'e4')).status, 'pending');
+    await run();
+    const docs = sentLog.map((s) => [s.to, s.opts.document && s.opts.document.fileName, s.opts.document && Buffer.from(s.opts.document.buffer).toString('latin1').match(/de (e\d)/)[1]]);
+    equal('salen con su PDF, cada uno el suyo', docs, [['50255557101', 'Estado de cuenta e1.pdf', 'e1'], ['50255557102', 'Estado de cuenta e2.pdf', 'e2'], ['50255557101', 'Estado de cuenta e4.pdf', 'e4']]);
+    equal('el envio termina', [(await camp(c.id)).status, (await camp(c.id)).sent], ['done', 3]);
+
+    // Si el archivo desaparece antes de mandar, ese no sale (y los demas si)
+    reset();
+    await stage('tanda-0002', [file('e1'), file('e2')]);
+    const c2 = await createEstado(['e1', 'e2'], { filesBatch: 'tanda-0002' });
+    await condoRef.collection(R.FILES_COL).doc('tanda-0002__e1').delete();
+    await run();
+    equal('sin su PDF al momento de mandar queda fallido con el motivo; el otro sale', [(await dest(c2.id, 'e1')).status, (await dest(c2.id, 'e1')).error, (await dest(c2.id, 'e2')).status, sentLog.length], ['failed', 'Falta el PDF de su estado de cuenta', 'sent', 1]);
+
+    // Reenviar: con el MISMO archivo que ya tenia (lo decide el servidor)
+    reset();
+    await condoRef.collection('recordatorios_envios').doc(c.id).collection('destinatarios').doc('e2').update({ delivery: 'rechazado', deliveryReason: 'temporary_block' });
+    await condoRef.collection('recordatorios_envios').doc(c.id).update({ delivery: { resend: 1 } });
+    const again = await R.resendCampaign({ db, whatsapp, condominioId: CONDO, caller, data: { campaignId: c.id } });
+    equal('el reenvio de un estado de cuenta lleva el mismo PDF de antes', [(await camp(again.id)).mode, (await dest(again.id, 'e2')).file, again.pending], ['estado', 'tanda-0001__e2', 1]);
+    await run();
+    equal('y sale con ese archivo', [sentLog.length, sentLog[0].opts.document.fileName], [1, 'Estado de cuenta e2.pdf']);
+
+    // Con el WhatsApp oficial de Meta: la plantilla estado_cuenta, con el documento arriba
+    reset();
+    const META_E = { channel: 'meta', metaToken: 't', metaPhoneId: 'p', metaTemplates: { estado: MT.DEFAULT_TEMPLATES.estado } };
+    cfg = { channel: 'meta', metaToken: 't', metaPhoneId: 'p', metaTemplates: {} };
+    await stage('tanda-0003', [file('e1')]);
+    await rejects('sin la plantilla del estado de cuenta no se envia por Meta', () => createEstado(['e1'], { filesBatch: 'tanda-0003' }), 'failed-precondition');
+    cfg = META_E;
+    const vars = { nombre: 'Ana', condominio: 'La Perla', casa: 'A1', fecha: '30/11/2026', saldo: 'Q350.00' };
+    const c3 = await R.createCampaign({ db, whatsapp, condominioId: CONDO, caller, data: { mode: 'estado', filesBatch: 'tanda-0003', items: [{ residentId: 'e1', vars }] } });
+    equal('con Meta el texto es el de la plantilla con los datos de cada uno', (await dest(c3.id, 'e1')).text, 'Hola Ana, la administración de La Perla le envía el estado de cuenta de su propiedad A1 al 30/11/2026, en el archivo adjunto. Saldo pendiente: Q350.00. Si ya realizó su pago, se lo agradecemos y puede ignorar este mensaje.');
+    await run();
+    equal('sale con la plantilla estado_cuenta, sus datos y el PDF', [sentLog[0].opts.template.name, sentLog[0].opts.params, sentLog[0].opts.document.fileName], ['estado_cuenta', ['Ana', 'La Perla', 'A1', '30/11/2026', 'Q350.00'], 'Estado de cuenta e1.pdf']);
+    { const MT3 = require('../functions/src/meta-tope.js'); for (const d of (await db.collection(MT3.COL).get()).docs) await d.ref.delete(); }
+
+    // A UN residente y la prueba: el PDF llega en la misma llamada
+    reset();
+    const one = (data) => R.sendOne({ db, whatsapp, condominioId: CONDO, caller, data });
+    await rejects('el estado de cuenta a uno sin PDF no sale', () => one({ residentId: 'e2', mode: 'estado', text: 'Su estado de cuenta' }), 'invalid-argument');
+    const r1 = await one({ residentId: 'e2', mode: 'estado', text: 'Su estado de cuenta', fileName: 'Estado de cuenta e2.pdf', pdf: b64(pdfOf('e2')) });
+    equal('a uno: sale al instante con su PDF', [r1.sent, sentLog.length, sentLog[0].to, sentLog[0].opts.document.fileName], [true, 1, '50255557102', 'Estado de cuenta e2.pdf']);
+    const log1 = (await condoRef.collection('recordatorios_individuales').where('residentId', '==', 'e2').get()).docs.map((d) => d.data()).find((x) => x.mode === 'estado');
+    const kept = log1 && await fileDoc(log1.file);
+    ok('queda anotado como estado de cuenta y el PDF que se mando queda guardado', !!log1 && log1.fileName === 'Estado de cuenta e2.pdf' && !!kept && kept.residentId === 'e2' && kept.batchId === 'uno' && Buffer.from(kept.pdf).equals(pdfOf('e2')));
+    const test = await R.sendTest({ whatsapp, data: { phone: '5555-0999', mode: 'estado', text: '(Prueba) Su estado de cuenta', fileName: 'Ejemplo.pdf', pdf: b64(pdfOf('e1')) } });
+    equal('la prueba lleva el PDF de ejemplo al telefono de quien prueba', [test.sent, sentLog[1].to, sentLog[1].opts.document.fileName], [true, '50255550999', 'Ejemplo.pdf']);
+    await rejects('una prueba de estado de cuenta sin PDF no', () => R.sendTest({ whatsapp, data: { phone: '5555-0999', mode: 'estado', text: 'x' } }), 'invalid-argument');
+    const info = await R.connectionInfo({ db: null, whatsapp: { ...whatsapp, loadConfig: async () => META_E } });
+    equal('el estado de la conexion trae la plantilla del estado de cuenta (para mostrarla en OIKOS)', info.templates.estado && info.templates.estado.name, 'estado_cuenta');
+    cfg = SIMULADO;
 }
 
 await wipe();

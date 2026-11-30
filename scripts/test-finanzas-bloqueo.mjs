@@ -105,6 +105,15 @@ equal('Mi WhatsApp: el del menu y el de cada fila piden contactar; el del chat p
 equal('recordatorios: elegir el mensaje (morosidad o varios) pide contactar', [blocked("setReminderMode('varios')", only('pagos_registrar')), blocked("setReminderMode('varios')", only('residentes_contactar'))], [true, false]);
 // Selectores completos que oculta la hoja de estilos (no basta buscar el texto: un selector puede contener a otro)
 const hidden = (can) => B.cssFor(can).split(/[,{}]/).map((x) => x.trim()).filter(Boolean);
+// El estado de cuenta en PDF por WhatsApp (2026-11-30): pide los mensajes Y ver estados de cuenta
+equal('estado de cuenta en PDF: elegirlo y ver el ejemplo piden contactar y ver estados de cuenta', [
+    blocked("setReminderMode('estado')", only('residentes_contactar')), blocked("setReminderMode('estado')", only('residentes_estado')), blocked("setReminderMode('estado')", only('residentes_contactar', 'residentes_estado')),
+    blocked('remEstadoSample()', only('residentes_contactar')), blocked('remEstadoSample()', only('residentes_contactar', 'residentes_estado'))
+], [true, true, false, true, false]);
+equal('sin ver estados de cuenta se ocultan la opcion, su recuadro y su avance (con el, no)', [
+    ['#rem-mode-estado', '#rem-estado-box', '#rem-estado-prep'].every((sel) => hidden(only('residentes_contactar')).includes(sel)),
+    ['#rem-mode-estado', '#rem-estado-box', '#rem-estado-prep'].some((sel) => hidden(only('residentes_contactar', 'residentes_estado')).includes(sel))
+], [true, false]);
 equal('bancos: abrir cuentas, movimientos y anular piden cada uno su privilegio', [
     blocked('openBankAccountForm()', only('bancos_ver')), blocked('openBankAccountForm()', only('bancos_cuentas')),
     blocked('openBankMovement()', only('bancos_cuentas')), blocked('openBankMovement()', only('bancos_movimientos')),

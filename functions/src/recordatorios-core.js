@@ -18,9 +18,17 @@
 //     solo a los que no recibieron. Los envios a UN residente y la prueba se verifican a los pocos segundos.
 //  3. controlCampaign: pausar, continuar, cancelar o reintentar los fallidos. Pausar detiene el envio (en cuanto sale el
 //     mensaje en curso) y se puede continuar despues; cancelar es definitivo para quien usa OIKOS.
+// ESTADO DE CUENTA EN PDF (mode 'estado', pedido del usuario el 2026-11-30: "enviar estado de cuenta a cada vecino en un mensaje
+// automatico como un archivo PDF"): OIKOS arma el PDF de cada residente (el mismo de su ventana Estado de cuenta, vista Cuotas
+// pendientes) y lo SUBE antes con stageFiles a condominios/{c}/recordatorios_archivos/{tanda}__{residente} (lo escribe y lee solo el
+// servidor; nada se borra: queda el archivo exacto que se le mando a cada uno). createCampaign con `filesBatch` (la tanda) enlaza
+// cada destinatario con SU archivo (el del mismo residente: nunca el de otro) y processCampaign lo manda con el mensaje: por Meta con
+// la plantilla estado_cuenta, que lleva el documento arriba; por UltraMsg como archivo con el texto de pie. El envio a uno y la
+// prueba reciben el PDF en la misma llamada.
 // Los documentos de un envio los escribe solo el servidor; OIKOS los lee para mostrar el avance (reglas de Firestore).
 // Aqui no se importa firebase: la base y el proveedor entran por parametro (se prueba con scripts/test-recordatorios.mjs).
 const { normalizePhone } = require('./rondas/avisos');
+const crypto = require('node:crypto');
 const chatCore = require('./whatsapp-chat-core');
 // Tope del WhatsApp oficial: personas distintas por 24 horas (250 sin verificar el negocio; ver meta-tope.js)
 const metaTope = require('./meta-tope');
@@ -33,6 +41,15 @@ async function toChat(db, condominioId, phone, user, residentId, text, ids, tpl,
 
 const MAX_RECIPIENTS = 1500;
 const MAX_TEXT = 1000;
+// Los PDF del estado de cuenta: cada uno cabe en un documento de Firestore (1 MiB) con su base64 decodificado; por llamada, hasta
+// 40 archivos y 6 MB (OIKOS los sube de a poco mientras los arma)
+const FILES_COL = 'recordatorios_archivos';
+const MAX_PDF_BYTES = 900 * 1024;
+const MAX_STAGE_FILES = 40;
+const MAX_STAGE_BYTES = 6 * 1024 * 1024;
+const BATCH_ID_RE = /^[A-Za-z0-9_-]{8,40}$/;
+// El tipo de mensaje: por morosidad, varios o el estado de cuenta en PDF
+const modeOf = (m) => (m === 'varios' || m === 'estado' ? m : 'mora');
 // Envio cuidadoso (pedido del usuario el 2026-11-17, despues de que WhatsApp restringiera el numero de La Perla por mandar
 // cientos de recordatorios seguidos a contactos nuevos: pagar UltraMsg paga el servicio, no el permiso de WhatsApp). WhatsApp
 // vigila sobre todo cuantos mensajes manda un numero a gente que no le ha escrito y que tan seguido: por eso los envios a
@@ -81,6 +98,17 @@ function waitFor(ms, hours) {
     return nextOpening(ms, hours, h >= hours.to);
 }
 const campaignsOf = (db, condominioId) => db.collection('condominios').doc(condominioId).collection('recordatorios_envios');
+const filesOf = (db, condominioId) => db.collection('condominios').doc(condominioId).collection(FILES_COL);
+const residentIdOk = (id) => !!id && !id.includes('/') && id.length <= 200;
+// Un PDF en base64 -> Buffer, o null si no es un PDF o pasa del tamano
+function decodePdf(base64) {
+    const text = String(base64 || '').replace(/^data:application\/pdf;base64,/, '').replace(/\s+/g, '');
+    if (!text || text.length > Math.ceil(MAX_PDF_BYTES * 4 / 3) + 8 || !/^[A-Za-z0-9+/]+=*$/.test(text)) return null;
+    const buffer = Buffer.from(text, 'base64');
+    if (buffer.length < 64 || buffer.length > MAX_PDF_BYTES || buffer.subarray(0, 5).toString('latin1') !== '%PDF-') return null;
+    return buffer;
+}
+const NO_PDF = 'El PDF del estado de cuenta no es válido o pasa de 900 KB.';
 const queueDoc = (db, condominioId, campaignId) => db.collection(QUEUE).doc(`${condominioId}__${campaignId}`);
 const chunks = (list, size) => { const out = []; for (let i = 0; i < list.length; i += size) out.push(list.slice(i, i + size)); return out; };
 
@@ -129,6 +157,7 @@ async function requireConfirming(whatsapp, config) {
 const templatesOn = (whatsapp, config) => typeof whatsapp.usesTemplates === 'function' && !!whatsapp.usesTemplates(config);
 function templateOrFail(whatsapp, config, mode) {
     const tpl = typeof whatsapp.templateFor === 'function' ? whatsapp.templateFor(config, mode) : null;
+    if (!tpl && mode === 'estado') throw fail('failed-precondition', 'Falta la plantilla de Meta del estado de cuenta (estado_cuenta, con el PDF arriba). Pida al programador que la cree y, cuando Meta la apruebe, que la cargue (scripts/set-whatsapp-plantillas.mjs --estado).');
     if (!tpl) throw fail('failed-precondition', `Falta la plantilla de Meta para los avisos de ${mode === 'varios' ? 'mensajes varios' : 'mora'}. Pida al programador que la cargue (scripts/set-whatsapp-plantillas.mjs).`);
     return tpl;
 }
@@ -176,8 +205,53 @@ function skipReason(user, ficha, phone) {
     return null;
 }
 
+// ───────── 0. Subir los PDF del estado de cuenta (antes de crear el envio) ─────────
+// data: { batchId, files: [{ residentId, fileName, pdf (base64) }] }. Cada archivo queda en recordatorios_archivos/{tanda}__{residente}
+// con quien lo subio; uno que ya existe no se reemplaza (si es el mismo, se da por subido: OIKOS puede reintentar una llamada).
+async function stageFiles({ db, condominioId, caller, data, now = () => new Date() }) {
+    const batchId = String((data && data.batchId) || '').trim();
+    if (!BATCH_ID_RE.test(batchId)) throw fail('invalid-argument', 'Tanda de archivos inválida.');
+    const files = Array.isArray(data && data.files) ? data.files : [];
+    if (!files.length) throw fail('invalid-argument', 'No llegó ningún archivo.');
+    if (files.length > MAX_STAGE_FILES) throw fail('invalid-argument', `Se pueden subir hasta ${MAX_STAGE_FILES} archivos a la vez.`);
+    const rows = [];
+    let total = 0;
+    for (const f of files) {
+        const residentId = String((f && f.residentId) || '').trim();
+        if (!residentIdOk(residentId)) throw fail('invalid-argument', 'Hay un archivo sin residente.');
+        const buffer = decodePdf(f && f.pdf);
+        if (!buffer) throw fail('invalid-argument', NO_PDF);
+        total += buffer.length;
+        if (total > MAX_STAGE_BYTES) throw fail('invalid-argument', 'Demasiados archivos en una sola llamada.');
+        const fileName = String((f && f.fileName) || '').replace(/[\u0000-\u001f]+/g, ' ').trim().slice(0, 120) || 'Estado de cuenta.pdf';
+        rows.push({ residentId, buffer, fileName, sha256: crypto.createHash('sha256').update(buffer).digest('hex') });
+    }
+    const col = filesOf(db, condominioId);
+    const createdAt = now().toISOString();
+    let stored = 0;
+    for (const row of rows) {
+        const ref = col.doc(`${batchId}__${row.residentId}`);
+        try {
+            await ref.create({
+                batchId, residentId: row.residentId, fileName: row.fileName, size: row.buffer.length, sha256: row.sha256,
+                mime: 'application/pdf', pdf: row.buffer, createdAt, createdBy: { id: caller.id, name: String(caller.name || '') }
+            });
+            stored++;
+        } catch (e) {
+            // Ya existia: si es el mismo archivo de la misma persona, cuenta como subido; si no, no se toca
+            const prev = await ref.get();
+            if (!prev.exists || prev.data().sha256 !== row.sha256 || !prev.data().createdBy || prev.data().createdBy.id !== caller.id) {
+                throw fail('failed-precondition', 'Ese archivo ya se había subido con otro contenido. Vuelva a enviar desde el principio.');
+            }
+            stored++;
+        }
+    }
+    return { stored, batchId };
+}
+
 // ───────── 1. Crear el envio ─────────
-async function createCampaign({ db, whatsapp, condominioId, caller, data, now = () => new Date() }) {
+// internal (solo del servidor, nunca del navegador): { files: Map residente -> id del archivo } al reenviar un estado de cuenta
+async function createCampaign({ db, whatsapp, condominioId, caller, data, now = () => new Date(), internal = {} }) {
     const config = await whatsapp.loadConfig();
     if (!whatsapp.hasProvider(config)) {
         throw fail('failed-precondition', 'WhatsApp todavía no está conectado al condominio. Pida al programador que lo conecte.');
@@ -187,7 +261,10 @@ async function createCampaign({ db, whatsapp, condominioId, caller, data, now = 
     const items = Array.isArray(data && data.items) ? data.items : [];
     if (!items.length) throw fail('invalid-argument', 'No hay a quién enviar.');
     if (items.length > MAX_RECIPIENTS) throw fail('invalid-argument', `Se pueden enviar hasta ${MAX_RECIPIENTS} mensajes a la vez.`);
-    const tpl = templatesOn(whatsapp, config) ? templateOrFail(whatsapp, config, data.mode) : null;
+    const mode = modeOf(data && data.mode);
+    const filesBatch = String((data && data.filesBatch) || '').trim();
+    if (mode === 'estado' && !internal.files && !BATCH_ID_RE.test(filesBatch)) throw fail('invalid-argument', 'Faltan los PDF del estado de cuenta.');
+    const tpl = templatesOn(whatsapp, config) ? templateOrFail(whatsapp, config, mode) : null;
     const texts = new Map();
     const paramsById = new Map();
     for (const item of items) {
@@ -214,6 +291,20 @@ async function createCampaign({ db, whatsapp, condominioId, caller, data, now = 
         users.push(...await db.getAll(...part.map((id) => condoRef.collection('usuarios').doc(id))));
         fichas.push(...await db.getAll(...part.map((id) => condoRef.collection('finanzas_residentes').doc(id))));
     }
+    // El estado de cuenta: el PDF de CADA residente (el suyo y de nadie mas: su archivo dice de que residente es y lo subio quien envia)
+    const fileOf = new Map();
+    if (mode === 'estado') {
+        const fileIds = ids.map((id) => (internal.files ? internal.files.get(id) : `${filesBatch}__${id}`) || '');
+        for (const part of chunks(ids.map((id, i) => [id, fileIds[i]]).filter(([, f]) => f), 300)) {
+            const snaps = await db.getAll(...part.map(([, f]) => filesOf(db, condominioId).doc(f)), { fieldMask: ['residentId', 'fileName', 'createdBy'] });
+            snaps.forEach((snap, i) => {
+                const [id, fileId] = part[i];
+                const f = snap.exists ? snap.data() : null;
+                const mine = internal.files ? true : !!(f && f.createdBy && f.createdBy.id === caller.id);
+                if (f && f.residentId === id && mine) fileOf.set(id, { file: fileId, fileName: String(f.fileName || '') });
+            });
+        }
+    }
     // El mismo mensaje al mismo telefono se manda una sola vez (un propietario con varios lotes recibia el aviso hasta 11 veces:
     // pasó en La Perla el 2026-11-16, y repetir el mismo texto tambien levanta sospechas en WhatsApp). Si el texto cambia por lote
     // (por ejemplo {saldo}), se manda cada uno.
@@ -223,7 +314,9 @@ async function createCampaign({ db, whatsapp, condominioId, caller, data, now = 
         const ficha = fichas[i].exists ? fichas[i].data() : null;
         const phone = user ? normalizePhone(user.phone) : '';
         let reason = skipReason(user, ficha, phone);
-        if (!reason) {
+        if (!reason && mode === 'estado' && !fileOf.has(id)) reason = 'sin el PDF de su estado de cuenta';
+        // Un estado de cuenta es de cada lote: a un propietario con varios lotes le llega uno por lote (no se juntan)
+        if (!reason && mode !== 'estado') {
             const key = `${phone}|${texts.get(id)}`;
             if (seenMessages.has(key)) reason = 'mismo mensaje al mismo teléfono (ya se le manda por otro lote)';
             else seenMessages.add(key);
@@ -234,12 +327,13 @@ async function createCampaign({ db, whatsapp, condominioId, caller, data, now = 
                 name: user ? String(user.name || '') : '', casa: user ? String(user.casa || '') : '',
                 phoneTail: phone ? phone.slice(-4) : '', text: texts.get(id),
                 ...(paramsById.has(id) ? { params: paramsById.get(id) } : {}),
+                ...(fileOf.has(id) ? fileOf.get(id) : {}),
                 status: reason ? 'skipped' : 'pending', ...(reason ? { reason } : {})
             }
         };
     });
     const pending = rows.filter((r) => r.data.status === 'pending');
-    if (!pending.length) throw fail('failed-precondition', 'Ninguno de los residentes tiene un teléfono válido.');
+    if (!pending.length) throw fail('failed-precondition', mode === 'estado' && rows.some((r) => r.data.reason === 'sin el PDF de su estado de cuenta') ? 'No llegaron los PDF del estado de cuenta. Vuelva a enviar.' : 'Ninguno de los residentes tiene un teléfono válido.');
 
     const campRef = campaignsOf(db, condominioId).doc();
     for (const part of chunks(rows, BATCH)) {
@@ -250,7 +344,7 @@ async function createCampaign({ db, whatsapp, condominioId, caller, data, now = 
     const createdAt = now().toISOString();
     await campRef.set({
         createdAt, createdBy: { id: caller.id, name: String(caller.name || '') },
-        mode: data.mode === 'varios' ? 'varios' : 'mora', status: 'running', lockUntil: 0,
+        mode, status: 'running', lockUntil: 0, ...(mode === 'estado' && filesBatch ? { filesBatch } : {}),
         total: rows.length, pending: pending.length, sent: 0, failed: 0, skipped: rows.length - pending.length,
         pauseSeconds: AVG_PAUSE_SECONDS, sample: pending[0].data.text.slice(0, 200),
         ...(tpl ? { channel: 'meta', template: tpl.name } : {}),
@@ -405,6 +499,19 @@ async function processCampaign(ctx) {
                 await bump('skipped');
                 continue;
             }
+            // El estado de cuenta: el PDF de este residente (si falta, ese no sale y se sigue con los demas)
+            let document = null;
+            if (claimed.mode === 'estado') {
+                const fileSnap = doc.data().file ? await filesOf(db, condominioId).doc(doc.data().file).get() : null;
+                const f = fileSnap && fileSnap.exists ? fileSnap.data() : null;
+                if (!f || f.residentId !== doc.id || !f.pdf) {
+                    await doc.ref.update({ status: 'failed', error: 'Falta el PDF de su estado de cuenta' });
+                    await bump('failed');
+                    failed++;
+                    continue;
+                }
+                document = { buffer: Buffer.from(f.pdf), fileName: f.fileName || doc.data().fileName || 'Estado de cuenta.pdf', mime: 'application/pdf' };
+            }
             await doc.ref.update({ status: 'sending', startedAt: isoNow() });
             sinceCheck++;
             let channel = null;
@@ -412,10 +519,11 @@ async function processCampaign(ctx) {
             const sendErrors = [];
             const sentIds = [];
             const sendOpts = tpl && doc.data().params ? { template: tpl, params: doc.data().params, errors: sendErrors, ids: sentIds } : { errors: sendErrors };
+            if (document) sendOpts.document = document;
             try { channel = await whatsapp.send(config, phone, doc.data().text, sendOpts); } catch (e) { error = e && e.message ? e.message : 'error'; }
             if (channel) {
                 await doc.ref.update({ status: 'sent', channel, sentAt: isoNow() });
-                if (channel === 'META') await toChat(db, condominioId, phone, user.data(), doc.id, doc.data().text, sentIds, tpl, 'Recordatorios');
+                if (channel === 'META') await toChat(db, condominioId, phone, user.data(), doc.id, document ? `[Estado de cuenta en PDF] ${doc.data().text}` : doc.data().text, sentIds, tpl, 'Recordatorios');
                 // Una plantilla del WhatsApp oficial gasta un lugar del limite de Meta (si la persona no estaba ya en las 24 horas)
                 if (tpl && await metaTope.note(db, phone, { condominioId, source: 'recordatorios', nowMs: nowMs() })) metaCount++;
                 await bump('sent');
@@ -533,12 +641,15 @@ async function sendOne({ db, whatsapp, condominioId, caller, data, verify = {}, 
     await requireConnected(whatsapp, config);
     await requireConfirming(whatsapp, config);
     const residentId = String((data && data.residentId) || '').trim();
-    const tpl = templatesOn(whatsapp, config) ? templateOrFail(whatsapp, config, data && data.mode) : null;
+    const mode = modeOf(data && data.mode);
+    const tpl = templatesOn(whatsapp, config) ? templateOrFail(whatsapp, config, mode) : null;
     if (tpl && avisoMissing(tpl, data)) throw fail('invalid-argument', AVISO_MISSING);
     const params = tpl ? paramsOf(whatsapp, tpl, data) : null;
     if (tpl && !params) throw fail('invalid-argument', 'Faltan los datos del residente para la plantilla.');
     const text = tpl ? whatsapp.renderTemplate(tpl, params).trim() : String((data && data.text) || '').trim();
     if (!residentId || residentId.includes('/')) throw fail('invalid-argument', 'Residente inválido.');
+    const pdf = mode === 'estado' ? decodePdf(data && data.pdf) : null;
+    if (mode === 'estado' && !pdf) throw fail('invalid-argument', NO_PDF);
     if (!text || text.length > MAX_TEXT) throw fail('invalid-argument', `El mensaje debe tener entre 1 y ${MAX_TEXT} caracteres.`);
     const condoRef = db.collection('condominios').doc(condominioId);
     const [userSnap, fichaSnap] = await Promise.all([
@@ -549,20 +660,33 @@ async function sendOne({ db, whatsapp, condominioId, caller, data, verify = {}, 
     const phone = user ? normalizePhone(user.phone) : '';
     const reason = skipReason(user, fichaSnap.exists ? fichaSnap.data() : null, phone);
     if (reason) throw fail('failed-precondition', `No se le puede enviar: ${reason}.`);
+    // El PDF queda guardado (el archivo exacto que se le mando), como los de un envio a todos
+    let fileId = '';
+    const fileName = String((data && data.fileName) || '').replace(/[\u0000-\u001f]+/g, ' ').trim().slice(0, 120) || 'Estado de cuenta.pdf';
+    if (pdf) {
+        const ref = filesOf(db, condominioId).doc();
+        fileId = ref.id;
+        await ref.set({
+            batchId: 'uno', residentId, fileName, size: pdf.length, sha256: crypto.createHash('sha256').update(pdf).digest('hex'),
+            mime: 'application/pdf', pdf, createdAt: now().toISOString(), createdBy: { id: caller.id, name: String(caller.name || '') }
+        });
+    }
     let channel = null;
     let error = null;
     const startedMs = now().getTime();
     const sendErrors = [];
     const sentIds = [];
-    try { channel = await whatsapp.send(config, phone, text, tpl ? { template: tpl, params, errors: sendErrors, ids: sentIds } : { errors: sendErrors }); } catch (e) { error = e && e.message ? e.message : 'error'; }
-    if (channel === 'META') await toChat(db, condominioId, phone, user, residentId, text, sentIds, tpl, String((caller && caller.name) || ''));
+    const opts = tpl ? { template: tpl, params, errors: sendErrors, ids: sentIds } : { errors: sendErrors };
+    if (pdf) opts.document = { buffer: pdf, fileName, mime: 'application/pdf' };
+    try { channel = await whatsapp.send(config, phone, text, opts); } catch (e) { error = e && e.message ? e.message : 'error'; }
+    if (channel === 'META') await toChat(db, condominioId, phone, user, residentId, pdf ? `[Estado de cuenta en PDF] ${text}` : text, sentIds, tpl, String((caller && caller.name) || ''));
     if (channel && tpl) await metaTope.note(db, phone, { condominioId, source: 'uno', nowMs: now().getTime() });
     // "Enviado" solo dice que UltraMsg lo acepto: se mira que paso de verdad (en cola, rechazado por WhatsApp, entregado...)
     const delivery = channel ? await verifyDelivery({ whatsapp, config, phone, sinceMs: startedMs, ...verify }) : null;
     await condoRef.collection('recordatorios_individuales').doc().set({
         at: now().toISOString(), by: { id: caller.id, name: String(caller.name || '') }, residentId,
         name: String(user.name || ''), casa: String(user.casa || ''), phoneTail: phone.slice(-4), text,
-        mode: data.mode === 'varios' ? 'varios' : 'mora', status: channel ? 'sent' : 'failed', channel: channel || null,
+        mode, ...(fileId ? { file: fileId, fileName } : {}), status: channel ? 'sent' : 'failed', channel: channel || null,
         ...(tpl ? { template: tpl.name } : {}),
         delivery: delivery ? delivery.state : null, ...(delivery && delivery.reason ? { deliveryReason: delivery.reason } : {}),
         ...(channel ? {} : { error: error || sendErrors.join('; ') || 'No salió por ningún proveedor de WhatsApp' })
@@ -648,15 +772,20 @@ async function sendTest({ whatsapp, data, verify = {} }) {
     await requireConnected(whatsapp, config);
     const phone = normalizePhone(data && data.phone);
     if (!phone) throw fail('invalid-argument', 'Escriba el teléfono completo (8 dígitos de Guatemala o con código de país).');
-    const tpl = templatesOn(whatsapp, config) ? templateOrFail(whatsapp, config, data && data.mode) : null;
+    const mode = modeOf(data && data.mode);
+    const tpl = templatesOn(whatsapp, config) ? templateOrFail(whatsapp, config, mode) : null;
     if (tpl && avisoMissing(tpl, data)) throw fail('invalid-argument', AVISO_MISSING);
     const params = tpl ? paramsOf(whatsapp, tpl, data) : null;
     if (tpl && !params) throw fail('invalid-argument', 'Faltan los datos de ejemplo para la plantilla.');
     const text = tpl ? whatsapp.renderTemplate(tpl, params).trim() : String((data && data.text) || '').trim();
     if (!text || text.length > MAX_TEXT) throw fail('invalid-argument', `El mensaje debe tener entre 1 y ${MAX_TEXT} caracteres.`);
+    const pdf = mode === 'estado' ? decodePdf(data && data.pdf) : null;
+    if (mode === 'estado' && !pdf) throw fail('invalid-argument', NO_PDF);
     const startedMs = Date.now();
     const sendErrors = [];
-    const channel = await whatsapp.send(config, phone, text, tpl ? { template: tpl, params, errors: sendErrors } : { errors: sendErrors });
+    const opts = tpl ? { template: tpl, params, errors: sendErrors } : { errors: sendErrors };
+    if (pdf) opts.document = { buffer: pdf, fileName: String((data && data.fileName) || '').trim().slice(0, 120) || 'Estado de cuenta.pdf', mime: 'application/pdf' };
+    const channel = await whatsapp.send(config, phone, text, opts);
     const delivery = channel ? await verifyDelivery({ whatsapp, config, phone, sinceMs: startedMs, ...verify }) : null;
     return {
         sent: !!channel, channel: channel || null, phoneTail: phone.slice(-4), ...(channel ? {} : { error: sendErrors.join('; ') }),
@@ -678,7 +807,7 @@ async function connectionInfo({ db, whatsapp }) {
     // Con Meta: las plantillas (para mostrar el texto y saber que dato va en cada hueco) y la calidad del numero
     const onMeta = templatesOn(whatsapp, config);
     const templates = onMeta && typeof whatsapp.templateFor === 'function'
-        ? { mora: whatsapp.templateFor(config, 'mora'), general: whatsapp.templateFor(config, 'varios') }
+        ? { mora: whatsapp.templateFor(config, 'mora'), general: whatsapp.templateFor(config, 'varios'), estado: whatsapp.templateFor(config, 'estado') }
         : null;
     // Con Meta, el cupo de 24 horas: su limite (250 sin verificar el negocio), lo que puede usar Recordatorios y lo ya usado
     let used = null;
@@ -776,19 +905,26 @@ async function resendCampaign({ db, whatsapp, condominioId, caller, data }) {
     const noWa = (x) => x.delivery === 'rechazado' && x.deliveryReason === NO_WHATSAPP;
     const items = dests
         .filter((d) => { const x = d.data(); return x.status !== 'skipped' && !noWa(x) && (x.delivery === 'rechazado' || x.delivery === 'desconocido' || x.delivery === 'sin_enviar'); })
-        .map((d) => ({ residentId: d.id, text: d.data().text, ...(Array.isArray(d.data().params) ? { params: d.data().params } : {}) }));
+        .map((d) => ({ residentId: d.id, text: d.data().text, ...(Array.isArray(d.data().params) ? { params: d.data().params } : {}), file: d.data().file || '' }));
     if (!items.length) {
         const withoutWhatsapp = dests.filter((d) => d.data().status !== 'skipped' && noWa(d.data())).length;
         throw fail('failed-precondition', withoutWhatsapp
             ? `No hay a quién reenviar: a los demás les llegó o siguen en proceso, y ${withoutWhatsapp} tienen un número sin WhatsApp (reenviarles no sirve): corrija su teléfono en su ficha.`
             : 'No hay a quién reenviar: a todos les llegó o siguen en proceso.');
     }
-    return createCampaign({ db, whatsapp, condominioId, caller, data: { mode: camp.mode, items, resendOf: sourceId } });
+    // El estado de cuenta se reenvia con el mismo PDF que ya tenia cada uno (el archivo no lo elige el navegador)
+    const files = modeOf(camp.mode) === 'estado' ? new Map(items.filter((i) => i.file).map((i) => [i.residentId, i.file])) : null;
+    return createCampaign({
+        db, whatsapp, condominioId, caller,
+        data: { mode: camp.mode, items: items.map(({ file, ...rest }) => rest), resendOf: sourceId },
+        ...(files ? { internal: { files } } : {})
+    });
 }
 
 module.exports = {
     CONN_CHECK_EVERY, connectionInfo, verifyDelivery, reconcileCampaign, resendCampaign,
     MAX_RECIPIENTS, MAX_TEXT, PAUSE_MIN_MS, PAUSE_MAX_MS, AVG_PAUSE_SECONDS, RUN_BUDGET_MS, LOCK_MS, FAIL_STREAK,
     SEND_HOURS, DAILY_LIMIT, SCHEDULE, DAY_COL, gtDay, waitFor, nextOpening,
-    fail, recount, createCampaign, processQueue, processCampaign, controlCampaign, sendOne, sendTest, sendAccessCode, accessCodeText, ACCESS_URL
+    fail, recount, createCampaign, processQueue, processCampaign, controlCampaign, sendOne, sendTest, sendAccessCode, accessCodeText, ACCESS_URL,
+    stageFiles, decodePdf, FILES_COL, MAX_PDF_BYTES, MAX_STAGE_FILES, MAX_STAGE_BYTES, modeOf
 };

@@ -909,11 +909,11 @@ yes('admin.html carga la pantalla de privilegios', /privilegios-ui\.js/.test(rea
     // Envio cuidadoso (pedido del usuario el 2026-11-17): OIKOS dice el ritmo nuevo y cuando un envio esta en espera
     yes('OIKOS usa el ritmo del servidor (40 s en promedio, 120 por dia, 8:00 a 18:00) y dice cuando un envio esta en espera y por que', /const REM_PAUSE_SECONDS = 40;/.test(oikos) && /const REM_DAILY_LIMIT = 120;/.test(oikos) && /function remEstimate\(n\)/.test(oikos) && /function remWaitingText\(c\)/.test(oikos) && /ya salieron los \$\{REM_DAILY_LIMIT\} de hoy/.test(oikos) && /fuera del horario de envío \(8:00 a 18:00\)/.test(oikos) && /de a poco para que WhatsApp no lo bloquee/.test(oikos) && !/un mensaje cada ~8 segundos/.test(oikos));
     yes('el servidor manda de a poco: pausa de 25 a 55 s, horario de Guatemala y tope por dia con UltraMsg (con Meta no)', (() => { const core = read('functions/src/recordatorios-core.js'); return /const PAUSE_MIN_MS = 25000;/.test(core) && /const PAUSE_MAX_MS = 55000;/.test(core) && /const DAILY_LIMIT = 120;/.test(core) && /const capped = !!schedule && !templatesOn\(whatsapp, config\);/.test(core) && /schedule = SCHEDULE \}\)/.test(core); })());
-    yes('el mensaje de los recordatorios se personaliza y se guarda en la configuracion del condominio', ['rem-msg-mora', 'rem-msg-save'].every((id) => oikos.includes(`id="${id}"`)) && /s\.reminderMessages = \{ \.\.\.prev, mora:/.test(oikos) && oikos.includes('(nombre|casa|saldo|cuotas|mora|condominio)'));
+    yes('el mensaje de los recordatorios se personaliza y se guarda en la configuracion del condominio', ['rem-msg-mora', 'rem-msg-save'].every((id) => oikos.includes(`id="${id}"`)) && /s\.reminderMessages = \{ \.\.\.prev, mora:/.test(oikos) && oikos.includes('(nombre|casa|saldo|cuotas|mora|condominio|fecha)'));
     // Dos mensajes para elegir (pedido del usuario, 2026-11-16): por morosidad o mensajes varios; el elegido es el que se envia
     yes('la ventana de recordatorios es un 30 % mas ancha (55rem) y elige entre mensaje por morosidad y mensajes varios', /id="modal-reminders"[\s\S]{0,400}max-w-\[55rem\]/.test(oikos) && ['rem-mode-mora', 'rem-mode-varios', 'rem-msg-general', 'tab-rem-all', 'rem-preview'].every((id) => oikos.includes(`id="${id}"`)));
     yes('se envia el texto del mensaje seleccionado y se guardan los tres textos para todos', /if \(currentRemMode === 'varios'\) return pick\('rem-msg-general'/.test(oikos) && /const template = reminderTemplateFor\(r\)/.test(oikos) && /s\.reminderMessages = \{ \.\.\.prev, mora: [^}]*general:/.test(oikos));
-    yes('ya no hay texto a quien esta en plazo: el mensaje por morosidad va solo a los morosos (lo guardado antes se conserva)', !oikos.includes('rem-msg-pending') && /if \(currentRemMode !== 'varios' \|\| scope === 'mora'\) return all\.filter\(r => checkIsMoroso\(r\)\)/.test(oikos));
+    yes('ya no hay texto a quien esta en plazo: el mensaje por morosidad va solo a los morosos (lo guardado antes se conserva)', !oikos.includes('rem-msg-pending') && /if \(!remWide\(\) \|\| scope === 'mora'\) return all\.filter\(r => checkIsMoroso\(r\)\)/.test(oikos) && /function remWide\(\) \{ return currentRemMode === 'varios' \|\| currentRemMode === 'estado'; \}/.test(oikos));
     yes('el saldo de los recordatorios es lo que debe con la mora, igual que los reportes (sisdelOwedOf)', /function reminderOwedOf\(r\) \{\s*const o = sisdelOwedOf\(r\);/.test(oikos));
     yes('los recordatorios escapan nombre, casa y telefono y no meten el telefono en el onclick', !/\$\{r\.name\}/.test(remCode) && /onclick="sendReminder\(this\.dataset\.id\)" data-id="\$\{esc\(r\.id\)\}"/.test(remCode) && !/contactSingleWhatsApp\('\$\{r\.contact\}'/.test(oikos));
     // Listado general de propietarios (pedido del usuario, 2026-11-16): columnas, filtros, grafica, Excel, PDF e impresion
@@ -1380,7 +1380,7 @@ console.log('\nRecordatorios por WhatsApp a todos (servidor)');
     yes('hay buscador + Seleccionar los de la lista, Quitar seleccion y Ver solo los seleccionados', /onclick="remPickAll\(\)"/.test(oikos) && /onclick="remClearPicks\(\)"/.test(oikos) && /id="rem-only-selected"/.test(oikos) && /id="rem-pick-count"/.test(oikos));
     yes('con "Por seleccion" el envio es SOLO a los marcados (sin marcar a nadie no se envia) y el boton lo dice', /const list = sel \? remSelectedSendable\(\) : reminderSendable\(remShownList\)/.test(oikos) && /Enviar a los seleccionados\$\{num\}/.test(oikos) && /Marque al menos un residente con teléfono/.test(oikos));
     yes('la seleccion se limpia al enviar, al cambiar de mensaje y al abrir la ventana', (oikos.match(/remSelected\.clear\(\)/g) || []).length >= 4);
-    yes('las funciones de la seleccion piden el mismo privilegio que los recordatorios', /remTogglePick\|remPickAll\|remClearPicks\|remToggleOnlySelected\|sendRemindersGarita\)\\\(\/, \['residentes_contactar'\]/.test(bloqueo));
+    yes('las funciones de la seleccion piden el mismo privilegio que los recordatorios', /remTogglePick\|remPickAll\|remClearPicks\|remToggleOnlySelected\|sendRemindersGarita\|remEstadoSample\)\\\(\/, \['residentes_contactar'\]/.test(bloqueo));
     // Enviar desde MI WhatsApp (pedido del usuario el 2026-11-18): sale del WhatsApp de quien envia, uno por uno y con su clic
     yes('Enviar desde mi WhatsApp: recuadro propio ARRIBA del envio del servidor, visible aunque ese envio no exista (fuera de #rem-bulk)', (() => { const i = oikos.indexOf('id="rem-manual"'); const bulk = oikos.indexOf('id="rem-bulk"'); const tabs = oikos.indexOf('id="rem-tabs"'); return i > tabs && i < bulk && /id="rem-manual" class="(?![^"]*\bhidden\b)/.test(oikos) && /onclick="remManualStart\(\)"/.test(oikos) && /id="rem-manual-dest" onchange="remManualSetDest\(this\.value\)"/.test(oikos); })());
     yes('Enviar desde mi WhatsApp: abre WhatsApp Web (computadora) o wa.me (celular) con el texto codificado y nunca pulsa Enviar por la persona', /dest === 'app' \? `https:\/\/wa\.me\/\$\{phone\}\?text=\$\{t\}` : `https:\/\/web\.whatsapp\.com\/send\?phone=\$\{phone\}&text=\$\{t\}`/.test(oikos) && /const t = encodeURIComponent\(String\(text \|\| ''\)\)/.test(oikos) && !/web\.whatsapp\.com[^\n]*\.click\(\)/.test(oikos));
@@ -1711,6 +1711,27 @@ console.log('\nPortal del vecino: pestañas y actualizacion de datos');
         /SISDEL\.updateUser\(r\.userId, plan\.usuarios\)/.test(ui) && /SISDEL\.saveFinanceResident\(condoId, r\.userId, plan\.finanzas, ficha\)/.test(ui) && /status: 'aplicada', review: \{ at: new Date\(\)\.toISOString\(\), byId: session\.userId, byName: session\.userName/.test(ui));
     yes('la lista del administrador: todo lo que viene de la base se escapa (tambien en la impresion) y los ids no van dentro de un onclick',
         !/onclick=/.test(ui) && (ui.match(/\$\{esc\(/g) || []).length > 30 && /<td>\$\{esc\(row\.label\)\}<\/td>/.test(ui) && /row\.map\(\(c\) => `<td>\$\{esc\(c\)\}<\/td>`\)/.test(ui));
+}
+
+// ───────── El estado de cuenta en PDF por WhatsApp (pedido del usuario el 2026-11-30) ─────────
+console.log('\nEstado de cuenta en PDF por WhatsApp (OIKOS > Mensajes)');
+{
+    const oik = read('finanzas/index.html'); const fin = read('finanzas.html'); const blo = read('finanzas-bloqueo.js'); const fnIndex = read('functions/index.js');
+    const MT = require('../functions/src/rondas/meta-estado.js');
+    yes('Mensajes trae el tercer tipo de mensaje: Estado de cuenta en PDF', /id="rem-mode-estado"[^>]*onclick|onclick="setReminderMode\('estado'\)" id="rem-mode-estado"/.test(oik) && oik.includes('id="rem-estado-box"') && oik.includes('id="rem-estado-prep"'));
+    const tpl = MT.DEFAULT_TEMPLATES.estado;
+    const asText = tpl.body.replace(/\{\{(\d+)\}\}/g, (_, n) => `{${tpl.params[Number(n) - 1]}}`);
+    const own = (oik.match(/var REM_ESTADO_TEXT = '([^']+)';/) || [])[1];
+    equal('sin la plantilla de Meta, el mensaje que acompana al PDF es el mismo texto de la plantilla estado_cuenta', own, asText);
+    yes('{fecha} existe en los mensajes de OIKOS', /fecha: remTodayLabel\(\)/.test(oik) && oik.includes('(nombre|casa|saldo|cuotas|mora|condominio|fecha)'));
+    yes('el PDF es el de la ventana Estado de cuenta (vista Cuotas pendientes): buildEcDuePdf lo arma y downloadEcDuePDF lo descarga', /function buildEcDuePdf\(dd\) \{/.test(oik) && /buildEcDuePdf\(dd\)\.save\(/.test(oik) && /const uri = buildEcDuePdf\(dd\)\.output\('datauristring'\);/.test(oik));
+    yes('armar el PDF de otro residente deja la ventana como estaba (ecResidentId vuelve a lo de antes)', /function remEstadoPdfOf\(r\) \{\s*const prev = ecResidentId;[\s\S]{0,500}finally \{\s*ecResidentId = prev;/.test(oik));
+    yes('los PDF suben antes de crear el envio y el envio va con su tanda', /bridge\.stage\(\{ batchId, files: chunk \}\)/.test(oik) && /bridge\.start\(\{ mode: 'estado', items, filesBatch: batchId/.test(oik));
+    yes('con el estado de cuenta no se ofrece Mi WhatsApp ni garita.app (no llevan archivos) y no se recuerda el tipo', /manualBox\.classList\.toggle\('hidden', estado\)/.test(oik) && /if \(garitaBox && estado\) garitaBox\.classList\.add\('hidden'\)/.test(oik) && /if \(next !== 'estado'\) \{ try \{ localStorage\.setItem\('sisdel_rem_modo'/.test(oik));
+    yes('el puente de finanzas.html sube los archivos con stageReminderFiles', /stage: callServer\('stageReminderFiles'\)/.test(fin));
+    yes('la funcion del servidor esta publicada en functions/index.js', /stageReminderFiles, controlReminderCampaign/.test(fnIndex));
+    yes('el bloqueo pide ver estados de cuenta para el estado de cuenta en PDF (y oculta su opcion sin el)', /\[\/\^\(setReminderMode\\\('estado'\\\)\|remEstadoSample\\\(\)\/, \['residentes_estado'\]\]/.test(blo) && /'#rem-mode-estado', '#rem-estado-box', '#rem-estado-prep'/.test(blo));
+    yes('todo lo de un residente se escapa o va con textContent en el recuadro (nombre, casa, mensaje)', /document\.getElementById\('rem-estado-who'\)\.textContent = /.test(oik) && /document\.getElementById\('rem-estado-preview'\)\.textContent = /.test(oik));
 }
 
 console.log(`\nResultado: ${passed} correctas, ${failures.length} fallas`);

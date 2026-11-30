@@ -1184,10 +1184,12 @@
         <div class="bg-white dark:bg-slate-800 rounded-2xl shadow-xl w-full max-w-[55rem] p-8 flex flex-col max-h-[90vh] overflow-y-auto">
             <div class="flex justify-between items-start mb-2"><h3 class="text-xl font-bold dark:text-white" id="title-modal-rem">Mensajes a los residentes</h3><button type="button" onclick="closeModal('modal-reminders')" class="ml-auto -mr-2 -mt-1 shrink-0 text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 p-2 rounded-lg transition" title="Cerrar" aria-label="Cerrar"><i class="fas fa-times sisdel-x-lg"></i></button></div>
             <p class="text-sm text-slate-500 dark:text-slate-400 mb-4" id="subtitle-modal-rem">Elija el mensaje: el que esté seleccionado es el que se envía.</p>
-            <!-- SISDEL: que mensaje se envia: por morosidad (solo a los morosos) o un aviso general (mensajes varios) -->
-            <div class="grid grid-cols-2 gap-2 mb-3" role="radiogroup" aria-label="Mensaje que se envía">
+            <!-- SISDEL: que mensaje se envia: por morosidad (solo a los morosos), un aviso general (mensajes varios) o el estado de cuenta en
+                 PDF (pedido del usuario el 2026-11-30: a cada vecino SU estado de cuenta como archivo, por el WhatsApp del condominio) -->
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 mb-3" role="radiogroup" aria-label="Mensaje que se envía">
                 <button type="button" onclick="setReminderMode('mora')" id="rem-mode-mora" role="radio" class="rem-mode px-4 py-3 rounded-xl border-2 text-left transition"><span class="block font-bold text-sm"><i class="fas fa-exclamation-triangle mr-1.5"></i>Mensaje por morosidad</span><span class="block text-xs opacity-80 mt-0.5">El aviso de mora, solo a los morosos.</span></button>
                 <button type="button" onclick="setReminderMode('varios')" id="rem-mode-varios" role="radio" class="rem-mode px-4 py-3 rounded-xl border-2 text-left transition"><span class="block font-bold text-sm"><i class="fas fa-bullhorn mr-1.5"></i>Mensajes varios</span><span class="block text-xs opacity-80 mt-0.5">Un aviso general: convocatorias, cortes de agua, eventos...</span></button>
+                <button type="button" onclick="setReminderMode('estado')" id="rem-mode-estado" role="radio" class="rem-mode px-4 py-3 rounded-xl border-2 text-left transition"><span class="block font-bold text-sm"><i class="fas fa-file-pdf mr-1.5"></i>Estado de cuenta en PDF</span><span class="block text-xs opacity-80 mt-0.5">A cada residente, su estado de cuenta como archivo PDF.</span></button>
             </div>
             <!-- SISDEL: A QUIENES se envia, todo en una barra: todos, morosos, pendientes, por fase, solo casas, solo lotes o por seleccion -->
             <div id="rem-tabs" class="flex flex-wrap gap-1 mb-2 bg-slate-100 dark:bg-slate-700/50 p-1 rounded-lg" role="tablist" aria-label="A quiénes se envía">
@@ -1255,6 +1257,11 @@
                     <label class="flex items-center gap-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 cursor-pointer select-none"><input type="checkbox" id="rem-only-selected" onchange="remToggleOnlySelected(this.checked)" class="w-4 h-4 accent-emerald-600"> Ver solo los seleccionados</label>
                     <span id="rem-pick-count" class="text-xs font-bold text-emerald-700 dark:text-emerald-300"></span>
                 </div>
+                <!-- SISDEL: el estado de cuenta en PDF: mientras se arman y suben los PDF de cada residente -->
+                <div id="rem-estado-prep" class="hidden mt-3" role="status" aria-live="polite">
+                    <p id="rem-estado-prep-text" class="text-sm font-bold text-slate-800 dark:text-slate-100 mb-1"></p>
+                    <div class="h-3 rounded-full bg-slate-200 dark:bg-slate-700 overflow-hidden"><div id="rem-estado-prep-bar" class="h-full bg-indigo-500 transition-all" style="width:0%"></div></div>
+                </div>
                 <div id="rem-bulk-progress" class="hidden mt-3">
                     <div class="flex justify-between items-baseline gap-3 mb-1"><p id="rem-bulk-title" class="text-sm font-bold text-slate-800 dark:text-slate-100"></p><p id="rem-bulk-pct" class="text-sm font-bold text-emerald-700 dark:text-emerald-300"></p></div>
                     <div class="h-3 rounded-full bg-slate-200 dark:bg-slate-700 overflow-hidden"><div id="rem-bulk-bar" class="h-full bg-emerald-500 transition-all" style="width:0%"></div></div>
@@ -1273,6 +1280,15 @@
                     <p id="rem-rec-note" class="text-xs text-slate-600 dark:text-slate-300 mb-2"></p>
                     <div id="rem-rec-list" class="max-h-72 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-700 text-sm"></div>
                 </div>
+            </div>
+            <!-- SISDEL: el estado de cuenta en PDF (2026-11-30): que le llega a cada uno, con que mensaje y el PDF de ejemplo -->
+            <div id="rem-estado-box" class="hidden mb-3 rounded-xl border border-indigo-200 dark:border-indigo-800/60 bg-indigo-50 dark:bg-indigo-900/20 px-4 py-3">
+                <p class="text-sm font-bold text-indigo-800 dark:text-indigo-200"><i class="fas fa-file-pdf mr-1.5"></i>Estado de cuenta en PDF</p>
+                <p class="text-xs text-slate-600 dark:text-slate-300 mt-1">A cada residente de la lista le llega por WhatsApp <b>su</b> estado de cuenta como archivo PDF: las cuotas pendientes, la mora y el total que debe hoy (el mismo de su ventana Estado de cuenta). Se arma al enviar, con los datos de ese momento, y queda guardado el archivo que se le mandó.</p>
+                <p id="rem-estado-info" class="text-xs mt-1"></p>
+                <p class="text-xs font-bold uppercase text-emerald-700 dark:text-emerald-400 mt-2">Mensaje que acompaña al PDF <span id="rem-estado-who" class="font-normal normal-case"></span></p>
+                <p id="rem-estado-preview" class="text-sm text-slate-800 dark:text-slate-100 whitespace-pre-line break-words"></p>
+                <button type="button" id="rem-estado-sample" onclick="remEstadoSample()" class="mt-2 px-3 py-2 rounded-lg text-xs font-semibold bg-white dark:bg-slate-700 border border-indigo-200 dark:border-indigo-700 text-indigo-700 dark:text-indigo-200 hover:bg-indigo-100 dark:hover:bg-slate-600 transition"><i class="fas fa-eye mr-1"></i><span id="rem-estado-sample-label">Ver el PDF de ejemplo</span></button>
             </div>
             <!-- SISDEL: con el WhatsApp OFICIAL de Meta el texto lo fija una plantilla aprobada por Meta: solo cambian los datos de cada residente -->
             <div id="rem-template-box" class="hidden mb-3 rounded-xl border border-sky-200 dark:border-sky-800/60 bg-sky-50 dark:bg-sky-900/20 px-4 py-3">
@@ -6117,11 +6133,13 @@
             if (tipo === 'lote' && hasHouse) return false;
             return true;
         }
-        function remScopes() { return currentRemMode === 'varios' ? ['all', 'mora', 'todos', 'fase', 'casas', 'lotes', 'seleccion'] : ['mora', 'fase', 'casas', 'lotes', 'seleccion']; }
+        // Mensajes varios y el estado de cuenta en PDF pueden ir a todos los residentes; el mensaje por morosidad, solo a los morosos
+        function remWide() { return currentRemMode === 'varios' || currentRemMode === 'estado'; }
+        function remScopes() { return remWide() ? ['all', 'mora', 'todos', 'fase', 'casas', 'lotes', 'seleccion'] : ['mora', 'fase', 'casas', 'lotes', 'seleccion']; }
         // Los residentes de la lista segun el tipo de aviso y la opcion de la barra, sin el buscador
         function remBaseList(scope) {
             const all = Store.get('residents') || [];
-            if (currentRemMode !== 'varios' || scope === 'mora') return all.filter(r => checkIsMoroso(r));
+            if (!remWide() || scope === 'mora') return all.filter(r => checkIsMoroso(r));
             if (scope === 'todos') return all.filter(r => reminderOwedOf(r).owed > 0.005);
             return all.filter(r => isResidentActive(r));
         }
@@ -6170,22 +6188,26 @@
         }
         // "a TODOS los 714 residentes de la lista", "a los 20 residentes de la fase 2"...: la confirmacion de enviar
         function remScopeWho(n) {
-            const onlyMora = currentRemMode !== 'varios' && currentRemFilter !== 'mora' ? ' (solo morosos)' : '';
+            const onlyMora = !remWide() && currentRemFilter !== 'mora' ? ' (solo morosos)' : '';
             if (currentRemFilter === 'fase') return remFaseSel === REM_NO_FASE ? `a los ${n} residentes sin fase${onlyMora}` : `a los ${n} residentes de la fase ${remFaseSel}${onlyMora}`;
             if (currentRemFilter === 'casas') return `a los ${n} propietarios con casa${onlyMora}`;
             if (currentRemFilter === 'lotes') return `a los ${n} propietarios con lote, sin casa${onlyMora}`;
-            if (currentRemFilter === 'mora' || currentRemMode !== 'varios') return `a los ${n} residentes morosos`;
+            if (currentRemFilter === 'mora' || !remWide()) return `a los ${n} residentes morosos`;
             if (currentRemFilter === 'todos') return `a los ${n} residentes con saldo pendiente`;
             return `a TODOS los ${n} residentes de la lista`;
         }
         // El texto del boton de enviar segun la opcion de la barra
         function remSendLabel(n) {
+            const label = remSendLabelBase(n);
+            return currentRemMode === 'estado' ? label.replace(/^Enviar/, 'Enviar el PDF') : label;
+        }
+        function remSendLabelBase(n) {
             const num = n ? ` (${n})` : '';
             if (currentRemFilter === 'seleccion') return `Enviar a los seleccionados${num}`;
             if (currentRemFilter === 'fase') return remFaseSel === REM_NO_FASE ? `Enviar a los sin fase${num}` : remFaseSel ? `Enviar a la fase ${remFaseSel}${num}` : `Enviar${num}`;
             if (currentRemFilter === 'casas') return `Enviar a las casas${num}`;
             if (currentRemFilter === 'lotes') return `Enviar a los lotes${num}`;
-            if (currentRemFilter === 'mora' || currentRemMode !== 'varios') return `Enviar a los morosos${num}`;
+            if (currentRemFilter === 'mora' || !remWide()) return `Enviar a los morosos${num}`;
             if (currentRemFilter === 'todos') return `Enviar a los pendientes${num}`;
             return `Enviar a todos${num}`;
         }
@@ -6193,15 +6215,17 @@
         function reminderVars(r) {
             const s = Store.get('settings') || {};
             const o = reminderOwedOf(r);
-            return { nombre: r.name || '', casa: r.unit || '', saldo: formatMoney(o.owed), cuotas: formatMoney(o.cuotas), mora: formatMoney(o.mora), condominio: s.name || 'OIKOS' };
+            return { nombre: r.name || '', casa: r.unit || '', saldo: formatMoney(o.owed), cuotas: formatMoney(o.cuotas), mora: formatMoney(o.mora), condominio: s.name || 'OIKOS', fecha: remTodayLabel() };
         }
+        // El dia de hoy como lo lee el vecino (30/11/2026): {fecha}, el dia del estado de cuenta
+        function remTodayLabel() { const d = new Date(); return String(d.getDate()).padStart(2, '0') + '/' + String(d.getMonth() + 1).padStart(2, '0') + '/' + d.getFullYear(); }
         function reminderText(template, r) {
             const values = reminderVars(r);
-            return String(template).replace(/\{(nombre|casa|saldo|cuotas|mora|condominio)\}/gi, (_, key) => values[key.toLowerCase()]);
+            return String(template).replace(/\{(nombre|casa|saldo|cuotas|mora|condominio|fecha)\}/gi, (_, key) => values[key.toLowerCase()]);
         }
         // WhatsApp OFICIAL de Meta: el texto es el de la plantilla aprobada ({{1}}, {{2}}... -> {nombre}, {casa}...: el mismo mecanismo)
         function remMetaMode() { return !!(remConn && remConn.channel === 'meta'); }
-        function remMetaTemplate() { return remMetaMode() && remConn.templates ? (remConn.templates[currentRemMode === 'varios' ? 'general' : 'mora'] || null) : null; }
+        function remMetaTemplate() { return remMetaMode() && remConn.templates ? (remConn.templates[currentRemMode === 'varios' ? 'general' : currentRemMode === 'estado' ? 'estado' : 'mora'] || null) : null; }
         function remTemplateAsText(tpl) { return String(tpl.body || '').replace(/\{\{(\d+)\}\}/g, (_, n) => '{' + (tpl.params[Number(n) - 1] || 'nombre') + '}'); }
         // SISDEL (2026-11-25): una plantilla puede llevar el AVISO que se escribe en la ventana (dato `aviso`: aviso_general de Mensajes
         // varios). Sin escribirlo, el texto lleva [Escriba aquí el aviso] y las mismas comprobaciones de siempre no dejan enviarlo
@@ -6220,7 +6244,8 @@
         }
         // El texto que le toca a un residente segun el mensaje seleccionado (lo escrito en la ventana o, vacio, el guardado)
         function reminderTemplateFor(r) {
-            if (remMetaMode()) { const tpl = remMetaTemplate(); return tpl ? remTemplateWithAviso(tpl, remMetaAvisoRaw()) : ''; }
+            if (remMetaMode()) { const tpl = remMetaTemplate(); return tpl ? (currentRemMode === 'estado' ? remTemplateAsText(tpl) : remTemplateWithAviso(tpl, remMetaAvisoRaw())) : ''; }
+            if (currentRemMode === 'estado') return REM_ESTADO_TEXT;
             const saved = reminderMessagesSaved();
             const pick = (id, fallback) => { const v = document.getElementById(id).value; return v.trim() ? v : fallback; };
             if (currentRemMode === 'varios') return pick('rem-msg-general', saved.general);
@@ -6231,6 +6256,8 @@
             if (!r) return;
             const phone = String(r.contact || '').replace(/[^0-9]/g, '');
             if (!phone) return alert('Este residente no tiene teléfono registrado.');
+            // El estado de cuenta en PDF: el de este residente, desde el numero del condominio
+            if (currentRemMode === 'estado') return remSendStatementOne(r);
             const template = reminderTemplateFor(r);
             if (template.includes(SISDEL_REMINDER_PLACEHOLDER)) {
                 return remAvisoMissing();
@@ -6507,21 +6534,27 @@
         var currentRemFilter = 'mora';
         var remPreviewResident = null;
         function setReminderMode(mode) {
-            const next = mode === 'varios' ? 'varios' : 'mora';
+            const next = mode === 'varios' || mode === 'estado' ? mode : 'mora';
             // La seleccion es de un mensaje: al cambiar (por morosidad <-> varios) se empieza de nuevo
             if (next !== currentRemMode) { remSelected.clear(); remOnlySelected = false; const only = document.getElementById('rem-only-selected'); if (only) only.checked = false; }
             currentRemMode = next;
-            try { localStorage.setItem('sisdel_rem_modo', currentRemMode); } catch (e) { /* solo se pierde la preferencia */ }
+            // El estado de cuenta no se recuerda: la ventana vuelve a abrir con un mensaje de texto (no se manda un PDF por descuido)
+            if (next !== 'estado') { try { localStorage.setItem('sisdel_rem_modo', currentRemMode); } catch (e) { /* solo se pierde la preferencia */ } }
             paintReminderMode();
-            renderRemindersList(currentRemMode === 'varios' ? 'all' : 'mora');
+            renderRemindersList(remWide() ? 'all' : 'mora');
         }
         function paintRemMeta() {
             const meta = remMetaMode();
             const box = document.getElementById('rem-template-box');
             if (!box) return;
-            box.classList.toggle('hidden', !meta);
+            // El estado de cuenta en PDF tiene su propio recuadro (el mensaje no se edita: es el de la plantilla o uno fijo)
+            const estado = currentRemMode === 'estado';
+            const estadoBox = document.getElementById('rem-estado-box');
+            if (estadoBox) estadoBox.classList.toggle('hidden', !estado);
+            box.classList.toggle('hidden', !meta || estado);
             const textBox = document.getElementById('rem-msg-box');
-            if (textBox) textBox.classList.toggle('hidden', meta);
+            if (textBox) textBox.classList.toggle('hidden', meta || estado);
+            if (estado) { paintRemEstado(); return; }
             if (!meta) return;
             const tpl = remMetaTemplate();
             const withAviso = remTplHasAviso(tpl);
@@ -6536,9 +6569,10 @@
         }
         function paintReminderMode() {
             const varios = currentRemMode === 'varios';
+            const estado = currentRemMode === 'estado';
             const on = 'rem-mode px-4 py-3 rounded-xl border-2 text-left transition border-blue-500 bg-blue-50 text-blue-800 dark:bg-blue-900/30 dark:text-blue-200';
             const off = 'rem-mode px-4 py-3 rounded-xl border-2 text-left transition border-slate-200 dark:border-slate-600 text-slate-600 dark:text-slate-300 hover:border-slate-300 dark:hover:border-slate-500';
-            [['rem-mode-mora', !varios], ['rem-mode-varios', varios]].forEach(([id, selected]) => {
+            [['rem-mode-mora', !varios && !estado], ['rem-mode-varios', varios], ['rem-mode-estado', estado]].forEach(([id, selected]) => {
                 const b = document.getElementById(id);
                 if (b) { b.className = selected ? on : off; b.setAttribute('aria-checked', String(selected)); }
             });
@@ -6548,14 +6582,15 @@
             paintRemMeta();
             // El mensaje por morosidad va solo a los morosos (la barra los refina: fase, casas, lotes o seleccion); con mensajes varios
             // tambien se puede elegir a todos los residentes o a los pendientes
-            document.getElementById('tab-rem-all').classList.toggle('hidden', !varios);
-            document.getElementById('tab-rem-todos').classList.toggle('hidden', !varios);
-            document.getElementById('tab-rem-mora').textContent = varios ? 'Solo Morosos' : 'Todos los morosos';
+            document.getElementById('tab-rem-all').classList.toggle('hidden', !remWide());
+            document.getElementById('tab-rem-todos').classList.toggle('hidden', !remWide());
+            document.getElementById('tab-rem-mora').textContent = remWide() ? 'Solo Morosos' : 'Todos los morosos';
         }
         function renderReminderPreview() {
             const wrap = document.getElementById('rem-preview-wrap');
             if (!wrap) return;
             const r = remPreviewResident;
+            if (currentRemMode === 'estado') { wrap.classList.add('hidden'); paintRemEstado(); return; }
             if (remMetaMode()) {
                 const tpl = remMetaTemplate();
                 const who = document.getElementById('rem-template-who');
@@ -6581,13 +6616,13 @@
             remFaseSel = '';
             openModal('modal-reminders');
             paintReminderMode();
-            renderRemindersList(currentRemMode === 'varios' ? 'all' : 'mora');
+            renderRemindersList(remWide() ? 'all' : 'mora');
             startReminderWatch();
             checkRemConnection();
             loadRemGaritaInfo();
         }
         function renderRemindersList(filterMode) {
-            currentRemFilter = remScopes().includes(filterMode) ? filterMode : (currentRemMode === 'varios' ? 'all' : 'mora');
+            currentRemFilter = remScopes().includes(filterMode) ? filterMode : (remWide() ? 'all' : 'mora');
             // "Ver solo los marcados" es de "Por seleccion": al salir de ahi se apaga
             if (currentRemFilter !== 'seleccion' && remOnlySelected) { remOnlySelected = false; const only = document.getElementById('rem-only-selected'); if (only) only.checked = false; }
             const tabOn = 'flex-1 min-w-[6.5rem] px-2 py-1.5 text-sm font-semibold rounded-md bg-white dark:bg-slate-600 shadow text-slate-800 dark:text-white transition';
@@ -6616,7 +6651,7 @@
             remPreviewResident = res[0] || null;
             remShownList = res;
             paintReminderBulk();
-            if (countEl && currentRemMode !== 'varios' && !remOnlySelected) countEl.textContent += ' en mora';
+            if (countEl && !remWide() && !remOnlySelected) countEl.textContent += ' en mora';
             if (countEl && remFilterText() && !remOnlySelected) countEl.textContent += ' · ' + remFilterText();
             if (countEl && currentRemFilter === 'seleccion' && remSelected.size) countEl.textContent += ` · ${remSelected.size} seleccionado(s)`;
             renderReminderPreview();
@@ -6646,11 +6681,11 @@
                     ? `<input type="checkbox" class="rem-pick shrink-0 w-5 h-5 accent-emerald-600 cursor-pointer" data-id="${esc(r.id)}" ${picked ? 'checked' : ''} onchange="remTogglePick(this.dataset.id, this.checked)" title="Seleccionar para el envío" aria-label="Seleccionar a ${esc(r.name || '')}">`
                     : '';
                 // Enviar (desde el WhatsApp del condominio) y Mi WhatsApp (abre el de la persona con el mensaje ya escrito)
-                const mine = remWaPhone(r.contact)
+                const mine = remWaPhone(r.contact) && currentRemMode !== 'estado'
                     ? `<button type="button" onclick="sendReminderMine(this.dataset.id)" data-id="${esc(r.id)}" title="Abre SU WhatsApp con este mensaje ya escrito: sale de su número, no del número del condominio" class="px-3 py-2 bg-sky-50 text-sky-700 hover:bg-sky-100 dark:bg-sky-900/40 dark:text-sky-300 dark:hover:bg-sky-900/60 border border-sky-200 dark:border-sky-800 rounded-lg font-medium text-sm transition whitespace-nowrap"><i class="fas fa-mobile-screen-button"></i> Mi WhatsApp</button>`
                     : '';
                 const button = hasPhone
-                    ? `<div class="shrink-0 flex flex-wrap justify-end gap-2">${mine}<button type="button" onclick="sendReminder(this.dataset.id)" data-id="${esc(r.id)}" class="px-3 py-2 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 dark:bg-emerald-900/40 dark:text-emerald-300 dark:hover:bg-emerald-900/60 border border-emerald-200 dark:border-emerald-800 rounded-lg font-medium text-sm transition whitespace-nowrap"><i class="fab fa-whatsapp"></i> Enviar</button></div>`
+                    ? `<div class="shrink-0 flex flex-wrap justify-end gap-2">${mine}<button type="button" onclick="sendReminder(this.dataset.id)" data-id="${esc(r.id)}" class="px-3 py-2 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 dark:bg-emerald-900/40 dark:text-emerald-300 dark:hover:bg-emerald-900/60 border border-emerald-200 dark:border-emerald-800 rounded-lg font-medium text-sm transition whitespace-nowrap"><i class="${currentRemMode === 'estado' ? 'fas fa-file-pdf' : 'fab fa-whatsapp'}"></i> ${currentRemMode === 'estado' ? 'Enviar PDF' : 'Enviar'}</button></div>`
                     : '<span class="shrink-0 px-3 py-2 text-xs text-slate-400" title="Registre su teléfono en Residentes">Sin teléfono</span>';
                 return `<div class="rem-row flex justify-between items-center gap-3 p-4 bg-slate-50 dark:bg-slate-700/50 rounded-xl border border-slate-100 dark:border-slate-600${picked ? ' ring-2 ring-emerald-500' : ''}"><div class="flex items-center gap-3 min-w-0">${pick}<div class="min-w-0"><p class="font-bold text-slate-800 dark:text-slate-200">${mark(r.unit || '—')} - ${mark(r.name || '')}</p>${owedLine}${r.contact ? `<p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">${mark(r.contact)}</p>` : ''}</div></div>${button}</div>`;
             }).join('');
@@ -6779,6 +6814,13 @@
         function paintReminderBulk() {
             paintRemManual();   // Enviar desde mi WhatsApp cuenta a la misma lista (y se ve aunque no haya envio desde el servidor)
             paintRemGarita();   // Enviar por garita.app: la misma lista, sin pedir telefono
+            // El estado de cuenta en PDF solo sale por el WhatsApp del condominio: un enlace de WhatsApp y la campana de garita.app no
+            // llevan archivos
+            const estado = currentRemMode === 'estado';
+            const manualBox = document.getElementById('rem-manual');
+            if (manualBox) manualBox.classList.toggle('hidden', estado);
+            const garitaBox = document.getElementById('rem-garita');
+            if (garitaBox && estado) garitaBox.classList.add('hidden');
             const box = document.getElementById('rem-bulk');
             if (!box) return;
             const bridge = remBridge();
@@ -6799,7 +6841,7 @@
             if (selTab) selTab.textContent = remSelected.size ? `Por selección (${remSelected.size})` : 'Por selección';
             const down = !!(remConn && remConn.connected === false);
             const restricted = !!(remConn && remConn.confirming === false);
-            btn.disabled = !n || running || down || restricted;
+            btn.disabled = !n || running || down || restricted || remEstadoBusy;
             btn.classList.toggle('opacity-50', btn.disabled);
             btn.classList.toggle('cursor-not-allowed', btn.disabled);
             btn.title = down ? 'WhatsApp está desconectado: no se puede enviar' : restricted ? 'WhatsApp no está dejando salir los mensajes: use Enviar prueba para saber cuándo vuelve' : (!n && sel) ? 'Marque al menos un residente con teléfono' : running ? (remCampaign.status === 'paused' ? 'Hay un envío en pausa: continúelo o cancélelo' : 'Ya hay un envío en curso') : '';
@@ -6819,7 +6861,7 @@
             const total = c.total || 0;
             const done = (c.sent || 0) + (c.failed || 0) + (c.skipped || 0);
             const pct = total ? Math.round((done * 100) / total) : 0;
-            const titles = { running: 'Enviando recordatorios...', paused: 'Envío en pausa', done: 'Envío terminado', canceled: 'Envío cancelado', error: 'Envío detenido' };
+            const titles = { running: c.mode === 'estado' ? 'Enviando los estados de cuenta en PDF...' : 'Enviando recordatorios...', paused: 'Envío en pausa', done: 'Envío terminado', canceled: 'Envío cancelado', error: 'Envío detenido' };
             document.getElementById('rem-bulk-title').textContent = titles[c.status] || 'Envío';
             document.getElementById('rem-bulk-pct').textContent = pct + ' %';
             const bar = document.getElementById('rem-bulk-bar');
@@ -7012,6 +7054,7 @@
             return false;
         }
         async function sendRemindersToAll() {
+            if (currentRemMode === 'estado') return sendStatementsToAll();
             const bridge = remBridge();
             if (!bridge) return;
             await checkRemConnection();
@@ -7044,6 +7087,184 @@
             const only = document.getElementById('rem-only-selected');
             if (only) only.checked = false;
             renderRemindersList(currentRemFilter);
+        }
+        // ========== SISDEL: EL ESTADO DE CUENTA EN PDF POR WHATSAPP (pedido del usuario el 2026-11-30) ==========
+        // "Enviar estado de cuenta a cada vecino en un mensaje automatico como un archivo PDF". OIKOS arma el PDF de cada residente de
+        // la lista (el de su ventana Estado de cuenta, vista Cuotas pendientes: buildEcDuePdf) y lo sube al servidor por el puente
+        // (window.sisdelWhatsApp.stage, de a 30 como mucho); despues crea el envio con mode 'estado' y la tanda (filesBatch). El
+        // servidor (functions/src/recordatorios-core.js) manda a cada uno SU archivo con el mensaje: por el WhatsApp oficial de Meta con la
+        // plantilla estado_cuenta (lleva el documento arriba) o por UltraMsg como archivo con el texto de pie. Con el mismo ritmo, horario
+        // y cupo de Meta de los demas mensajes. Un enlace de WhatsApp (Mi WhatsApp) y garita.app no llevan archivos: no se ofrecen.
+        // El mensaje que acompana al PDF sin la plantilla de Meta (UltraMsg): el mismo texto de la plantilla estado_cuenta
+        // (functions/src/rondas/meta-estado.js; var: OIKOS pinta pantallas al arrancar)
+        var REM_ESTADO_TEXT = 'Hola {nombre}, la administración de {condominio} le envía el estado de cuenta de su propiedad {casa} al {fecha}, en el archivo adjunto. Saldo pendiente: {saldo}. Si ya realizó su pago, se lo agradecemos y puede ignorar este mensaje.';
+        var remEstadoBusy = false;
+        // El nombre del archivo como lo ve el vecino: "Estado de cuenta A-12 30-11-2026.pdf" (sin su nombre: lo ve en el chat)
+        function remEstadoFileName(r) {
+            const unit = String(r.unit || r.name || '').normalize('NFC').replace(/[^\w\u00C0-\u017F .-]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 40);
+            return `Estado de cuenta ${unit} ${remTodayLabel().replace(/\//g, '-')}.pdf`.replace(/\s+/g, ' ');
+        }
+        // El PDF del estado de cuenta de un residente en base64 ({ pdf, fileName }), o null si no se pudo armar. Usa la ventana Estado
+        // de cuenta por dentro (ecResidentId) y la deja como estaba
+        function remEstadoPdfOf(r) {
+            const prev = ecResidentId;
+            try {
+                ecResidentId = r.id;
+                const dd = ecDue();
+                if (!dd) return null;
+                const uri = buildEcDuePdf(dd).output('datauristring');
+                const pdf = uri.slice(uri.indexOf(',') + 1);
+                return pdf ? { pdf, fileName: remEstadoFileName(r) } : null;
+            } catch (e) {
+                return null;
+            } finally {
+                ecResidentId = prev;
+            }
+        }
+        // El recuadro: el mensaje que acompana al PDF (con los datos del primero de la lista), por donde sale y el PDF de ejemplo
+        function paintRemEstado() {
+            const info = document.getElementById('rem-estado-info');
+            if (!info) return;
+            const r = remPreviewResident;
+            const bridge = remBridge();
+            const meta = remMetaMode();
+            const tpl = meta ? remMetaTemplate() : null;
+            let text = '';
+            let warn = false;
+            if (!bridge) { text = 'OIKOS no está conectado al servidor de SISDEL: no se puede enviar. Con «Ver el PDF de ejemplo» descarga el de un residente.'; warn = true; }
+            else if (meta && !tpl) { text = 'Falta la plantilla «estado_cuenta» del WhatsApp oficial (Meta): mientras Meta no la apruebe y el programador no la cargue, el estado de cuenta en PDF no se puede enviar.'; warn = true; }
+            else if (meta) text = `Sale por el WhatsApp oficial de Meta con la plantilla «${tpl.name}» aprobada: el PDF va arriba del mensaje y el texto lo fija Meta.`;
+            else if (remConn && !remConn.checking) text = 'Sale por el WhatsApp del condominio como archivo, con este mensaje de pie.';
+            info.className = 'text-xs mt-1 ' + (warn ? 'text-rose-700 dark:text-rose-300 font-semibold' : 'text-slate-600 dark:text-slate-300');
+            info.textContent = text;
+            document.getElementById('rem-estado-who').textContent = r ? '(' + (r.unit ? r.unit + ' · ' : '') + (r.name || '') + ')' : '';
+            document.getElementById('rem-estado-preview').textContent = r && (!meta || tpl) ? reminderText(reminderTemplateFor(r), r) : '';
+            const sample = document.getElementById('rem-estado-sample');
+            if (sample) sample.classList.toggle('hidden', !r);
+            const label = document.getElementById('rem-estado-sample-label');
+            if (label) label.textContent = r ? `Ver el PDF de ejemplo (${r.unit || r.name || ''})` : 'Ver el PDF de ejemplo';
+        }
+        // Descarga el PDF del primero de la lista: el mismo archivo que le llegaria
+        function remEstadoSample() {
+            const r = remPreviewResident;
+            if (!r) return;
+            const prev = ecResidentId;
+            try { ecResidentId = r.id; downloadEcDuePDF(); } finally { ecResidentId = prev; }
+        }
+        // El avance de armar y subir los PDF (null: se oculta)
+        function paintRemEstadoPrep(text, pct) {
+            const wrap = document.getElementById('rem-estado-prep');
+            if (!wrap) return;
+            wrap.classList.toggle('hidden', text == null);
+            if (text == null) return;
+            document.getElementById('rem-estado-prep-text').textContent = text;
+            document.getElementById('rem-estado-prep-bar').style.width = Math.max(0, Math.min(100, Math.round(pct || 0))) + '%';
+        }
+        // Una tanda de archivos: letras y numeros al azar (el servidor no la deja adivinar ni repetir)
+        function remBatchId() {
+            const bytes = new Uint8Array(12);
+            (window.crypto || window.msCrypto).getRandomValues(bytes);
+            return 'ec' + Date.now().toString(36) + Array.from(bytes, (b) => b.toString(36).padStart(2, '0')).join('').slice(0, 16);
+        }
+        async function sendStatementsToAll() {
+            const bridge = remBridge();
+            if (!bridge || remEstadoBusy) return;
+            if (typeof bridge.stage !== 'function') return alert('Vuelva a cargar la página: esta versión no puede subir los PDF.');
+            await checkRemConnection();
+            if (remConn && remConn.connected === false) return alert(remConn.message || 'WhatsApp está desconectado: no se puede enviar.');
+            if (remConn && remConn.confirming === false) return alert(remConn.healthMessage || 'WhatsApp no está dejando salir los mensajes: no se puede enviar.');
+            const sel = currentRemFilter === 'seleccion';
+            const list = sel ? remSelectedSendable() : reminderSendable(remShownList);
+            if (!list.length) return alert(sel ? 'Marque al menos un residente con teléfono.' : 'No hay residentes con teléfono en esta lista.');
+            if (!reminderTemplateReady(list[0])) return;
+            const names = list.slice(0, 5).map(r => (r.unit ? r.unit + ' ' : '') + (r.name || '')).join('\n');
+            const who = sel ? `SOLO a los ${list.length} residentes que seleccionó:\n${names}${list.length > 5 ? '\n... y ' + (list.length - 5) + ' más' : ''}` : remScopeWho(list.length);
+            const how = remMetaMode()
+                ? `Por el WhatsApp oficial de Meta, con la plantilla aprobada (uno cada 25 a 55 segundos, de 8:00 a 18:00 y hasta ${remMetaCap()} vecinos distintos cada 24 horas)`
+                : `Desde el número del condominio, de a poco para que WhatsApp no lo bloquee (uno cada 25 a 55 segundos, de 8:00 a 18:00 y hasta ${REM_DAILY_LIMIT} por día)`;
+            const first = list[0];
+            const ok = confirm(`Se armará el estado de cuenta en PDF de cada residente (con los datos de hoy) y se le enviará por WhatsApp ${who}.\n\n${how}: ${remEstimate(list.length)}. Puede cerrar esta ventana cuando termine de prepararlos: el envío sigue solo.\n\nMensaje que acompaña al PDF (${(first.unit ? first.unit + ' · ' : '') + (first.name || '')}):\n${reminderText(reminderTemplateFor(first), first)}\n\n¿Enviar?`);
+            if (!ok) return;
+            await sendStatements(list, {});
+        }
+        // Arma y sube el PDF de cada residente de la lista y crea el envio. extra: { continueOf } al continuar con los que faltan
+        async function sendStatements(list, extra) {
+            const bridge = remBridge();
+            if (!bridge || remEstadoBusy) return;
+            remEstadoBusy = true;
+            paintReminderBulk();
+            const batchId = remBatchId();
+            const items = [];
+            const notBuilt = [];
+            let chunk = [];
+            let chunkChars = 0;
+            const flush = async () => {
+                if (!chunk.length) return;
+                const up = await bridge.stage({ batchId, files: chunk });
+                if (!up.ok) throw new Error(up.error || 'No se pudieron subir los PDF.');
+                chunk = [];
+                chunkChars = 0;
+            };
+            try {
+                for (let i = 0; i < list.length; i++) {
+                    const r = list[i];
+                    paintRemEstadoPrep(`Preparando los estados de cuenta en PDF: ${i + 1} de ${list.length}...`, ((i + 1) * 90) / list.length);
+                    await new Promise((resolve) => setTimeout(resolve, 0));   // deja pintar el avance
+                    const file = remEstadoPdfOf(r);
+                    if (!file) { notBuilt.push(r); continue; }
+                    chunk.push({ residentId: String(r.id), fileName: file.fileName, pdf: file.pdf });
+                    chunkChars += file.pdf.length;
+                    items.push(remItemFor(r));
+                    if (chunk.length >= 30 || chunkChars > 3000000) await flush();
+                }
+                await flush();
+                if (!items.length) throw new Error('No se pudo armar ningún estado de cuenta.');
+                paintRemEstadoPrep('Creando el envío...', 96);
+                const result = await bridge.start({ mode: 'estado', items, filesBatch: batchId, ...(extra || {}) });
+                if (!result.ok) throw new Error(result.error);
+                showToast(`Envío iniciado: ${result.pending} estados de cuenta en PDF (${remEstimate(result.pending)}).` + (result.skipped ? ` ${result.skipped} no se enviarán (sin teléfono válido u otro motivo).` : ''));
+                remSelected.clear();
+                remOnlySelected = false;
+                const only = document.getElementById('rem-only-selected');
+                if (only) only.checked = false;
+                if (notBuilt.length) alert(`No se pudo armar el estado de cuenta de ${notBuilt.length} residente(s): ${notBuilt.slice(0, 5).map(r => (r.unit ? r.unit + ' ' : '') + (r.name || '')).join(', ')}${notBuilt.length > 5 ? '...' : ''}. A ellos no se les envió.`);
+            } catch (e) {
+                alert((e && e.message) || 'No se pudo enviar el estado de cuenta.');
+            } finally {
+                remEstadoBusy = false;
+                paintRemEstadoPrep(null);
+                renderRemindersList(currentRemFilter);
+            }
+        }
+        // El estado de cuenta en PDF a UN residente (boton "Enviar PDF" de su fila), desde el numero del condominio
+        async function remSendStatementOne(r) {
+            const label = (r.unit ? r.unit + ' · ' : '') + (r.name || '');
+            const bridge = remBridge();
+            if (!bridge) {
+                if (confirm(`OIKOS no está conectado al servidor de SISDEL: no se puede enviar el PDF.\n\n¿Descargar el estado de cuenta de ${label} para enviarlo usted?`)) { const prev = ecResidentId; try { ecResidentId = r.id; downloadEcDuePDF(); } finally { ecResidentId = prev; } }
+                return false;
+            }
+            if (!reminderTemplateReady(r)) return false;
+            const known = remKnownBlock();
+            if (known) { alert(known === 'desconectado' ? 'El WhatsApp del condominio está desconectado: no se puede enviar el PDF ahora.' : 'WhatsApp no está dejando salir los mensajes del número del condominio: no se puede enviar el PDF ahora.'); return false; }
+            const file = remEstadoPdfOf(r);
+            if (!file) { alert(`No se pudo armar el estado de cuenta de ${label}.`); return false; }
+            const text = reminderText(reminderTemplateFor(r), r);
+            if (!confirm(`¿Enviar por WhatsApp el estado de cuenta en PDF a ${label}?\n\nSale desde el número del condominio con este mensaje:\n\n${text}`)) return false;
+            const result = await bridge.one({ residentId: String(r.id), text, mode: 'estado', ...(remMetaMode() ? { vars: remMetaVars(r) } : {}), pdf: file.pdf, fileName: file.fileName });
+            if (!result.ok) {
+                const restricted = /no está dejando salir/i.test(result.error);
+                if (restricted || /no está conectado/i.test(result.error)) remNoteBlock(restricted ? 'restringido' : 'desconectado', result.error);
+                alert(result.error);
+                return false;
+            }
+            const outcome = remOutcome(result);
+            if (outcome === 'ok') { showToast(`Estado de cuenta enviado a ${label}: WhatsApp lo recibió.`); return true; }
+            if (outcome === 'rejected') { alert(`El estado de cuenta a ${label} NO llegó: ${result.deliveryText}`); return false; }
+            if (outcome === 'unconfirmed' && remMetaMode()) { showToast(`Estado de cuenta enviado por el WhatsApp oficial a ${label}: Meta lo aceptó.`); return true; }
+            if (outcome === 'unconfirmed') { alert(`UltraMsg aceptó el estado de cuenta para ${label}, pero todavía no se sabe si llegó (${remPendingText(result.delivery)}).`); return true; }
+            alert(`No salió el estado de cuenta a ${label}${result.error ? ': ' + result.error : '.'}`);
+            return false;
         }
         // ========== SISDEL: ENVIAR POR garita.app (2026-11-23) ==========
         // Cada residente de la lista recibe SU mensaje (el texto de la ventana con sus datos) en garita.app: lo ve en la campana de
@@ -7156,7 +7377,10 @@
             if (phone === null) return;
             remLastTestPhone = phone;
             try { localStorage.setItem('sisdel_rem_prueba', phone); } catch (e) { /* solo se pierde el recuerdo */ }
-            const result = await bridge.test({ phone, text: '(Mensaje de prueba)\n' + reminderText(reminderTemplateFor(r), r), mode: currentRemMode, ...(remMetaMode() ? { vars: remMetaVars(r) } : {}) });
+            // El estado de cuenta: la prueba lleva el PDF de ese residente
+            const file = currentRemMode === 'estado' ? remEstadoPdfOf(r) : null;
+            if (currentRemMode === 'estado' && !file) return alert('No se pudo armar el estado de cuenta de ejemplo.');
+            const result = await bridge.test({ phone, text: '(Mensaje de prueba)\n' + reminderText(reminderTemplateFor(r), r), mode: currentRemMode, ...(remMetaMode() ? { vars: remMetaVars(r) } : {}), ...(file ? { pdf: file.pdf, fileName: file.fileName } : {}) });
             if (!result.ok) return alert(result.error);
             const outcome = remOutcome(result);
             if (outcome === 'ok') showToast(`Prueba enviada al teléfono que termina en ${result.phoneTail}: WhatsApp la recibió. Revise que llegó.`);
@@ -7176,7 +7400,7 @@
             const c = remCampaign;
             if (!bridge || !c || typeof bridge.recipients !== 'function') return;
             if ((c.mode || 'mora') !== currentRemMode) {
-                return alert(`Ese envío era de «${c.mode === 'varios' ? 'Mensajes varios' : 'Mensaje por morosidad'}». Elija ese mensaje arriba y vuelva a pulsar «Continuar con los que faltan».`);
+                return alert(`Ese envío era de «${c.mode === 'varios' ? 'Mensajes varios' : c.mode === 'estado' ? 'Estado de cuenta en PDF' : 'Mensaje por morosidad'}». Elija ese mensaje arriba y vuelva a pulsar «Continuar con los que faltan».`);
             }
             await checkRemConnection();
             if (remConn && remConn.connected === false) return alert(remConn.message || 'WhatsApp está desconectado: no se puede enviar.');
@@ -7190,6 +7414,15 @@
                 .sort((a, b) => String(a.unit || '').localeCompare(String(b.unit || ''), 'es', { numeric: true }) || String(a.name || '').localeCompare(String(b.name || ''), 'es', { sensitivity: 'base' }));
             if (!list.length) return alert('No queda nadie por enviar: a los demás ya se les mandó o no tienen teléfono.');
             if (!reminderTemplateReady(list[0])) return;
+            // El estado de cuenta: se vuelven a armar los PDF de los que faltan, con los datos de hoy
+            if (currentRemMode === 'estado') {
+                if (!confirm(`Se armará y enviará el estado de cuenta en PDF SOLO a los ${list.length} residentes a los que este envío todavía no se lo mandó (con los datos de hoy).\n\nA los ${already} a los que ya se les mandó NO se les repite.\n\n¿Continuar?`)) return;
+                if (c.status === 'paused' || c.status === 'error') {
+                    const stop = await bridge.control({ campaignId: c.id, action: 'cancel' });
+                    if (!stop.ok) return alert(stop.error);
+                }
+                return sendStatements(list, { continueOf: c.id });
+            }
             const items = list.map(remItemFor);
             const first = list[0];
             const sample = items[0].text.length > 320 ? items[0].text.slice(0, 320) + '...' : items[0].text;
@@ -12496,6 +12729,13 @@
         function downloadEcDuePDF() {
             const dd = ecDue();
             if (!dd) return;
+            const { r } = dd;
+            buildEcDuePdf(dd).save('Estado_Cuenta_' + String(r.unit || '').replace(/\s+/g, '_') + '_' + String(r.name || '').replace(/\s+/g, '_') + '.pdf');
+            showToast('PDF de Estado de Cuenta generado.');
+        }
+        // SISDEL (2026-11-30): el documento jsPDF de la vista, sin guardarlo: lo descarga downloadEcDuePDF y lo manda por WhatsApp el
+        // estado de cuenta en PDF de Mensajes (remEstadoPdfOf)
+        function buildEcDuePdf(dd) {
             const { r, debt, list, showMora } = dd;
             const s = Store.get('settings') || {};
             const L = (v) => (typeof SisdelReportExport !== 'undefined' ? SisdelReportExport.latin1(v) : String(v == null ? '' : v));
@@ -12582,8 +12822,7 @@
                 doc.setFont('helvetica', 'normal'); doc.setFontSize(7); doc.setTextColor(100, 116, 139);
                 doc.text(doc.splitTextToSize(L(ecDueNoteText(dd)), 182), 14, y);
             }
-            doc.save('Estado_Cuenta_' + String(r.unit || '').replace(/\s+/g, '_') + '_' + String(r.name || '').replace(/\s+/g, '_') + '.pdf');
-            showToast('PDF de Estado de Cuenta generado.');
+            return doc;
         }
         // SISDEL: una fila ya vencio si el motor lo dice (overdue: debe capital y paso su plazo), si no tiene plazo (un cargo
         // que no es cuota) o si lleva mora (la mora solo corre despues del plazo). Antes bastaba overdue, que es false en una

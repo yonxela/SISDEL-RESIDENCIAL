@@ -765,6 +765,63 @@ async function run() {
             return out;
         })()`);
         equal('con poca pantalla la ventana de Recordatorios se desplaza y se llega al boton Cerrar y de vuelta al titulo', scrolling, { overflow: 'auto', listShrink: '0', scrolls: true, closeReachable: true, titleReachable: true });
+
+        // ───────── El estado de cuenta en PDF por WhatsApp (pedido del usuario el 2026-11-30) ─────────
+        console.log('\nMensajes: el estado de cuenta en PDF a cada residente');
+        {
+        await page.evaluate(`(() => {
+            window.__staged = []; window.__started = []; window.__ones = []; window.__tests = [];
+            const wa = window.sisdelWhatsApp;
+            wa.stage = async (d) => { window.__staged.push(d); return { ok: true, stored: d.files.length }; };
+            wa.start = async (d) => { window.__started.push(d); return { ok: true, pending: d.items.length, skipped: 0, estimatedMinutes: 1 }; };
+            wa.one = async (d) => { window.__ones.push(d); return { ok: true, sent: true, delivery: 'entregado', phoneTail: '1000' }; };
+            wa.test = async (d) => { window.__tests.push(d); return { ok: true, sent: true, delivery: 'entregado', phoneTail: '1111' }; };
+            window.__conn = { ok: true, connected: true, state: 'authenticated', message: '', queue: { queued: 0 }, confirming: true };
+        })()`);
+        const estadoView = await oikos(`(async () => {
+            remCampaign = null; paintReminderProgress(); await checkRemConnection(); setReminderMode('estado'); renderRemindersList('all');
+            const d = (id) => document.getElementById(id); const hid = (id) => d(id).classList.contains('hidden');
+            let saved = ''; try { saved = localStorage.getItem('sisdel_rem_modo') || ''; } catch (e) {}
+            return { selected: d('rem-mode-estado').getAttribute('aria-checked'), box: !hid('rem-estado-box'), msgHidden: hid('rem-msg-box'), tplHidden: hid('rem-template-box'),
+                manualHidden: hid('rem-manual'), garitaHidden: hid('rem-garita'), label: d('rem-send-all-label').textContent, preview: d('rem-estado-preview').textContent,
+                rowButtons: [...document.querySelectorAll('#reminders-list button[onclick^="sendReminder("]')].slice(0, 1).map(b => b.textContent.trim()), mine: document.querySelectorAll('#reminders-list button[onclick^="sendReminderMine("]').length,
+                n: reminderSendable(remShownList).length, first: remShownList[0] ? remShownList[0].name : '', saved, tabs: [!hid('tab-rem-all'), !hid('tab-rem-todos')] };
+        })()`);
+        equal('Estado de cuenta en PDF: se elige, tiene su recuadro y no ofrece Mi WhatsApp ni garita.app (no llevan archivos)', [estadoView.selected, estadoView.box, estadoView.msgHidden, estadoView.tplHidden, estadoView.manualHidden, estadoView.garitaHidden, estadoView.mine, estadoView.tabs], ['true', true, true, true, true, true, 0, [true, true]]);
+        equal('el boton dice que se envia el PDF a todos y cada fila trae "Enviar PDF"', [estadoView.label, estadoView.rowButtons], [`Enviar el PDF a todos (${estadoView.n})`, ['Enviar PDF']]);
+        record('el mensaje que acompana al PDF lleva el nombre del primero y la fecha de hoy', estadoView.preview.startsWith('Hola ' + estadoView.first + ', la administración de ') && /al \d\d\/\d\d\/\d{4}, en el archivo adjunto/.test(estadoView.preview), estadoView.preview);
+        record('el estado de cuenta no se recuerda como tipo de mensaje (la ventana vuelve a abrir con texto)', estadoView.saved !== 'estado', estadoView.saved);
+        await oikos(`(async () => { ecResidentId = 'u-ana'; window.confirm = () => true; await sendRemindersToAll(); })()`);
+        const sentPdf = await page.evaluate(`({ staged: window.__staged, started: window.__started })`);
+        const staged = sentPdf.staged.flatMap((c) => c.files);
+        const started = sentPdf.started[0] || { items: [] };
+        equal('arma el PDF de cada residente de la lista, los sube y crea UN envio de estado de cuenta con su tanda', [sentPdf.started.length, started.mode, sentPdf.staged.every((c) => c.batchId === started.filesBatch), staged.length, started.items.length], [1, 'estado', true, estadoView.n, estadoView.n]);
+        equal('los archivos y los mensajes son de los mismos residentes, en el mismo orden', staged.map((f) => f.residentId), started.items.map((i) => i.residentId));
+        const pdfs = staged.map((f) => Buffer.from(f.pdf, 'base64'));
+        record('cada archivo es un PDF de verdad y con el nombre "Estado de cuenta <lote> <fecha>.pdf"', pdfs.every((b) => b.subarray(0, 5).toString('latin1') === '%PDF-' && b.length < 900 * 1024) && staged.every((f) => /^Estado de cuenta .+ \d\d-\d\d-\d{4}\.pdf$/.test(f.fileName)), JSON.stringify(staged.map((f) => f.fileName)));
+        const names = await oikos(`remShownList.map(r => [String(r.id), String(r.unit || '') + ' - ' + String(r.name || '')])`);
+        const nameOf = new Map(names);
+        record('cada PDF es el estado de cuenta DE ese residente (lleva su lote y su nombre)', staged.every((f, i) => pdfs[i].toString('latin1').includes(nameOf.get(f.residentId))), JSON.stringify(staged.map((f) => f.residentId)));
+        equal('cada mensaje lleva solo el residente y su texto (sin la plantilla de Meta); el telefono lo pone el servidor', [...new Set(started.items.flatMap((i) => Object.keys(i)))].sort(), ['residentId', 'text']);
+        equal('armar los PDF deja la ventana Estado de cuenta como estaba', await oikos(`ecResidentId`), 'u-ana');
+        equal('al terminar se apaga el avance', await oikos(`[document.getElementById('rem-estado-prep').classList.contains('hidden'), remEstadoBusy]`), [true, false]);
+        // Uno solo (boton Enviar PDF de su fila) y la prueba
+        await oikos(`(async () => { const b = document.querySelector('#reminders-list button[onclick^="sendReminder("]'); await sendReminder(b.dataset.id); })()`);
+        const ones = await page.evaluate(`window.__ones`);
+        record('Enviar PDF de una fila manda a ese residente su PDF, como estado de cuenta', ones.length === 1 && ones[0].mode === 'estado' && Buffer.from(ones[0].pdf, 'base64').subarray(0, 5).toString('latin1') === '%PDF-' && /^Estado de cuenta /.test(ones[0].fileName) && ones[0].residentId === staged[0].residentId, JSON.stringify(ones.map((o) => [o.residentId, o.mode, o.fileName])));
+        await oikos(`(async () => { const real = window.prompt; window.prompt = () => '55551111'; try { await sendReminderTest(); } finally { window.prompt = real; } })()`);
+        const tests = await page.evaluate(`window.__tests`);
+        record('la prueba lleva el PDF de ejemplo', tests.length === 1 && tests[0].mode === 'estado' && Buffer.from(tests[0].pdf, 'base64').subarray(0, 5).toString('latin1') === '%PDF-', JSON.stringify(tests.map((t) => [t.mode, t.fileName])));
+        // Con el WhatsApp oficial de Meta: sin la plantilla estado_cuenta no se envia; con ella, el texto es el de la plantilla y van los datos
+        await page.evaluate(`(() => { window.__staged.length = 0; window.__started.length = 0; window.__conn = { ok: true, connected: true, state: 'connected', message: '', queue: null, confirming: null, channel: 'meta', templates: { mora: null, general: null, estado: null }, meta: { cap: 220, used: 0, limit: 250, reserve: 30 } }; })()`);
+        const noTpl = await oikos(`(async () => { await checkRemConnection(); const seen = []; const real = window.alert; window.alert = (m) => seen.push(String(m)); try { await sendRemindersToAll(); } finally { window.alert = real; } return { seen, info: document.getElementById('rem-estado-info').textContent }; })()`);
+        record('con Meta y sin la plantilla del estado de cuenta: lo dice y no sube nada', /estado_cuenta/.test(noTpl.info) && noTpl.seen.length === 1 && /Falta la plantilla/.test(noTpl.seen[0]) && (await page.evaluate(`window.__staged.length + window.__started.length`)) === 0, JSON.stringify(noTpl));
+        await page.evaluate(`(() => { window.__conn.templates.estado = { name: 'estado_cuenta', language: 'es', header: 'document', params: ['nombre', 'condominio', 'casa', 'fecha', 'saldo'], body: 'Hola {{1}}, la administración de {{2}} le envía el estado de cuenta de su propiedad {{3}} al {{4}}, en el archivo adjunto. Saldo pendiente: {{5}}. Si ya realizó su pago, se lo agradecemos y puede ignorar este mensaje.' }; })()`);
+        await oikos(`(async () => { await checkRemConnection(); await sendRemindersToAll(); })()`);
+        const metaSent = await page.evaluate(`window.__started[0] || null`);
+        record('con la plantilla, cada residente va con sus datos (nombre, condominio, lote, fecha y saldo) para llenarla', !!metaSent && metaSent.mode === 'estado' && metaSent.items.every((i) => i.vars && i.vars.nombre && i.vars.casa !== undefined && /^\d\d\/\d\d\/\d{4}$/.test(i.vars.fecha) && /^Q/.test(i.vars.saldo)), JSON.stringify(metaSent && metaSent.items[0]));
+        await oikos(`setReminderMode('mora')`);
+        }
         // Lo deja como estaba
         await oikos(`(() => { Store.get = window.__origGet; window.confirm = window.__realConfirm; closeModal('modal-reminders'); try { localStorage.removeItem('sisdel_rem_modo'); } catch (e) {} })()`);
         await page.evaluate(`(() => { window.sisdelWhatsApp = window.__realWa; })()`);

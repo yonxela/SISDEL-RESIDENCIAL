@@ -20,7 +20,7 @@ const { deleteCondominio, renameCondominio, renameAdmin } = require('./src/condo
 // Bancos: cambiar la cuenta favorita con el codigo del administrador (src/bancos.js)
 const { setFavoriteBank } = require('./src/bancos');
 const { anprWebhook } = require('./src/anpr/webhook');
-const { startReminderCampaign, controlReminderCampaign, sendReminderTest, sendReminderOne, sendAccessCode, checkWhatsAppConnection, reconcileReminderCampaign, resendReminderCampaign, processReminderQueue } = require('./src/recordatorios');
+const { startReminderCampaign, stageReminderFiles, controlReminderCampaign, sendReminderTest, sendReminderOne, sendAccessCode, checkWhatsAppConnection, reconcileReminderCampaign, resendReminderCampaign, processReminderQueue } = require('./src/recordatorios');
 // Chat de WhatsApp con los residentes (src/whatsapp-chat.js): aviso de UltraMsg y funciones de OIKOS
 const { whatsappWebhook, sendChatMessage, markChatRead, loadChatHistory } = require('./src/whatsapp-chat');
 const { onFinanceMovement, onFinanceSettings, dailyFinance } = require('./src/finanzas');
@@ -40,7 +40,7 @@ const { auditUsers, auditVehicles, auditFinanceResidents, auditFinanceMovements,
 
 module.exports = {
     login, verifyAccessCode, confirmOwnCode, easyLogin, deleteCondominio, renameCondominio, renameAdmin, setFavoriteBank, anprWebhook,
-    startReminderCampaign, controlReminderCampaign, sendReminderTest, sendReminderOne, sendAccessCode, checkWhatsAppConnection, reconcileReminderCampaign, resendReminderCampaign, processReminderQueue,
+    startReminderCampaign, stageReminderFiles, controlReminderCampaign, sendReminderTest, sendReminderOne, sendAccessCode, checkWhatsAppConnection, reconcileReminderCampaign, resendReminderCampaign, processReminderQueue,
     whatsappWebhook, sendChatMessage, markChatRead, loadChatHistory,
     onFinanceMovement, onFinanceSettings, dailyFinance,
     onPanicCreated, dailyRondas, linkPanicDevice, panicDevice, panicCodeDelivery, panicCodeReveal, testPanicNotice, panicAudio,

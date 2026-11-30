@@ -9,6 +9,9 @@
 //   node set-whatsapp-plantillas.mjs --target=prod --avisos                 (carga aviso_mora y aviso_general, las de los avisos)
 //   node set-whatsapp-plantillas.mjs --target=prod --panico                 (carga las 3 plantillas de las alertas de panico)
 //   node set-whatsapp-plantillas.mjs --target=prod --chat                   (carga mensaje_chat, la corta del chat de OIKOS)
+//   node set-whatsapp-plantillas.mjs --target=prod --crear-estado --app=<ID de la app de Meta> [--waba=<ID de la cuenta>]
+//        (CREA en Meta la plantilla estado_cuenta, con un PDF de ejemplo arriba, y la manda a revision; no envia mensajes)
+//   node set-whatsapp-plantillas.mjs --target=prod --estado                 (carga estado_cuenta cuando Meta la APRUEBE)
 //   node set-whatsapp-plantillas.mjs --target=prod --canal-panico=meta|ultramsg   (por donde salen las alertas de panico)
 // Alertas de panico (functions/src/rondas/panico-meta.js): alerta_panico, alerta_panico_familia y prueba_sin_novedad, con sus
 // datos fijos; con --canal-panico=meta la alerta, el aviso a familiares y la prueba salen por Meta (los recordatorios no cambian).
@@ -18,6 +21,7 @@
 import readline from 'node:readline';
 import { createRequire } from 'node:module';
 import { connect, parseArgs } from './admin.mjs';
+import { samplePdf, SAMPLE_LINES } from './lib-pdf-ejemplo.mjs';
 
 const require = createRequire(import.meta.url);
 const meta = require('../functions/src/rondas/meta-estado.js');
@@ -28,6 +32,9 @@ const target = args.target === 'prod' ? 'prod' : 'emulator';
 const db = connect(target);
 const ref = db.doc('_privado/whatsapp');
 const current = (await ref.get()).data() || {};
+// --waba=<numero>: el ID de la cuenta de WhatsApp Business cuando no esta guardado (lo usan --probar, --estado y --crear-estado;
+// las opciones que guardan la configuracion lo guardan con ella)
+if (args.waba) current.metaWabaId = String(args.waba).replace(/\D/g, '');
 const API = 'https://graph.facebook.com/v21.0';
 
 function ask(question) {
@@ -52,6 +59,7 @@ const describe = (c) => {
         `  Plantilla de mora: ${one('mora')}`,
         `  Plantilla de mensajes varios: ${one('general')}`,
         `  Plantilla del chat (corta): ${one('chat')}${t.chat ? '' : ' (el chat usa la de mensajes varios)'}`,
+        `  Plantilla del estado de cuenta en PDF: ${one('estado')}${t.estado ? '' : ' (sin ella no se envia el estado de cuenta en PDF por Meta)'}`,
         `  Canal de las alertas de panico: ${c.panicChannel === 'meta' ? 'WhatsApp oficial de Meta (con plantilla)' : 'UltraMsg (como siempre)'}`,
         ...panicMeta.PANIC_KINDS.map((key) => {
             const tpl = panicMeta.panicTemplate(c, key);
@@ -89,8 +97,15 @@ if (args.probar) {
         console.log('  Faltan el token de Meta (set-whatsapp.mjs) o el ID de la cuenta de WhatsApp Business (se pide al cargar plantillas).');
         process.exit(1);
     }
-    for (const key of ['mora', 'general', ...panicMeta.PANIC_KINDS]) {
-        const tpl = panicMeta.PANIC_KINDS.includes(key) ? panicMeta.panicTemplate(current, key) : meta.normalizeTemplate((current.metaTemplates || {})[key]);
+    for (const key of ['mora', 'general', 'estado', ...panicMeta.PANIC_KINDS]) {
+        let tpl = panicMeta.PANIC_KINDS.includes(key) ? panicMeta.panicTemplate(current, key) : meta.normalizeTemplate((current.metaTemplates || {})[key]);
+        // El estado de cuenta en PDF: aunque todavia no este cargada, se pregunta por la que se creo con --crear-estado
+        if (!tpl && key === 'estado') {
+            tpl = meta.normalizeTemplate(meta.DEFAULT_TEMPLATES.estado);
+            const info = await fromMeta(current, tpl.name, tpl.language);
+            console.log(`  estado (${tpl.name}): ${!info ? 'no se pudo consultar' : info.error ? `ERROR de Meta (${info.error})` : info.missing ? 'Meta no la tiene (creela con --crear-estado)' : info.status === 'APPROVED' ? 'APROBADA en Meta; todavia no esta cargada: corra con --estado' : `estado ${info.status} en Meta (todavia no se puede usar)`}.`);
+            continue;
+        }
         if (!tpl) { console.log(`  ${key}: sin plantilla configurada.`); continue; }
         const info = await fromMeta(current, tpl.name, tpl.language);
         if (!info) console.log(`  ${key}: no se pudo consultar.`);
@@ -128,6 +143,61 @@ if (args.chat) {
     const tpl = meta.normalizeTemplate(meta.DEFAULT_TEMPLATES.chat);
     await ref.set({ ...current, metaTemplates: { ...(current.metaTemplates || {}), chat: tpl }, updatedAt: new Date().toISOString() });
     console.log(`  Chat de OIKOS: ${tpl.name} (${tpl.language}), huecos: ${tpl.params.join(', ')}.\n\nGuardada en ${target}: desde ahora lo que se escribe en el chat fuera de las 24 horas sale con ella.`);
+    process.exit(0);
+}
+
+// La plantilla del ESTADO DE CUENTA EN PDF (estado_cuenta, pedido del usuario el 2026-11-30). Cargarla solo cuando Meta la
+// APRUEBE: desde ese momento OIKOS > Mensajes > Estado de cuenta en PDF sale por el WhatsApp oficial con el PDF arriba.
+if (args.estado) {
+    const tpl = meta.normalizeTemplate(meta.DEFAULT_TEMPLATES.estado);
+    const info = await fromMeta(current, tpl.name, tpl.language);
+    if (info && info.status && info.status !== 'APPROVED') console.log(`  OJO: Meta dice que esta en estado ${info.status} (todavia no APROBADA): los envios fallaran hasta que lo este.`);
+    await ref.set({ ...current, metaTemplates: { ...(current.metaTemplates || {}), estado: tpl }, updatedAt: new Date().toISOString() });
+    console.log(`  Estado de cuenta en PDF: ${tpl.name} (${tpl.language}), con el PDF arriba; huecos: ${tpl.params.join(', ')}.\n\nGuardada en ${target}: OIKOS > Mensajes > Estado de cuenta en PDF ya sale por el WhatsApp oficial.`);
+    process.exit(0);
+}
+
+// CREA en Meta la plantilla estado_cuenta (categoria Utilidad, espanol) con un documento arriba. Meta pide una muestra del documento:
+// se sube un PDF de ejemplo con datos inventados (lib-pdf-ejemplo.mjs) por la subida reanudable de la app (/{app}/uploads) y se usa
+// su "handle". No envia mensajes a nadie. Meta la revisa (minutos u horas); despues: --probar para ver si ya esta APROBADA y --estado.
+if (args['crear-estado']) {
+    const appId = String(args.app || current.metaAppId || '').replace(/\D/g, '');
+    // La cuenta de WhatsApp Business: la guardada o --waba=<numero> (no se guarda)
+    const wabaId = String(args.waba || current.metaWabaId || '').replace(/\D/g, '');
+    if (!current.metaToken || !wabaId) { console.log('Faltan el token de Meta (set-whatsapp.mjs) o el ID de la cuenta de WhatsApp Business: --waba=<numero>.'); process.exit(1); }
+    if (!appId) { console.log('Falta el ID de la app de Meta: --app=<numero> (developers.facebook.com > Mis apps).'); process.exit(1); }
+    const withWaba = { ...current, metaWabaId: wabaId };
+    const tpl = meta.normalizeTemplate(meta.DEFAULT_TEMPLATES.estado);
+    const before = await fromMeta(withWaba, tpl.name, tpl.language);
+    if (before && before.status) { console.log(`Meta ya tiene la plantilla ${tpl.name} (${before.status}). No se crea otra; si esta APROBADA, cargue con --estado.`); process.exit(0); }
+    const auth = { Authorization: `OAuth ${current.metaToken}` };
+    const pdf = samplePdf();
+    const fail = (step, data, status) => { console.log(`No se pudo ${step}: ${(data && data.error && (data.error.error_user_msg || data.error.message)) || `HTTP ${status}`}`); process.exit(1); };
+    // 1. Sesion de subida y el archivo de ejemplo
+    let res = await fetch(`${API}/${appId}/uploads?${new URLSearchParams({ file_name: 'estado-de-cuenta-ejemplo.pdf', file_length: String(pdf.length), file_type: 'application/pdf' })}`, { method: 'POST', headers: auth });
+    let data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.id) fail('abrir la subida del PDF de ejemplo', data, res.status);
+    res = await fetch(`${API}/${data.id}`, { method: 'POST', headers: { ...auth, file_offset: '0' }, body: pdf });
+    data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.h) fail('subir el PDF de ejemplo', data, res.status);
+    // 2. La plantilla, con ejemplos de cada dato (inventados)
+    const example = { nombre: 'Ana Lopez', condominio: 'Residencial Ejemplo', casa: 'A-12', fecha: '30/11/2026', saldo: 'Q 350.00' };
+    res = await fetch(`${API}/${encodeURIComponent(wabaId)}/message_templates`, {
+        method: 'POST', headers: { Authorization: `Bearer ${current.metaToken}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+            name: tpl.name, language: tpl.language, category: 'UTILITY',
+            components: [
+                { type: 'HEADER', format: 'DOCUMENT', example: { header_handle: [data.h] } },
+                { type: 'BODY', text: tpl.body, example: { body_text: [tpl.params.map((p) => example[p])] } }
+            ]
+        })
+    });
+    data = await res.json().catch(() => ({}));
+    if (!res.ok) fail('crear la plantilla en Meta', data, res.status);
+    console.log(`Plantilla ${tpl.name} enviada a Meta: estado ${data.status || '?'}${data.category ? `, categoria ${data.category}` : ''}.`);
+    console.log(`Texto: ${tpl.body}`);
+    console.log(`PDF de ejemplo (datos inventados): ${SAMPLE_LINES.join(' / ')}`);
+    console.log(`\nCuando Meta la APRUEBE: node set-whatsapp-plantillas.mjs --target=${target} --probar  y despues  --estado`);
     process.exit(0);
 }
 

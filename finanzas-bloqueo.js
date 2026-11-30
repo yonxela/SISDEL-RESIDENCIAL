@@ -68,7 +68,9 @@
         [/^openEstadoCuenta\(/, ['residentes_estado']],
         // Chat de WhatsApp con los residentes (la pantalla Chats WhatsApp y el boton del menu de cada residente)
         [/^(openResidentChat|openChat|startChatWith|toggleChatNew|setChatFilter|sendChatFromInput|chatSendFromMine|loadChatHistoryNow)\(/, ['whatsapp_chat']],
-        [/^(openReminders|renderRemindersList|setReminderMode|renderReminderPreview|contactWhatsApp|contactSingleWhatsApp|sendReminder|resetReminderMessages|sendRemindersToAll|sendReminderTest|controlRemCampaign|continueRemCampaign|checkRemConnection|reconcileRemCampaign|resendRemCampaign|setRemFase|showRemRecipients|hideRemRecipients|setRemRecTab|renderRemRecipients|contactMyWhatsApp|openContact|contactSetKind|contactResetText|contactTextChanged|contactSendMine|contactSendServer|contactOpenStatement|sendReminderMine|remManualStart|remManualOpen|remManualNext|remManualSkip|remManualStop|remManualClose|remManualSetDest|remTogglePick|remPickAll|remClearPicks|remToggleOnlySelected|sendRemindersGarita)\(/, ['residentes_contactar']],
+        [/^(openReminders|renderRemindersList|setReminderMode|renderReminderPreview|contactWhatsApp|contactSingleWhatsApp|sendReminder|resetReminderMessages|sendRemindersToAll|sendReminderTest|controlRemCampaign|continueRemCampaign|checkRemConnection|reconcileRemCampaign|resendRemCampaign|setRemFase|showRemRecipients|hideRemRecipients|setRemRecTab|renderRemRecipients|contactMyWhatsApp|openContact|contactSetKind|contactResetText|contactTextChanged|contactSendMine|contactSendServer|contactOpenStatement|sendReminderMine|remManualStart|remManualOpen|remManualNext|remManualSkip|remManualStop|remManualClose|remManualSetDest|remTogglePick|remPickAll|remClearPicks|remToggleOnlySelected|sendRemindersGarita|remEstadoSample)\(/, ['residentes_contactar']],
+        // El estado de cuenta en PDF por WhatsApp (Mensajes, 2026-11-30): ademas de los mensajes, ver estados de cuenta
+        [/^(setReminderMode\('estado'\)|remEstadoSample\()/, ['residentes_estado']],
         // Guardar el mensaje de los recordatorios para todos cambia la configuracion del condominio (settings.reminderMessages)
         [/^saveReminderMessages\(/, ['config_general']],
         // Bancos: abrir y editar cuentas, registrar movimientos y transferencias, anular. La cuenta favorita la decide el
@@ -169,7 +171,9 @@
         // marca MORA junto al nombre (pedido del usuario el 2026-11-30 para la plantilla PROGRAMA SEGURIDAD de La Perla); el orden "Mayor morosidad
         // primero" se quita en install (paso 7)
         [['residentes_estado'], ['#residents-table-body .dropdown button[onclick^="openEstadoCuenta("]', '#modal-estado-cuenta', '#inc-balance-box', '#inc-tabs', '#inc-pane-detalle', '.ec-quick',
-            '#th-res-bal', '#residents-table-body td:nth-child(6)', '#residents-table-body .resident-mora']],
+            '#th-res-bal', '#residents-table-body td:nth-child(6)', '#residents-table-body .resident-mora',
+            // El estado de cuenta en PDF por WhatsApp (Mensajes, 2026-11-30)
+            '#rem-mode-estado', '#rem-estado-box', '#rem-estado-prep']],
         [['residentes_crear'], ['#view-residents button[onclick="openModal(\'modal-resident\')"]']],
         [['residentes_editar'], ['#residents-table-body button[onclick^="editResident("]', '#res-nav', '#res-jump-wrap', '#res-bulk-type-btn', '#modal-bulk-type', '#res-assign-fase-btn', '#rem-fase-assign', '#modal-assign-fases', '#rem-rec-list button[onclick^="editResident("]']],
         [['cuotas_meses'], ['#res-retro-wrap', '#residents-table-body .dropdown button[onclick^="openResidentFeeMonths("]']],

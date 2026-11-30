@@ -18,6 +18,8 @@ const ONE_LIMIT = { max: 60, windowMs: 10 * 60 * 1000 };
 const CODE_LIMIT = { max: 20, windowMs: 10 * 60 * 1000 };
 const STATUS_LIMIT = { max: 60, windowMs: 10 * 60 * 1000 };
 const RECONCILE_LIMIT = { max: 30, windowMs: 10 * 60 * 1000 };
+// Los PDF del estado de cuenta suben de a 40 como mucho: 1500 residentes son 38 llamadas
+const STAGE_LIMIT = { max: 200, windowMs: 10 * 60 * 1000 };
 
 // Quien llama: un usuario activo del condominio con el privilegio de recordatorios
 async function authorize(request) {
@@ -54,6 +56,16 @@ const startReminderCampaign = wrap('startReminderCampaign', async (request) => {
     await rateLimit.hit('recordatorios', uid, CREATE_LIMIT);
     logger.warn('recordatorios: envio creado', { condominioId, campaignId: result.id, total: result.total, pendientes: result.pending, por: uid });
     return result;
+});
+
+// Los PDF del estado de cuenta de cada residente (OIKOS los arma y los sube antes de crear el envio con mode 'estado')
+const stageReminderFiles = wrap('stageReminderFiles', async (request) => {
+    const { uid, condominioId, caller } = await authorize(request);
+    if (await rateLimit.isBlocked('recordatorios-archivos', uid, STAGE_LIMIT)) {
+        throw new HttpsError('resource-exhausted', 'Demasiados archivos seguidos. Espere unos minutos e intente de nuevo.');
+    }
+    await rateLimit.hit('recordatorios-archivos', uid, STAGE_LIMIT);
+    return core.stageFiles({ db, condominioId, caller, data: request.data || {} });
 });
 
 const controlReminderCampaign = wrap('controlReminderCampaign', async (request) => {
@@ -138,4 +150,4 @@ const processReminderQueue = onSchedule({ schedule: 'every 1 minutes', timeoutSe
     if (worked.length) logger.info('recordatorios: corrida', { envios: worked });
 });
 
-module.exports = { startReminderCampaign, controlReminderCampaign, sendReminderTest, sendReminderOne, sendAccessCode, checkWhatsAppConnection, reconcileReminderCampaign, resendReminderCampaign, processReminderQueue };
+module.exports = { startReminderCampaign, stageReminderFiles, controlReminderCampaign, sendReminderTest, sendReminderOne, sendAccessCode, checkWhatsAppConnection, reconcileReminderCampaign, resendReminderCampaign, processReminderQueue };

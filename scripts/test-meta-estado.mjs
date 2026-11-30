@@ -54,6 +54,49 @@ equal('sin respuesta de Meta no truena', (await M.sendTemplate(config, '502', M.
 ok('el resultado nunca trae el token', !JSON.stringify([sent, refused]).includes('TOKEN-SECRETO'));
 equal('un texto libre tambien sale (solo llega a quien escribio en las ultimas 24 h)', (await M.sendText(config, '502', 'hola', reply({ messages: [{ id: 'wamid.X' }] }))).ok, true);
 
+// ───────── El estado de cuenta en PDF (pedido del usuario el 2026-11-30) ─────────
+console.log('\nEstado de cuenta en PDF: plantilla con el documento arriba');
+{
+    const withEstado = { ...config, metaTemplates: { ...config.metaTemplates, estado: M.DEFAULT_TEMPLATES.estado } };
+    const tpl = M.templateFor(withEstado, 'estado');
+    equal('la plantilla del estado de cuenta: estado_cuenta, con el documento arriba y sus 5 datos', [tpl.name, tpl.header, tpl.params], ['estado_cuenta', 'document', ['nombre', 'condominio', 'casa', 'fecha', 'saldo']]);
+    equal('su texto tiene tantos huecos como datos', M.bodyParamCount(tpl.body), tpl.params.length);
+    equal('una plantilla de estado SIN el documento arriba no sirve (Meta rechazaria el archivo)', M.templateFor({ ...config, metaTemplates: { estado: { ...M.DEFAULT_TEMPLATES.estado, header: undefined } } }, 'estado'), null);
+    equal('sin la plantilla de estado es null (no cae a la de mora)', M.templateFor(config, 'estado'), null);
+    equal('el dato fecha existe', M.VARIABLES.includes('fecha'), true);
+    equal('el nombre del archivo: sin barras ni caracteres raros y con .pdf', [M.cleanFileName('Estado de cuenta A/01: Núñez'), M.cleanFileName(''), M.cleanFileName('x.PDF')], ['Estado de cuenta A 01 Núñez.pdf', 'documento.pdf', 'x.PDF']);
+    const p = M.buildTemplatePayload('502', tpl, ['Ana', 'La Perla', 'A1', '30/11/2026', 'Q10.00'], { id: 'MEDIA-1', filename: 'Estado.pdf' });
+    equal('el mensaje lleva primero el documento (id subido y nombre) y despues los datos', [p.template.components[0].type, p.template.components[0].parameters[0].type, p.template.components[0].parameters[0].document, p.template.components[1].type], ['header', 'document', { id: 'MEDIA-1', filename: 'Estado.pdf' }, 'body']);
+    calls.length = 0;
+    const steps = [{ id: 'MEDIA-77' }, { messages: [{ id: 'wamid.PDF' }] }];
+    const seq = async (url, init) => { calls.push({ url: String(url), init }); return { ok: true, status: 200, json: async () => steps.shift() }; };
+    const pdf = Buffer.from('%PDF-1.4 prueba');
+    const out = await M.sendTemplateWithDocument(config, '50241001708', tpl, ['Ana', 'La Perla', 'A1', '30/11/2026', 'Q10.00'], { buffer: pdf, fileName: 'Estado de cuenta A1.pdf' }, seq);
+    equal('primero sube el PDF a Meta y despues manda la plantilla con el', [out, calls.map((c) => c.url)], [{ ok: true, id: 'wamid.PDF' }, ['https://graph.facebook.com/v21.0/123456/media', 'https://graph.facebook.com/v21.0/123456/messages']]);
+    const form = calls[0].init.body;
+    ok('la subida es un formulario con el archivo (tipo PDF, su nombre) y el token en la cabecera', form instanceof FormData && form.get('messaging_product') === 'whatsapp' && form.get('type') === 'application/pdf' && form.get('file').name === 'Estado de cuenta A1.pdf' && calls[0].init.headers.Authorization === 'Bearer TOKEN-SECRETO');
+    ok('el archivo que sube es el PDF tal cual', Buffer.from(await form.get('file').arrayBuffer()).equals(pdf));
+    equal('la plantilla lleva el id que dio Meta', JSON.parse(calls[1].init.body).template.components[0].parameters[0].document, { id: 'MEDIA-77', filename: 'Estado de cuenta A1.pdf' });
+    calls.length = 0;
+    const badUp = await M.sendTemplateWithDocument(config, '502', tpl, [], { buffer: pdf, fileName: 'x.pdf' }, reply({ error: { code: 131053, message: 'Media upload error' } }, 400));
+    equal('si Meta no acepta el archivo no se manda la plantilla y dice por que', [badUp.ok, badUp.code, /subir el archivo/.test(badUp.error), calls.length], [false, 131053, true, 1]);
+    equal('sin respuesta al subir no truena', (await M.uploadMedia(config, { buffer: pdf, fileName: 'x.pdf' }, async () => { throw new Error('red caida'); })).ok, false);
+
+    // El PDF de ejemplo que pide Meta al crear la plantilla (set-whatsapp-plantillas.mjs --crear-estado): hecho a mano, sin librerias
+    const { samplePdf, SAMPLE_LINES } = await import('./lib-pdf-ejemplo.mjs');
+    const sample = samplePdf();
+    const text = sample.toString('latin1');
+    ok('el PDF de ejemplo empieza y termina como un PDF', text.startsWith('%PDF-1.4\n') && text.endsWith('%%EOF\n'));
+    const xrefAt = Number(text.match(/startxref\n(\d+)\n/)[1]);
+    ok('su tabla xref esta donde dice startxref', text.slice(xrefAt, xrefAt + 5) === 'xref\n');
+    const offsets = [...text.slice(xrefAt).matchAll(/^(\d{10}) 00000 n $/gm)].map((m) => Number(m[1]));
+    ok('cada objeto esta donde dice la tabla (5 objetos)', offsets.length === 5 && offsets.every((at, i) => text.slice(at).startsWith(`${i + 1} 0 obj\n`)));
+    const length = Number(text.match(/<< \/Length (\d+) >>\nstream\n/)[1]);
+    const streamAt = text.indexOf('stream\n') + 7;
+    ok('el largo del contenido es el que dice el PDF', text.slice(streamAt + length, streamAt + length + 11) === '\nendstream\n');
+    ok('lleva solo datos inventados (Residencial Ejemplo, Ana Lopez) y nada fuera de ASCII', SAMPLE_LINES.some((l) => l.includes('Residencial Ejemplo')) && /^[\x0a\x20-\x7e]*$/.test(text));
+}
+
 console.log('\nConexion del numero');
 equal('CONNECTED = conectado, con la calidad del numero (sin nivel de limite: limite desconocido)', await M.connection(config, reply({ status: 'CONNECTED', quality_rating: 'GREEN', verified_name: 'Residenciales La Perla', display_phone_number: '+502 1111 2222' })), { connected: true, state: 'connected', provider: 'meta', quality: 'GREEN', name: 'Residenciales La Perla', number: '+502 1111 2222', tier: '', limit: null });
 // El limite de mensajes (pedido del 2026-11-30: personas distintas en 24 horas; 250 sin verificar el negocio, 2,000 verificado)

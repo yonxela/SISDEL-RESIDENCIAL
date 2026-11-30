@@ -107,7 +107,7 @@ equal('el cuadre contra los totales de la hoja no cambia (las pendientes no son 
 console.log('\nCodigos de acceso');
 const taken = new Set(['DA001']);
 const codes = plan.houses.map((h) => accessCodeFor('RESIDENCIALES DE PRUEBA', h.name, taken));
-yes('cada codigo es inicial del condominio + inicial del nombre + 3 cifras, y no se repiten', codes.every((c) => /^R[A-Z]\d{3}$/.test(c)) && new Set(codes).size === codes.length);
+yes('cada codigo es de 3 letras + 3 numeros al azar (el formato de SISDEL desde el 2026-11-30), y no se repiten', codes.every((c) => /^[A-HJKMNP-Z]{3}[0-9]{3}$/.test(c)) && new Set(codes).size === codes.length);
 
 console.log(`\nResultado: ${passed} correctas, ${failures.length} fallas`);
 if (failures.length) { console.log(failures.map((f) => '  - ' + f).join('\n')); process.exit(1); }

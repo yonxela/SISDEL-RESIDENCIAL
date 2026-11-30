@@ -75,20 +75,20 @@ const SISDEL = (() => {
 
     function uniqueSuffix() { return Math.random().toString(36).slice(2, 4).toUpperCase(); }
 
-    // Clave de acceso: 7 caracteres al azar (pedido del usuario el 2026-11-30: "volver mas seguro el codigo de acceso de los residentes").
-    // Sin los que se confunden al dictarla o escribirla (0/O, 1/I/L): 31 posibles por caracter, unos 27 mil millones de claves. La de
-    // antes (inicial del condominio + inicial del nombre + 3 numeros, RC123) se adivinaba en minutos. La misma regla en
-    // scripts/lib-claves.mjs (la usa el cambio de claves de todos los vecinos; una prueba exige que sean iguales)
-    const CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
-    const CODE_LENGTH = 7;
+    // Clave de acceso: 3 letras + 3 numeros al azar (pedido del usuario el 2026-11-30: "volver mas seguro el codigo de acceso de los
+    // residentes"; primero 7 al azar y el mismo dia "mejor tres letras al azar y luego tres numeros al azar, tambien para el personal").
+    // Letras sin I, L ni O (se confunden con 1 y 0): unos 12 millones de claves. La de antes (inicial del condominio + inicial del nombre +
+    // 3 numeros, RC123) se adivinaba en minutos. La misma regla en scripts/lib-claves.mjs (una prueba exige que sean iguales)
+    const CODE_LETTERS = 'ABCDEFGHJKMNPQRSTUVWXYZ';
+    const CODE_DIGITS = '0123456789';
     function generateAccessCode() {
-        const values = new Uint32Array(CODE_LENGTH);
+        const values = new Uint32Array(6);
         crypto.getRandomValues(values);
-        return Array.from(values, (n) => CODE_ALPHABET[n % CODE_ALPHABET.length]).join('');
+        return Array.from(values, (n, i) => (i < 3 ? CODE_LETTERS[n % CODE_LETTERS.length] : CODE_DIGITS[n % CODE_DIGITS.length])).join('');
     }
 
-    // Las dos formas: la de antes (RC123) y la nueva de 7 al azar
-    function isValidCodeFormat(code) { return /^[A-Z]{2}\d{3}$/i.test(code) || new RegExp(`^[${CODE_ALPHABET}]{${CODE_LENGTH}}$`, 'i').test(code); }
+    // La forma de antes (RC123) y la de hoy (KMP472)
+    function isValidCodeFormat(code) { return /^[A-Z]{2}\d{3}$/i.test(code) || new RegExp(`^[${CODE_LETTERS}]{3}\\d{3}$`, 'i').test(code); }
 
     function byCreatedDesc(a, b) { return String(b.createdAt || '').localeCompare(String(a.createdAt || '')); }
 

@@ -10,6 +10,7 @@
 //                            desglose y la descripcion de OIKOS), la mora que quedo de cuotas ya pagadas como cargo
 //                            fijo (moraFixed) y el interes pendiente. La mora de lo que se debe NO se carga: la
 //                            calcula el sistema (finanzas/sisdel-mora.js: un cargo el dia 6 de cada mes).
+import { newCode } from './lib-claves.mjs';
 import { createRequire } from 'node:module';
 import { cellText, cellNumber } from './lib-xlsx.mjs';
 
@@ -322,18 +323,15 @@ export function carteraTotals(accounts) {
     return t;
 }
 
-// Codigo de acceso como los de SISDEL: inicial del condominio + inicial del nombre + 3 cifras (RM123). random(): 0..1
+// Codigo de acceso como los de SISDEL (desde el 2026-11-30): 3 letras sin I, L ni O + 3 numeros al azar (KMP472; scripts/lib-claves.mjs).
+// Antes era inicial del condominio + inicial del nombre + 3 cifras (RM123), que se adivinaba en minutos. random(): 0..1 (para las pruebas);
+// el condominio y el nombre ya no se usan (se dejan para no cambiar quien la llama)
 export function accessCodeFor(condoName, name, taken, random = Math.random) {
-    const initial = (text) => {
-        const letter = String(text || '').trim().normalize('NFD').replace(/[̀-ͯ]/g, '').charAt(0).toUpperCase();
-        return /^[A-Z0-9]$/.test(letter) ? letter : 'X';
-    };
-    const prefix = initial(condoName) + initial(name);
     for (let attempt = 0; attempt < 5000; attempt++) {
-        const code = prefix + String(Math.floor(random() * 1000)).padStart(3, '0');
-        if (!/^[A-Z]{2}\d{3}$/.test(code) || taken.has(code)) continue;
+        const code = newCode((n) => Math.min(n - 1, Math.floor(random() * n)));
+        if (taken.has(code)) continue;
         taken.add(code);
         return code;
     }
-    throw new Error(`No quedan codigos libres para ${prefix}`);
+    throw new Error('No quedan codigos libres');
 }

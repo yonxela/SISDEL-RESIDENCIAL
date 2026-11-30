@@ -28,7 +28,9 @@ async function retiredCode(code) {
 function retiredMessage(retired) {
     let when = '';
     try { when = new Date(retired.retiredAt).toLocaleDateString('es-GT', { timeZone: 'America/Guatemala', day: 'numeric', month: 'long', year: 'numeric' }); } catch (e) { when = ''; }
-    return `Esta clave ya no sirve: se cambió por seguridad${when ? ` el ${when}` : ''}. Pida su clave nueva a la administración${retired.condoName ? ` de ${retired.condoName}` : ''}.`;
+    // Un administrador no se la pide a la administracion (es el): se la da el soporte de SISDEL
+    const who = retired.role === 'admin' ? 'al soporte de SISDEL' : `a la administración${retired.condoName ? ` de ${retired.condoName}` : ''}`;
+    return `Esta clave ya no sirve: se cambió por seguridad${when ? ` el ${when}` : ''}. Pida su clave nueva ${who}.`;
 }
 
 // Busca el usuario dueno de un codigo. Devuelve null si el codigo no existe

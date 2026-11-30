@@ -1,8 +1,10 @@
-// Cambia la clave de acceso de TODOS los vecinos por una de 7 caracteres al azar (pedido del usuario el 2026-11-30: "volver mas seguro el codigo
-// de acceso de los residentes"; eligio clave al azar de 7, cambio inmediato y todos los condominios). La clave de antes (inicial del condominio
-// + inicial del nombre + 3 numeros) se adivinaba en minutos.
+// Cambia la clave de acceso de TODOS los vecinos (y con --todos, tambien del personal) por una de 3 letras + 3 numeros al azar (pedido del
+// usuario el 2026-11-30: "volver mas seguro el codigo de acceso de los residentes"; eligio cambio inmediato y todos los condominios; primero 7
+// al azar y el mismo dia "mejor tres letras al azar y luego tres numeros al azar, esto tambien para guardias, operadores, etc.", tambien
+// administradores). La clave de antes (inicial del condominio + inicial del nombre + 3 numeros) se adivinaba en minutos.
 //
-// Que hace con cada vecino (rol vecino; el personal no se toca):
+// Que hace con cada persona (vecinos; con --todos tambien guardias, operadores, supervisores, auditores y administradores; la clave master
+// del programador no esta en codigos y nunca se toca):
 //   - crea su clave nueva en codigos/{nueva} (condominio, usuario, rol, createdAt = ahora, rotatedAt) y quita la de antes: la vieja deja de
 //     servir al instante (cambio inmediato);
 //   - deja la huella de la vieja en _privado/codigos_retirados/items/{sha256}: quien entre con ella lee "Su clave cambio por seguridad el ...;
@@ -13,7 +15,9 @@
 // Uso (lo corre una persona; en la nube con GOOGLE_CLOUD_QUOTA_PROJECT=sisdel-datacenter):
 //   node rotar-claves-vecinos.mjs --target=prod                         SIMULACRO: cuantos vecinos por condominio, sin cambiar nada ni mostrar claves
 //   node rotar-claves-vecinos.mjs --target=prod --condo=id1,id2         solo esos condominios
+//   node rotar-claves-vecinos.mjs --target=prod --todos                 tambien el personal (guardias, operadores, supervisores, auditores, administradores)
 //   node rotar-claves-vecinos.mjs --target=prod --aplicar --confirmo="CAMBIAR LAS CLAVES DE LOS VECINOS"
+//        (con --todos la frase es "CAMBIAR LAS CLAVES DE TODOS")
 //        cambia las claves. Antes guarda, FUERA del repositorio (~/Desktop/CLAVES NUEVAS <fecha>, permisos 600), la lista para entregarlas
 //        (CSV: condominio, lote, nombre, telefono y clave nueva) y el respaldo para deshacer (JSON con la clave vieja y la nueva).
 //   --forzar   vuelve a cambiar tambien las que ya se cambiaron en una corrida anterior (sin el, una segunda corrida solo hace lo que falto)
@@ -23,11 +27,12 @@ import os from 'node:os';
 import path from 'node:path';
 import { FieldValue } from 'firebase-admin/firestore';
 import { connect, parseArgs } from './admin.mjs';
-import { planRotation, summarize, deliveryCsv, sha256, isNewFormat } from './lib-claves.mjs';
+import { planRotation, summarize, deliveryCsv, sha256, isNewFormat, RESIDENT_ROLES, ALL_ROLES, ROLE_LABEL } from './lib-claves.mjs';
 
 const args = parseArgs();
 const target = args.target === 'prod' ? 'prod' : 'emulator';
-const CONFIRM = 'CAMBIAR LAS CLAVES DE LOS VECINOS';
+// Con --todos (tambien el personal, administradores incluidos) la frase es otra: que nadie lo haga sin querer
+const CONFIRM = args.todos ? 'CAMBIAR LAS CLAVES DE TODOS' : 'CAMBIAR LAS CLAVES DE LOS VECINOS';
 const apply = !!args.aplicar;
 if (apply && target === 'prod' && args.confirmo !== CONFIRM) {
     console.error(`Para cambiar las claves en la nube agregue --confirmo="${CONFIRM}"`);
@@ -35,6 +40,7 @@ if (apply && target === 'prod' && args.confirmo !== CONFIRM) {
 }
 const db = connect(target);
 const scope = new Set(String(args.condo || '').split(',').map((s) => s.trim()).filter(Boolean));
+const roles = args.todos ? ALL_ROLES : RESIDENT_ROLES;
 const now = new Date().toISOString();
 const runId = `rotacion-${now.replace(/[:.]/g, '-')}`;
 
@@ -52,14 +58,14 @@ function insideGit(folder) {
 const [codeSnap, condoSnap] = await Promise.all([db.collection('codigos').get(), db.collection('condominios').get()]);
 const condos = new Map(condoSnap.docs.map((d) => [d.id, { id: d.id, ...d.data() }]));
 const codes = codeSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
-const condoIds = [...new Set(codes.filter((c) => c.role === 'vecino' && (!scope.size || scope.has(c.condominioId))).map((c) => c.condominioId))];
+const condoIds = [...new Set(codes.filter((c) => roles.includes(c.role) && (!scope.size || scope.has(c.condominioId))).map((c) => c.condominioId))];
 const users = new Map();
 for (const id of condoIds) {
     if (!condos.has(id)) continue;
     const snap = await db.collection(`condominios/${id}/usuarios`).get();
     snap.docs.forEach((d) => users.set(`${id}/${d.id}`, d.data()));
 }
-const { changes, skipped } = planRotation({ codes, users, condos, scope, force: !!args.forzar });
+const { changes, skipped } = planRotation({ codes, users, condos, scope, roles, force: !!args.forzar });
 const summary = summarize(changes, skipped, condos);
 
 // Telefonos del QR de panico que siguen vinculados con la clave de antes (pasan a la nueva)
@@ -73,18 +79,20 @@ const devicesOf = (c) => {
     return (devicesByCondo.get(c.condominioId) || []).filter((d) => d.data().userId === c.userId && hashes.has(d.data().codeHash));
 };
 
-console.log(`\nCambio de claves de los vecinos (${target}) ${apply ? '' : '- SIMULACRO, no se cambia nada'}`);
-console.log('Las claves nuevas son de 7 caracteres al azar (sin 0, O, 1, I ni L). Aqui nunca se muestran claves.\n');
+console.log(`\nCambio de claves de ${args.todos ? 'vecinos y personal' : 'los vecinos'} (${target}) ${apply ? '' : '- SIMULACRO, no se cambia nada'}`);
+console.log('Las claves nuevas son de 3 letras (sin I, L ni O) + 3 numeros al azar. Aqui nunca se muestran claves.\n');
 let totalDevices = 0;
 for (const r of summary) {
     const devices = changes.filter((c) => c.condominioId === r.condominioId).reduce((n, c) => n + devicesOf(c).length, 0);
     totalDevices += devices;
-    console.log(`${r.name} (${r.condominioId}): ${r.change} vecinos cambian de clave${r.twoCodes ? ` (${r.twoCodes} tenian dos claves: queda una)` : ''}; ${devices} telefonos del QR de panico siguen vinculados${r.skipped ? `; ${r.skipped} se dejan: ${Object.entries(r.reasons).map(([k, v]) => `${v} ${k}`).join(', ')}` : ''}`);
+    const who = Object.entries(r.byRole).map(([role, n]) => `${n} ${(ROLE_LABEL[role] || role).toLowerCase()}${n === 1 ? '' : (role === 'admin' || role === 'operador' || role === 'supervisor' || role === 'auditor' ? 'es' : 's')}`).join(', ');
+    console.log(`${r.name} (${r.condominioId}): ${r.change} cambian de clave${who ? ` (${who})` : ''}${r.twoCodes ? `; ${r.twoCodes} tenian dos claves: queda una` : ''}; ${devices} telefonos del QR de panico siguen vinculados${r.skipped ? `; ${r.skipped} se dejan: ${Object.entries(r.reasons).map(([k, v]) => `${v} ${k}`).join(', ')}` : ''}`);
 }
-console.log(`\nTotal: ${changes.length} vecinos, ${totalDevices} telefonos del QR de panico (siguen vinculados), ${skipped.length} claves que no se tocan.`);
-console.log('El personal (administradores, guardias, operadores, supervisores, auditores) NO se toca.');
+const staffCount = changes.filter((c) => c.role !== 'vecino').length;
+console.log(`\nTotal: ${changes.length} claves (${changes.length - staffCount} de vecinos, ${staffCount} del personal), ${totalDevices} telefonos del QR de panico (siguen vinculados), ${skipped.length} claves que no se tocan.`);
+console.log(args.todos ? 'Tambien el personal: guardias, operadores, supervisores, auditores y administradores. La clave master del programador no se toca.' : 'El personal (administradores, guardias, operadores, supervisores, auditores) NO se toca (para incluirlo: --todos).');
 if (!apply) {
-    console.log(`\nPara cambiarlas: --aplicar${target === 'prod' ? ` --confirmo="${CONFIRM}"` : ''}. Al instante las claves de antes dejan de servir.`);
+    console.log(`\nPara cambiarlas: --aplicar${args.todos ? ' --todos' : ''}${target === 'prod' ? ` --confirmo="${CONFIRM}"` : ''}. Al instante las claves de antes dejan de servir.`);
     process.exit(0);
 }
 if (!changes.length) { console.log('\nNada que cambiar.'); process.exit(0); }
@@ -97,7 +105,7 @@ if (insideGit(folder)) { console.error(`\nNo se guarda la lista en ${folder}: es
 fs.mkdirSync(folder, { recursive: true, mode: 0o700 });
 fs.writeFileSync(path.join(folder, 'claves-nuevas.csv'), '﻿' + deliveryCsv(changes, condos), { mode: 0o600 });
 fs.writeFileSync(path.join(folder, 'respaldo-para-deshacer.json'), JSON.stringify({ target, runId, at: now, changes: changes.map((c) => ({ condominioId: c.condominioId, userId: c.userId, oldCodes: c.oldCodes, newCode: c.newCode })) }, null, 2), { mode: 0o600 });
-fs.writeFileSync(path.join(folder, 'LEEME.txt'), `Claves nuevas de los vecinos (${target}), ${now}\nclaves-nuevas.csv: la lista para entregarlas (condominio, lote, nombre, telefono y clave nueva).\nrespaldo-para-deshacer.json: la clave vieja y la nueva de cada vecino (solo para deshacer el cambio si algo sale mal).\nTraen claves de acceso y datos personales: guardelos en un lugar privado, NO los suba al repositorio y borre el respaldo cuando ya no haga falta.\n`, { mode: 0o600 });
+fs.writeFileSync(path.join(folder, 'LEEME.txt'), `Claves nuevas (${target}), ${now}\nclaves-nuevas.csv: la lista para entregarlas (condominio, puesto, lote, nombre, telefono y clave nueva).\nrespaldo-para-deshacer.json: la clave vieja y la nueva de cada vecino (solo para deshacer el cambio si algo sale mal).\nTraen claves de acceso y datos personales: guardelos en un lugar privado, NO los suba al repositorio y borre el respaldo cuando ya no haga falta.\n`, { mode: 0o600 });
 console.log(`\nLista y respaldo guardados en: ${folder}`);
 
 // 3. El cambio, vecino por vecino (cada uno en un solo lote: o queda todo o nada)
@@ -107,10 +115,10 @@ const applied = [];
 for (const c of changes) {
     const condo = condos.get(c.condominioId) || {};
     const batch = db.batch();
-    batch.create(db.doc(`codigos/${c.newCode}`), { condominioId: c.condominioId, userId: c.userId, role: 'vecino', createdAt: now, rotatedAt: now, rotation: runId });
+    batch.create(db.doc(`codigos/${c.newCode}`), { condominioId: c.condominioId, userId: c.userId, role: c.role || 'vecino', createdAt: now, rotatedAt: now, rotation: runId });
     for (const old of c.oldCodes) {
         batch.delete(db.doc(`codigos/${old}`));
-        batch.set(db.doc(`_privado/codigos_retirados/items/${sha256(old)}`), { condominioId: c.condominioId, condoName: condo.name || '', userId: c.userId, retiredAt: now, reason: 'rotacion', rotation: runId });
+        batch.set(db.doc(`_privado/codigos_retirados/items/${sha256(old)}`), { condominioId: c.condominioId, condoName: condo.name || '', userId: c.userId, role: c.role || 'vecino', retiredAt: now, reason: 'rotacion', rotation: runId });
     }
     const newHash = sha256(c.newCode);
     devicesOf(c).forEach((d) => batch.update(d.ref, { codeHash: newHash, codeRotatedAt: now }));
@@ -135,7 +143,7 @@ await db.doc(`_privado/rotaciones_claves/items/${runId}`).set({ at: now, target,
 let problems = 0;
 const after = await db.collection('codigos').get();
 const byUser = new Map();
-after.docs.forEach((d) => { const x = d.data(); if (x.role === 'vecino') { const k = `${x.condominioId}/${x.userId}`; if (!byUser.has(k)) byUser.set(k, []); byUser.get(k).push(d.id); } });
+after.docs.forEach((d) => { const x = d.data(); if (roles.includes(x.role)) { const k = `${x.condominioId}/${x.userId}`; if (!byUser.has(k)) byUser.set(k, []); byUser.get(k).push(d.id); } });
 const oldIds = new Set(changes.flatMap((c) => c.oldCodes));
 for (const c of changes) {
     const list = byUser.get(`${c.condominioId}/${c.userId}`) || [];

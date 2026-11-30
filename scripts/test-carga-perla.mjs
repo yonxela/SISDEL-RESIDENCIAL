@@ -132,12 +132,13 @@ equal('mora al 15/11/2026 de las cuotas cargadas (un cargo el dia 6 de cada mes)
 equal('la mora fija no crece', state.items.find((i) => i.kind === 'mora').mora, 25.5);
 
 console.log('\nCodigos de acceso');
-const taken = new Set(['RA000']);
+// Desde el 2026-11-30: 3 letras sin I, L ni O + 3 numeros al azar (antes inicial del condominio + inicial del nombre + 3 cifras)
+const taken = new Set(['AAA000']);
 let seq = 0;
-const fixed = () => [0, 0, 0.123, 0.5][seq++ % 4];
-equal('formato SISDEL y sin repetir los que ya existen', [accessCodeFor('RESIDENCIALES LA PERLA', 'Ana', taken, fixed), accessCodeFor('RESIDENCIALES LA PERLA', 'Ana', taken, fixed)], ['RA123', 'RA500']);
-yes('los codigos usados quedan apartados', taken.has('RA123') && taken.has('RA500'));
-equal('nombre con acento', accessCodeFor('RESIDENCIALES LA PERLA', 'Ángel', new Set(), () => 0.042), 'RA042');
+const fixed = () => [0, 0, 0, 0, 0, 0, 0.99, 0.99, 0.99, 0.1, 0.2, 0.3][seq++ % 12];
+equal('formato de SISDEL (3 letras + 3 numeros) y sin repetir los que ya existen', [accessCodeFor('RESIDENCIALES LA PERLA', 'Ana', taken, fixed)], ['ZZZ123']);
+yes('los codigos usados quedan apartados', taken.has('ZZZ123'));
+yes('al azar de verdad: 3 letras sin I, L ni O y 3 numeros, sin repetirse', (() => { const t = new Set(); const list = Array.from({ length: 300 }, () => accessCodeFor('X', 'Y', t)); return list.every((c) => /^[A-HJKMNP-Z]{3}[0-9]{3}$/.test(c)) && new Set(list).size === 300; })());
 
 console.log(`\nResultado: ${passed} correctas, ${failures.length} fallas`);
 if (failures.length) console.log(`Fallas:\n  - ${failures.join('\n  - ')}`);

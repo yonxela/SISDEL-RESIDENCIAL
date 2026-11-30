@@ -129,7 +129,7 @@ const checkWhatsAppConnection = wrap('checkWhatsAppConnection', async (request) 
         throw new HttpsError('resource-exhausted', 'Demasiadas revisiones seguidas. Espere unos minutos.');
     }
     await rateLimit.hit('recordatorios-estado', uid, STATUS_LIMIT);
-    return core.connectionInfo({ whatsapp });
+    return core.connectionInfo({ db, whatsapp });
 });
 
 const processReminderQueue = onSchedule({ schedule: 'every 1 minutes', timeoutSeconds: 900 }, async () => {

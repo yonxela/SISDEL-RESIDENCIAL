@@ -593,7 +593,7 @@ console.log('\nWhatsApp oficial de Meta: cada aviso sale con una plantilla aprob
     cfg = META;
     connState = { connected: true, state: 'connected', provider: 'meta', quality: 'GREEN', name: 'Residenciales La Perla', number: '+502 1111 2222' };
     const info = await R.connectionInfo({ whatsapp });
-    equal('el estado trae el canal Meta, las dos plantillas y la calidad del numero', [info.channel, info.templates.mora.name, info.templates.general.name, info.templates.mora.params, info.meta], ['meta', 'aviso_mora', 'aviso_general', ['nombre', 'casa', 'saldo'], { quality: 'GREEN', name: 'Residenciales La Perla', number: '+502 1111 2222' }]);
+    equal('el estado trae el canal Meta, las dos plantillas y la calidad del numero', [info.channel, info.templates.mora.name, info.templates.general.name, info.templates.mora.params, info.meta], ['meta', 'aviso_mora', 'aviso_general', ['nombre', 'casa', 'saldo'], { quality: 'GREEN', name: 'Residenciales La Perla', number: '+502 1111 2222', tier: '', limit: null, cap: 220, used: null, reserve: 30 }]);
     cfg = { ...META, metaTemplates: { mora: META.metaTemplates.mora } };
     equal('si falta una plantilla lo dice (null)', (await R.connectionInfo({ whatsapp })).templates.general, null);
     cfg = SIMULADO;
@@ -852,6 +852,71 @@ console.log('\nEnvio cuidadoso: pausas largas, solo en horario y con tope por di
     await R.controlCampaign({ db, condominioId: CONDO, data: { campaignId: k2.id, action: 'cancel' } });
     await run({ schedule: sched, nowMs: clock('2026-03-05T16:00:00Z') });   // 10:00 del 5 de marzo
     equal('cancelado en espera: ya no sale nada', [sentLog.length, (await camp(k2.id)).status], [0, 'canceled']);
+}
+
+// ───────── Tope del WhatsApp oficial de Meta (pedido del usuario el 2026-11-30: "mandar mas de 700 mensajes sin problemas") ─────────
+console.log('\nTope de Meta: personas distintas en 24 horas moviles, el resto sale solo cuando se libera el cupo');
+{
+    const MT2 = require('../functions/src/meta-tope.js');
+    const wipeMeta = async () => { for (const d of (await db.collection(MT2.COL).get()).docs) await d.ref.delete(); };
+    equal('cupo de Recordatorios: el limite de Meta menos 30 de reserva (250 -> 220, 2,000 -> 1,970; sin dato, 220; sin limite, sin tope)', [MT2.capOf(250), MT2.capOf(2000), MT2.capOf(null), MT2.capOf(Infinity), MT2.RESERVE], [220, 1970, 220, Infinity, 30]);
+    equal('Meta: TIER_250 = 250 y TIER_2K = 2000 (un nivel que no se conoce no inventa nada)', [MT.limitOfTier('TIER_250'), MT.limitOfTier('TIER_2K'), MT.limitOfTier('TIER_UNLIMITED'), MT.limitOfTier('OTRO')], [250, 2000, Infinity, null]);
+
+    reset();
+    await wipeMeta();
+    for (const d of (await condoRef.collection('recordatorios_envios').where('status', 'in', ['running', 'paused']).get()).docs) await d.ref.update({ status: 'canceled' });
+    const META = {
+        channel: 'meta', metaToken: 't', metaPhoneId: 'p',
+        metaTemplates: { mora: { name: 'aviso_mora', language: 'es', params: ['nombre', 'casa', 'saldo'], body: 'Hola {{1}}, casa {{2}}: debe {{3}}.' } }
+    };
+    cfg = META;
+    connState = { connected: true, state: 'connected', provider: 'meta', tier: 'X', limit: 33 };   // 33 - 30 de reserva = 3 por 24 h
+    const ids = ['m1', 'm2', 'm3', 'm4', 'm5'];
+    for (const [i, id] of ids.entries()) await user(id, { phone: `5555-71${String(i).padStart(2, '0')}` });
+    const vars = (id) => ({ nombre: `Vecino ${id}`, casa: `C-${id}`, saldo: 'Q10.00', cuotas: 'Q10.00', mora: 'Q0.00', condominio: 'La Perla' });
+    const mk = await R.createCampaign({ db, whatsapp, condominioId: CONDO, caller, data: { mode: 'mora', items: ids.map((id) => ({ residentId: id, vars: vars(id) })) } });
+    equal('al crear, la estimacion usa el cupo de Meta (5 vecinos con 3 por 24 h = 2 dias) y dice el limite', [mk.estimatedDays, mk.dailyLimit, mk.metaLimit], [2, 3, 33]);
+    const info = await R.connectionInfo({ db, whatsapp });
+    equal('el estado de la conexion dice el limite de Meta, el cupo de Recordatorios y lo usado (nada todavia)', [info.meta.limit, info.meta.cap, info.meta.used, info.meta.reserve], [33, 3, 0, 30]);
+
+    const sched = { hours: R.SEND_HOURS, dailyLimit: R.DAILY_LIMIT };
+    const at = (iso) => Date.parse(iso);
+    const clock = (when) => () => at(when);
+    await run({ schedule: sched, nowMs: clock('2026-03-10T16:00:00Z') });   // 10:00 de Guatemala
+    let mc = await camp(mk.id);
+    equal('salen solo 3 (el cupo) y el resto queda en espera por el tope de Meta, hasta 24 h y 1 minuto despues', [sentLog.length, mc.sent, mc.pending, mc.status, mc.waitingReason, mc.waitingUntil, mc.metaCap], [3, 3, 2, 'running', 'tope_meta', '2026-03-11T16:01:00.000Z', 3]);
+    equal('cada telefono al que salio la plantilla queda anotado (3 personas)', (await db.collection(MT2.COL).get()).size, 3);
+    equal('en las 24 horas cuentan 3; 24 horas despues ya no cuenta ninguno', [await MT2.recentCount(db, at('2026-03-10T20:00:00Z')), await MT2.recentCount(db, at('2026-03-11T16:00:01Z'))], [3, 0]);
+    await run({ schedule: sched, nowMs: clock('2026-03-10T22:00:00Z') });   // 16:00 del mismo dia
+    equal('el mismo dia no sale nada mas (ni toma el turno)', [sentLog.length, (await camp(mk.id)).lockUntil], [3, 0]);
+    await run({ schedule: sched, nowMs: clock('2026-03-11T16:02:00Z') });   // al dia siguiente, liberado el cupo
+    mc = await camp(mk.id);
+    equal('liberado el cupo salen los 2 que faltaban y el envio termina', [sentLog.length, mc.status, mc.sent, mc.waitingUntil, mc.waitingReason], [5, 'done', 5, null, null]);
+
+    // Una persona que ya recibio una plantilla en las ultimas 24 horas no gasta otro lugar
+    reset();
+    await wipeMeta();
+    cfg = META;
+    connState = { connected: true, state: 'connected', provider: 'meta', tier: 'X', limit: 33 };
+    await MT2.note(db, '50255557100', { condominioId: CONDO, source: 'prueba', nowMs: at('2026-03-20T15:00:00Z') });   // m1, una hora antes
+    const again = await R.createCampaign({ db, whatsapp, condominioId: CONDO, caller, data: { mode: 'mora', items: ids.map((id) => ({ residentId: id, vars: vars(id) })) } });
+    await run({ schedule: sched, nowMs: clock('2026-03-20T16:00:00Z') });
+    const ag = await camp(again.id);
+    equal('quien ya estaba en las 24 horas no cuenta otra vez: con 1 usado salen m1 (ya contaba) y 2 nuevos', [sentLog.length, ag.sent, ag.waitingReason, (await MT2.recentCount(db, at('2026-03-20T16:00:00Z')))], [3, 3, 'tope_meta', 3]);
+    equal('y su lugar se libera 24 h despues de la PRIMERA de las que cuentan (la de las 9:00 se renovo a las 10:00)', ag.waitingUntil, '2026-03-21T16:01:00.000Z');
+    await R.controlCampaign({ db, whatsapp, condominioId: CONDO, data: { campaignId: again.id, action: 'cancel' } });
+
+    // Sin horario (las pruebas de siempre) no hay tope; con el limite que no se sabe, el de un negocio sin verificar
+    reset();
+    await wipeMeta();
+    cfg = META;
+    connState = { connected: true, state: 'connected', provider: 'meta' };
+    const big = await R.createCampaign({ db, whatsapp, condominioId: CONDO, caller, data: { mode: 'mora', items: ids.map((id) => ({ residentId: id, vars: vars(id) })) } });
+    equal('sin el dato de Meta se estima con 220 por 24 h', [big.dailyLimit, big.metaLimit], [220, null]);
+    await R.controlCampaign({ db, whatsapp, condominioId: CONDO, data: { campaignId: big.id, action: 'cancel' } });
+    await wipeMeta();
+    cfg = SIMULADO;
+    connState = CONNECTED;
 }
 
 await wipe();

@@ -22,6 +22,8 @@
 // Aqui no se importa firebase: la base y el proveedor entran por parametro (se prueba con scripts/test-recordatorios.mjs).
 const { normalizePhone } = require('./rondas/avisos');
 const chatCore = require('./whatsapp-chat-core');
+// Tope del WhatsApp oficial: personas distintas por 24 horas (250 sin verificar el negocio; ver meta-tope.js)
+const metaTope = require('./meta-tope');
 // Lo que salio por el WhatsApp oficial queda tambien en el chat de ese vecino (OIKOS > Chats WhatsApp): si falla, no importa
 async function toChat(db, condominioId, phone, user, residentId, text, ids, tpl, byName) {
     try {
@@ -36,7 +38,9 @@ const MAX_TEXT = 1000;
 // vigila sobre todo cuantos mensajes manda un numero a gente que no le ha escrito y que tan seguido: por eso los envios a
 // muchos salen despacio (una pausa al azar de 25 a 55 s, que no parezca una maquina), solo en horario de oficina de Guatemala
 // y, con UltraMsg, con un tope por dia y condominio; lo que pasa del tope o del horario sigue solo (el envio queda "en
-// espera" con waitingUntil y waitingReason). Con el WhatsApp oficial de Meta el tope por dia lo pone Meta y este no se aplica.
+// espera" con waitingUntil y waitingReason). Con el WhatsApp oficial de Meta el tope es el de Meta: personas distintas en 24
+// horas moviles (250 sin verificar el negocio, 2,000 verificado), menos una reserva para el panico y el chat (meta-tope.js); lo
+// que pasa del tope queda en espera con waitingReason 'tope_meta' y sigue solo cuando se libera el cupo (pedido del 2026-11-30).
 // Ningun ritmo garantiza que WhatsApp no restrinja un numero no oficial: lo garantiza el canal oficial (Meta con plantillas).
 const PAUSE_MIN_MS = 25000;
 const PAUSE_MAX_MS = 55000;
@@ -178,7 +182,7 @@ async function createCampaign({ db, whatsapp, condominioId, caller, data, now = 
     if (!whatsapp.hasProvider(config)) {
         throw fail('failed-precondition', 'WhatsApp todavía no está conectado al condominio. Pida al programador que lo conecte.');
     }
-    await requireConnected(whatsapp, config);
+    const conn = await requireConnected(whatsapp, config);
     await requireConfirming(whatsapp, config);
     const items = Array.isArray(data && data.items) ? data.items : [];
     if (!items.length) throw fail('invalid-argument', 'No hay a quién enviar.');
@@ -258,8 +262,10 @@ async function createCampaign({ db, whatsapp, condominioId, caller, data, now = 
     return {
         id: campRef.id, total: rows.length, pending: pending.length, skipped: rows.length - pending.length,
         estimatedMinutes: Math.ceil((pending.length * AVG_PAUSE_SECONDS) / 60),
-        // Con UltraMsg salen hasta DAILY_LIMIT por dia: un envio grande tarda dias (con Meta, el tope es de Meta)
-        estimatedDays: tpl ? 1 : Math.max(1, Math.ceil(pending.length / DAILY_LIMIT)), dailyLimit: tpl ? null : DAILY_LIMIT
+        // Con UltraMsg salen hasta DAILY_LIMIT por dia; con Meta, hasta su limite de personas por 24 horas menos la reserva
+        estimatedDays: Math.max(1, Math.ceil(pending.length / (tpl ? metaTope.capOf(conn && conn.limit) : DAILY_LIMIT))),
+        dailyLimit: tpl ? metaTope.capOf(conn && conn.limit) : DAILY_LIMIT,
+        ...(tpl ? { metaLimit: Number.isFinite(conn && conn.limit) ? conn.limit : null } : {})
     };
 }
 
@@ -352,6 +358,17 @@ async function processCampaign(ctx) {
         }
     }
 
+    // Tope del WhatsApp oficial (con horario, como el de UltraMsg): personas distintas en 24 horas, menos la reserva
+    const metaCap = schedule && tpl ? metaTope.capOf(startConn.limit) : null;
+    let metaCount = 0;
+    if (metaCap != null) {
+        metaCount = await metaTope.recentCount(db, nowMs());
+        if (metaCount >= metaCap) {
+            await campRef.update({ metaCap });
+            return toWait(await metaTope.nextFreeAt(db, nowMs()), 'tope_meta');
+        }
+    }
+
     if (claimed.wasWaiting) await campRef.update({ waitingUntil: null, waitingReason: null });
     let sent = 0; let failed = 0; let streak = 0; let sinceCheck = 0; let lostConn = null; let lostHealth = null; let finished = false; let stoppedBy = null;
     let waitAt = null;
@@ -369,6 +386,7 @@ async function processCampaign(ctx) {
                 if (closedUntil) { waitAt = closedUntil; stoppedBy = 'horario'; break outer; }
                 if (capped && gtDay(nowMs()) !== today) { today = gtDay(nowMs()); todayCount = await dayCount(today); }
                 if (capped && todayCount >= schedule.dailyLimit) { waitAt = nextOpening(nowMs(), schedule.hours, true); stoppedBy = 'tope'; break outer; }
+                if (metaCap != null && metaCount >= metaCap) { waitAt = await metaTope.nextFreeAt(db, nowMs()); stoppedBy = 'tope_meta'; break outer; }
             }
             if (sinceCheck >= CONN_CHECK_EVERY) {
                 sinceCheck = 0;
@@ -378,6 +396,7 @@ async function processCampaign(ctx) {
                 // el envio se detiene tras unos 30 mensajes en vez de seguir con cientos
                 const h = await healthOf(whatsapp, config);
                 if (h.confirming === false) { lostHealth = h; stoppedBy = 'restringido'; break outer; }
+                if (metaCap != null) metaCount = await metaTope.recentCount(db, nowMs());
             }
             const user = await condoRef.collection('usuarios').doc(doc.id).get();
             const phone = user.exists && user.data().active !== false ? normalizePhone(user.data().phone) : '';
@@ -397,6 +416,8 @@ async function processCampaign(ctx) {
             if (channel) {
                 await doc.ref.update({ status: 'sent', channel, sentAt: isoNow() });
                 if (channel === 'META') await toChat(db, condominioId, phone, user.data(), doc.id, doc.data().text, sentIds, tpl, 'Recordatorios');
+                // Una plantilla del WhatsApp oficial gasta un lugar del limite de Meta (si la persona no estaba ya en las 24 horas)
+                if (tpl && await metaTope.note(db, phone, { condominioId, source: 'recordatorios', nowMs: nowMs() })) metaCount++;
                 await bump('sent');
                 sent++; streak = 0;
                 if (capped) {
@@ -425,8 +446,8 @@ async function processCampaign(ctx) {
         await recount(campRef);
         await campRef.update({ status: 'error', lockUntil: 0, errorMessage: `${healthText(whatsapp, lostHealth)} Cuando la prueba llegue, pulse Continuar.` });
         await queueRef.set({ status: 'error' }, { merge: true });
-    } else if (stoppedBy === 'horario' || stoppedBy === 'tope') {
-        await campRef.update({ lockUntil: 0, waitingUntil: new Date(waitAt).toISOString(), waitingReason: stoppedBy });
+    } else if (stoppedBy === 'horario' || stoppedBy === 'tope' || stoppedBy === 'tope_meta') {
+        await campRef.update({ lockUntil: 0, waitingUntil: new Date(waitAt).toISOString(), waitingReason: stoppedBy, ...(stoppedBy === 'tope_meta' ? { metaCap } : {}) });
     } else if (stoppedBy === 'fallos') {
         await recount(campRef);
         await campRef.update({ status: 'error', lockUntil: 0, errorMessage: `WhatsApp no está respondiendo (${FAIL_STREAK} fallos seguidos). Revise la conexión de UltraMsg y use Reanudar.` });
@@ -535,6 +556,7 @@ async function sendOne({ db, whatsapp, condominioId, caller, data, verify = {}, 
     const sentIds = [];
     try { channel = await whatsapp.send(config, phone, text, tpl ? { template: tpl, params, errors: sendErrors, ids: sentIds } : { errors: sendErrors }); } catch (e) { error = e && e.message ? e.message : 'error'; }
     if (channel === 'META') await toChat(db, condominioId, phone, user, residentId, text, sentIds, tpl, String((caller && caller.name) || ''));
+    if (channel && tpl) await metaTope.note(db, phone, { condominioId, source: 'uno', nowMs: now().getTime() });
     // "Enviado" solo dice que UltraMsg lo acepto: se mira que paso de verdad (en cola, rechazado por WhatsApp, entregado...)
     const delivery = channel ? await verifyDelivery({ whatsapp, config, phone, sinceMs: startedMs, ...verify }) : null;
     await condoRef.collection('recordatorios_individuales').doc().set({
@@ -643,7 +665,7 @@ async function sendTest({ whatsapp, data, verify = {} }) {
 }
 
 // ───────── 5. Estado de la conexion (lo que muestra OIKOS arriba de los botones de enviar) ─────────
-async function connectionInfo({ whatsapp }) {
+async function connectionInfo({ db, whatsapp }) {
     const config = await whatsapp.loadConfig();
     if (!whatsapp.hasProvider(config)) {
         return { configured: false, connected: false, state: 'sin-configurar', message: 'WhatsApp todavía no está conectado al condominio. Pida al programador que lo conecte.', queue: null };
@@ -658,10 +680,14 @@ async function connectionInfo({ whatsapp }) {
     const templates = onMeta && typeof whatsapp.templateFor === 'function'
         ? { mora: whatsapp.templateFor(config, 'mora'), general: whatsapp.templateFor(config, 'varios') }
         : null;
+    // Con Meta, el cupo de 24 horas: su limite (250 sin verificar el negocio), lo que puede usar Recordatorios y lo ya usado
+    let used = null;
+    if (onMeta && db) { try { used = await metaTope.recentCount(db, Date.now()); } catch (e) { used = null; } }
+    const limit = Number.isFinite(conn.limit) ? conn.limit : (conn.limit === Infinity ? 'sin-limite' : null);
     return {
         configured: true, connected: conn.connected, state: conn.state, provider: conn.provider || null,
         channel: onMeta ? 'meta' : 'ultramsg', templates,
-        ...(onMeta ? { meta: { quality: conn.quality || '', name: conn.name || '', number: conn.number || '' } } : {}),
+        ...(onMeta ? { meta: { quality: conn.quality || '', name: conn.name || '', number: conn.number || '', tier: conn.tier || '', limit, cap: Number.isFinite(metaTope.capOf(conn.limit)) ? metaTope.capOf(conn.limit) : null, used, reserve: metaTope.RESERVE } } : {}),
         message: conn.connected === false ? connectionText(whatsapp, conn) : '', queue,
         confirming: health.confirming === undefined ? null : health.confirming,
         healthMessage: health.confirming === false ? healthText(whatsapp, health) : ''

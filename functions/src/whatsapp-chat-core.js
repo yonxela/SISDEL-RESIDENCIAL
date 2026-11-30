@@ -21,6 +21,8 @@
 //     El mensaje se guarda "en cola" antes de enviarlo y, cuando UltraMsg avisa que salio, se le pone su id de WhatsApp
 //     (por la referencia que se le manda, o por el mismo texto al mismo telefono) y sus palomitas.
 const { normalizePhone } = require('./rondas/avisos');
+// Una plantilla del WhatsApp oficial gasta un lugar del limite de Meta por 24 horas (ver meta-tope.js)
+const metaTope = require('./meta-tope');
 
 const MAX_TEXT = 4096;
 const INDEX_TTL_MS = 5 * 60 * 1000;
@@ -400,6 +402,10 @@ async function sendMessage({ db, whatsapp, condominioId, caller, data, now = () 
     if (result.used && result.used.tpl) {
         await ref.set({ body: result.used.text, template: result.used.tpl.name, matchKey: matchKeyOf(phone, result.used.text), updatedAt: now().toISOString() }, { merge: true });
         msg.body = result.used.text;
+    }
+    // Una plantilla (fuera de las 24 horas del vecino) cuenta para el limite de Meta; si no se puede anotar, el mensaje ya salio
+    if (template && channel === 'meta') {
+        try { await metaTope.note(db, phone, { condominioId, source: 'chat', nowMs: now().getTime() }); } catch (e) { /* no importa */ }
     }
     // Meta devuelve el id de WhatsApp al aceptar el mensaje: sus palomitas lo buscan por ese id
     if (channel === 'meta' && result.id) {

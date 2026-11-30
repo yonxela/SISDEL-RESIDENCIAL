@@ -1,6 +1,7 @@
 // Pruebas del WhatsApp oficial de Meta con plantillas (functions/src/rondas/meta-estado.js) con un fetch de mentira: nada sale
 // a internet. Corre sin emuladores.
 import { createRequire } from 'node:module';
+import { readFileSync } from 'node:fs';
 
 const require = createRequire(import.meta.url);
 const M = require('../functions/src/rondas/meta-estado.js');
@@ -54,7 +55,10 @@ ok('el resultado nunca trae el token', !JSON.stringify([sent, refused]).includes
 equal('un texto libre tambien sale (solo llega a quien escribio en las ultimas 24 h)', (await M.sendText(config, '502', 'hola', reply({ messages: [{ id: 'wamid.X' }] }))).ok, true);
 
 console.log('\nConexion del numero');
-equal('CONNECTED = conectado, con la calidad del numero', await M.connection(config, reply({ status: 'CONNECTED', quality_rating: 'GREEN', verified_name: 'Residenciales La Perla', display_phone_number: '+502 1111 2222' })), { connected: true, state: 'connected', provider: 'meta', quality: 'GREEN', name: 'Residenciales La Perla', number: '+502 1111 2222' });
+equal('CONNECTED = conectado, con la calidad del numero (sin nivel de limite: limite desconocido)', await M.connection(config, reply({ status: 'CONNECTED', quality_rating: 'GREEN', verified_name: 'Residenciales La Perla', display_phone_number: '+502 1111 2222' })), { connected: true, state: 'connected', provider: 'meta', quality: 'GREEN', name: 'Residenciales La Perla', number: '+502 1111 2222', tier: '', limit: null });
+// El limite de mensajes (pedido del 2026-11-30: personas distintas en 24 horas; 250 sin verificar el negocio, 2,000 verificado)
+equal('el nivel de limite del numero llega como numero (TIER_250 = 250, TIER_2K = 2000)', [(await M.connection(config, reply({ status: 'CONNECTED', messaging_limit_tier: 'TIER_250' }))).limit, (await M.connection(config, reply({ status: 'CONNECTED', messaging_limit_tier: 'TIER_2K' }))).limit, (await M.connection(config, reply({ status: 'CONNECTED', messaging_limit_tier: 'TIER_2K' }))).tier], [250, 2000, 'TIER_2K']);
+ok('y se lo pide a Meta', /messaging_limit_tier/.test(readFileSync(new URL('../functions/src/rondas/meta-estado.js', import.meta.url), 'utf8')));
 equal('FLAGGED (calidad baja) todavia puede enviar', (await M.connection(config, reply({ status: 'FLAGGED' }))).connected, true);
 for (const status of ['RESTRICTED', 'DISCONNECTED', 'PENDING']) equal(`${status} = no se puede enviar`, (await M.connection(config, reply({ status }))).connected, false);
 equal('un token vencido (codigo 190) se dice', await M.connection(config, reply({ error: { code: 190, message: 'Error validating access token' } }, 401)), { connected: false, state: 'token-invalido', provider: 'meta' });

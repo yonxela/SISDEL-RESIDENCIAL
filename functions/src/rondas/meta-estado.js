@@ -97,13 +97,19 @@ async function post(config, payload, fetchImpl) {
 const sendTemplate = (config, to, tpl, params, fetchImpl = fetch) => post(config, buildTemplatePayload(to, tpl, params), fetchImpl);
 const sendText = (config, to, message, fetchImpl = fetch) => post(config, { messaging_product: 'whatsapp', to, type: 'text', text: { preview_url: true, body: message } }, fetchImpl);
 
-// El numero de la cuenta de empresa: { connected: true | false | null, state, provider: 'meta', quality, name, number }
+// Limite de Meta: cuantas PERSONAS DISTINTAS pueden recibir mensajes iniciados por la empresa (plantillas fuera de las 24 h del
+// cliente) en 24 horas moviles. Desde octubre de 2025 es del portafolio comercial (lo comparten todos sus numeros): 250 sin
+// verificar el negocio y 2,000 al verificarlo; despues sube solo (10,000, 100,000, sin limite) si se usa la mitad con buena calidad.
+const TIER_LIMITS = { TIER_50: 50, TIER_250: 250, TIER_1K: 1000, TIER_2K: 2000, TIER_10K: 10000, TIER_100K: 100000, TIER_UNLIMITED: Infinity };
+const limitOfTier = (tier) => (Object.prototype.hasOwnProperty.call(TIER_LIMITS, tier) ? TIER_LIMITS[tier] : null);
+
+// El numero de la cuenta de empresa: { connected: true | false | null, state, provider: 'meta', quality, name, number, tier, limit }
 async function connection(config, fetchImpl = fetch) {
     if (!usesMeta(config)) return { connected: null, state: 'sin-estado', provider: 'meta' };
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
     try {
-        const res = await fetchImpl(`${API}/${encodeURIComponent(config.metaPhoneId)}?fields=display_phone_number,verified_name,quality_rating,status`, {
+        const res = await fetchImpl(`${API}/${encodeURIComponent(config.metaPhoneId)}?fields=display_phone_number,verified_name,quality_rating,status,messaging_limit_tier`, {
             headers: { Authorization: `Bearer ${config.metaToken}` }, signal: controller.signal
         });
         const data = await res.json().catch(() => null);
@@ -116,7 +122,8 @@ async function connection(config, fetchImpl = fetch) {
         if (!status) return { connected: null, state: 'sin-respuesta', provider: 'meta' };
         return {
             connected: status === 'CONNECTED' || status === 'FLAGGED', state: status.toLowerCase(), provider: 'meta',
-            quality: String(data.quality_rating || ''), name: String(data.verified_name || ''), number: String(data.display_phone_number || '')
+            quality: String(data.quality_rating || ''), name: String(data.verified_name || ''), number: String(data.display_phone_number || ''),
+            tier: String(data.messaging_limit_tier || ''), limit: limitOfTier(String(data.messaging_limit_tier || ''))
         };
     } catch (error) {
         return { connected: null, state: 'sin-respuesta', provider: 'meta' };
@@ -133,5 +140,5 @@ function describeConnection(conn) {
 
 module.exports = {
     VARIABLES, DEFAULT_TEMPLATES, usesMeta, normalizeTemplate, templateFor, templateParams, renderTemplate, bodyParamCount, cleanParam,
-    buildTemplatePayload, sendTemplate, sendText, connection, describeConnection
+    buildTemplatePayload, sendTemplate, sendText, connection, describeConnection, TIER_LIMITS, limitOfTier
 };

@@ -10,6 +10,8 @@ const { panicVars } = require('./panico-meta');
 const { cleanAll } = require('./mantenimiento');
 const privilegios = require('../privilegios');
 const { notifyHousehold } = require('../panico-qr');
+// Cada aviso por el WhatsApp oficial gasta un lugar del limite de Meta por 24 horas: Recordatorios lo cuenta (meta-tope.js)
+const metaTope = require('../meta-tope');
 
 // Dia de Guatemala (UTC-6) de una fecha ISO
 const gtDay = (iso) => {
@@ -94,6 +96,7 @@ const onPanicCreated = onDocumentCreated('condominios/{condoId}/alertas_panico/{
         const errors = [];
         let canal = null;
         try { canal = await whatsapp.sendPanic(config, r.telefono, r.mensaje, { tipo: r.tipo, vars, errors, drill: isDrill(alert) }); } catch (e) { errors.push(e.message || 'error'); }
+        if (canal === 'META') { try { await metaTope.note(db, r.telefono, { condominioId: event.params.condoId, source: 'panico' }); } catch (e) { /* la alerta ya salio */ } }
         results.push({ nombre: r.nombre, canal: canal || 'NINGUNO', exito: !!canal, ...(errors.length ? { error: errors.join(' | ').slice(0, 300) } : {}) });
     }
     // El motivo de cada aviso que no salio queda en su destinatario (error); `reason` no cambia (lo ve el vecino en la prueba)

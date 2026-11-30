@@ -4781,7 +4781,7 @@
                 const moraBadge = moroso ? '<span class="resident-mora ml-2 px-1.5 py-0.5 rounded text-[10px] font-bold uppercase bg-rose-100 text-rose-600 dark:bg-rose-900/40 dark:text-rose-300 align-middle">Mora</span>' : '';
                 // SISDEL: la clave del residente en celeste, bajo el nombre y un 25 % mas pequena (.75em de la letra del nombre); solo con el privilegio
                 const codeNow = residentCodeOf(r.id);
-                const codeLine = codeNow ? `<span class="resident-code block mt-0.5 font-mono tracking-wide text-sky-500 dark:text-sky-300" style="font-size:.75em" title="Clave de acceso del residente: haga clic en ella para seleccionarla"><span class="font-sans font-medium opacity-80">Clave:</span> <span class="select-all font-semibold">${esc(codeNow)}</span></span>` : '';
+                const codeLine = codeNow ? `<span class="resident-code block mt-0.5 font-mono font-bold tracking-wide text-blue-700 dark:text-blue-400" style="font-size:.75em" title="Clave de acceso del residente: haga clic en ella para seleccionarla"><span class="font-sans font-semibold">Clave:</span> <span class="select-all font-extrabold">${esc(codeNow)}</span></span>` : '';
                 return `
                 <tr class="hover:bg-slate-50 dark:hover:bg-slate-700/50 ${closed ? 'opacity-60' : ''}" ${r.notes ? `title="${esc(r.notes)}"` : ''}>
                     <td class="py-4 px-6 font-mono font-bold text-center">

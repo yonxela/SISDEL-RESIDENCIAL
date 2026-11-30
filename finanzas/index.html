@@ -21,9 +21,10 @@
     <script src="./sisdel-mora.js?v=20261120a"></script>
     <!-- SISDEL: calculos de los reportes (ingresos, egresos y saldo por mes) y su paso a Excel y WhatsApp con el modulo de
          reportes de SISDEL (reportes-export.js, el mismo del panel Reportes) -->
-    <script src="./sisdel-reportes.js?v=20261127a"></script>
+    <script src="./sisdel-reportes.js?v=20261130a"></script>
     <!-- SISDEL: bancos (que le toca a cada cuenta, libro y saldos) -->
     <script src="./sisdel-bancos.js?v=20261127a"></script>
+    <script src="./sisdel-presupuesto.js?v=20261130a"></script>
     <script src="../reportes-export.js?v=20261115a"></script>
     <!-- SISDEL: el QR del boton de panico de cada vecino (el mismo modulo de Reportes > QR de panico y de panico.html) -->
     <script src="../panico-qr.js?v=20261122a"></script>
@@ -484,6 +485,8 @@
                 <a href="#" onclick="navigate('accounting')" id="nav-accounting" class="nav-item flex items-center space-x-3 px-3 py-2.5 text-slate-400 hover:text-slate-200 hover:bg-slate-800 rounded-lg transition relative group"><div class="indicator absolute left-0 top-1/2 -translate-y-1/2 w-1 h-5 bg-blue-500 rounded-r-full opacity-0 hidden" id="indicator-accounting"></div><i class="fas fa-wallet w-5 text-center"></i><span class="font-medium" id="lbl-nav-acc">Contabilidad</span></a>
                 <!-- SISDEL: Bancos (finanzas-bancos.js + finanzas/sisdel-bancos.js); se muestra solo si el usuario puede verlos -->
                 <a href="#" onclick="navigate('banks')" id="nav-banks" class="nav-item hidden flex items-center space-x-3 px-3 py-2.5 text-slate-400 hover:text-slate-200 hover:bg-slate-800 rounded-lg transition relative group"><div class="indicator absolute left-0 top-1/2 -translate-y-1/2 w-1 h-5 bg-blue-500 rounded-r-full opacity-0 hidden" id="indicator-banks"></div><i class="fas fa-university w-5 text-center"></i><span class="font-medium">Bancos</span></a>
+                <!-- SISDEL: Presupuesto anual y mensual (finanzas-presupuesto.js + finanzas/sisdel-presupuesto.js); se muestra solo si el usuario puede verlo -->
+                <a href="#" onclick="navigate('budget')" id="nav-budget" class="nav-item hidden flex items-center space-x-3 px-3 py-2.5 text-slate-400 hover:text-slate-200 hover:bg-slate-800 rounded-lg transition relative group"><div class="indicator absolute left-0 top-1/2 -translate-y-1/2 w-1 h-5 bg-blue-500 rounded-r-full opacity-0 hidden" id="indicator-budget"></div><i class="fas fa-bullseye w-5 text-center"></i><span class="font-medium">Presupuesto</span></a>
                 <a href="#" onclick="navigate('reports')" id="nav-reports" class="nav-item flex items-center space-x-3 px-3 py-2.5 text-slate-400 hover:text-slate-200 hover:bg-slate-800 rounded-lg transition relative group"><div class="indicator absolute left-0 top-1/2 -translate-y-1/2 w-1 h-5 bg-blue-500 rounded-r-full opacity-0 hidden" id="indicator-reports"></div><i class="fas fa-chart-line w-5 text-center"></i><span class="font-medium" id="lbl-nav-rep">Reportes</span></a>
                 <a href="#" onclick="navigate('settings')" id="nav-settings" class="nav-item flex items-center space-x-3 px-3 py-2.5 text-slate-400 hover:text-slate-200 hover:bg-slate-800 rounded-lg transition relative group"><div class="indicator absolute left-0 top-1/2 -translate-y-1/2 w-1 h-5 bg-blue-500 rounded-r-full opacity-0 hidden" id="indicator-settings"></div><i class="fas fa-cog w-5 text-center"></i><span class="font-medium" id="lbl-nav-set">Configuración</span></a>
             </nav>
@@ -517,6 +520,8 @@
                     </div>
                     <!-- SISDEL: saldo en bancos (se calcula: apertura + ingresos - egresos de cada cuenta) -->
                     <div id="dash-bank" class="hidden cursor-pointer" onclick="navigate('banks')"></div>
+                    <!-- SISDEL: el presupuesto del mes y lo acumulado del año, con su semáforo (aparece si el año tiene presupuesto) -->
+                    <div id="dash-budget" class="hidden cursor-pointer" onclick="navigate('budget')"></div>
                     <!-- SISDEL: Ingresos, egresos y saldo por mes. UNA GRAFICA POR MES (pedido del usuario, 2026-11-30: "graficas en barras
                          verticales, ingresos, egresos y saldos de septiembre, de octubre y luego el mes actual"): tres tarjetas, una por
                          mes (del mas antiguo al mas reciente), cada una con sus tres barras verticales: Ingresos, Egresos y Saldo. Antes
@@ -811,6 +816,29 @@
                         </div>
                     </div>
                 </div>
+                <!-- SISDEL: PRESUPUESTO ANUAL Y MENSUAL (pedido del usuario el 2026-11-30: el modulo de Presupuesto de MULTISYS en OIKOS).
+                     Cada linea es una categoria de gasto con sus 12 meses; el presupuesto del año es la suma de los meses. Se compara con
+                     los gastos que ya registra OIKOS y el semaforo dice si se va bien (verde), con cuidado (amarillo) o excedido (rojo). -->
+                <div id="view-budget" class="space-y-6 hidden-section fade-in">
+                    <div class="flex flex-wrap items-end justify-between gap-3">
+                        <div class="flex flex-wrap items-end gap-3">
+                            <div><label class="block text-[11px] font-semibold uppercase text-slate-500 dark:text-slate-400 mb-1" for="bud-year">Año</label><select id="bud-year" onchange="budYearChanged()" class="px-3 py-2 bg-slate-50 dark:bg-slate-700 dark:text-white border border-slate-200 dark:border-slate-600 rounded-lg outline-none text-sm font-semibold"></select></div>
+                            <div id="bud-month-wrap"><label class="block text-[11px] font-semibold uppercase text-slate-500 dark:text-slate-400 mb-1" for="bud-month">Mes</label><select id="bud-month" onchange="budMonthChanged()" class="px-3 py-2 bg-slate-50 dark:bg-slate-700 dark:text-white border border-slate-200 dark:border-slate-600 rounded-lg outline-none text-sm font-semibold"></select></div>
+                            <div class="inline-flex rounded-xl border border-slate-200 dark:border-slate-600 overflow-hidden" role="tablist" aria-label="Vista del presupuesto">
+                                <button type="button" role="tab" id="bud-tab-month" onclick="budSetView('month')" class="px-4 py-2 text-sm font-semibold transition">Mensual</button>
+                                <button type="button" role="tab" id="bud-tab-year" onclick="budSetView('year')" class="px-4 py-2 text-sm font-semibold transition border-l border-slate-200 dark:border-slate-600">Anual</button>
+                            </div>
+                        </div>
+                        <div class="flex flex-wrap gap-2">
+                            <button type="button" onclick="openBudgetCopy()" id="btn-bud-copy" class="hidden px-4 py-2 rounded-xl text-sm font-semibold border border-slate-200 dark:border-slate-600 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 transition"><i class="fas fa-copy mr-2"></i>Copiar otro año</button>
+                            <button type="button" onclick="openBudgetEditor()" id="btn-bud-edit" class="hidden px-4 py-2 rounded-xl text-sm font-semibold bg-blue-600 hover:bg-blue-700 text-white transition"><i class="fas fa-pen mr-2"></i>Editar presupuesto</button>
+                        </div>
+                    </div>
+                    <p class="text-sm text-slate-500 dark:text-slate-400 max-w-3xl" id="bud-help">El presupuesto de cada categoría se reparte en los 12 meses del año; el del año es la suma de los meses. Lo gastado sale de los gastos que se registran en Contabilidad, por su categoría.</p>
+                    <div id="bud-status" class="hidden text-sm px-4 py-3 rounded-xl border border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-700/50 dark:bg-amber-900/20 dark:text-amber-300"></div>
+                    <div id="bud-summary" class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4"></div>
+                    <div id="bud-body" class="space-y-6"></div>
+                </div>
                 <!-- VIEW 5: REPORTES -->
                 <div id="view-reports" class="hidden-section fade-in">
                     <!-- SISDEL: los reportes se eligen de una lista, como en el panel Reportes de SISDEL (admin.html); al
@@ -827,12 +855,13 @@
                             <button type="button" onclick="toggleReportCategory('dinero')" class="rep-cat-head w-full flex items-center gap-3 px-4 py-3.5 bg-slate-50 dark:bg-slate-700/40 text-left hover:bg-slate-100 dark:hover:bg-slate-700/70 transition" aria-expanded="false">
                                 <i class="fas fa-coins w-5 text-center text-lg text-slate-700 dark:text-slate-200"></i>
                                 <span class="flex-1 min-w-0"><span class="block font-bold text-slate-900 dark:text-white">Ingresos y gastos</span><span class="block text-xs text-slate-500 dark:text-slate-400 truncate">Lo que entra y sale de la caja: ingresos, gastos, saldo por mes y el libro.</span></span>
-                                <span class="rep-cat-count inline-flex items-center justify-center min-w-[1.6rem] h-6 px-2 rounded-full text-xs font-bold border border-slate-300 dark:border-slate-600 text-slate-500 dark:text-slate-300">5</span>
+                                <span class="rep-cat-count inline-flex items-center justify-center min-w-[1.6rem] h-6 px-2 rounded-full text-xs font-bold border border-slate-300 dark:border-slate-600 text-slate-500 dark:text-slate-300">6</span>
                                 <i class="fas fa-chevron-down rep-cat-chev text-slate-400 transition-transform"></i>
                             </button>
                             <ul class="rep-cat-items hidden p-1.5 border-t border-slate-200 dark:border-slate-700">
                                 <li><button type="button" onclick="selectReport('income')" id="rep-tab-income" class="rep-tab w-full flex items-center justify-between gap-3 px-3 py-2.5 rounded-lg text-left text-[15px] font-medium text-slate-800 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-400/10 hover:text-blue-600 dark:hover:text-blue-400 transition" title="Lo cobrado cada mes (cuotas, cargos y otros ingresos) con el detalle de cada pago."><span>Ingresos por período</span><span class="text-lg leading-none text-slate-400 dark:text-slate-500">&rsaquo;</span></button></li>
                                 <li><button type="button" onclick="selectReport('expense-cat')" id="rep-tab-expense-cat" class="rep-tab w-full flex items-center justify-between gap-3 px-3 py-2.5 rounded-lg text-left text-[15px] font-medium text-slate-800 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-400/10 hover:text-blue-600 dark:hover:text-blue-400 transition" title="En qué se gasta el dinero del condominio en el período que elija."><span>Gastos por período y categoría</span><span class="text-lg leading-none text-slate-400 dark:text-slate-500">&rsaquo;</span></button></li>
+                                <li><button type="button" onclick="selectReport('budget')" id="rep-tab-budget" class="rep-tab w-full flex items-center justify-between gap-3 px-3 py-2.5 rounded-lg text-left text-[15px] font-medium text-slate-800 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-400/10 hover:text-blue-600 dark:hover:text-blue-400 transition" title="Lo gastado de cada categoría contra su presupuesto, por mes o por año, con semáforo (verde, amarillo y rojo)."><span>Gastos contra el presupuesto</span><span class="text-lg leading-none text-slate-400 dark:text-slate-500">&rsaquo;</span></button></li>
                                 <li><button type="button" onclick="selectReport('month-balance')" id="rep-tab-month-balance" class="rep-tab w-full flex items-center justify-between gap-3 px-3 py-2.5 rounded-lg text-left text-[15px] font-medium text-slate-800 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-400/10 hover:text-blue-600 dark:hover:text-blue-400 transition" title="Por cada mes: lo que entró, lo que salió y el saldo, con el total de cada año."><span>Ingresos, egresos y saldo por mes</span><span class="text-lg leading-none text-slate-400 dark:text-slate-500">&rsaquo;</span></button></li>
                                 <li><button type="button" onclick="selectReport('account-statement')" id="rep-tab-account-statement" class="rep-tab w-full flex items-center justify-between gap-3 px-3 py-2.5 rounded-lg text-left text-[15px] font-medium text-slate-800 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-400/10 hover:text-blue-600 dark:hover:text-blue-400 transition" title="El libro de ingresos y egresos con el saldo acumulado y el saldo anterior al período."><span>Estado de cuenta general</span><span class="text-lg leading-none text-slate-400 dark:text-slate-500">&rsaquo;</span></button></li>
                                 <li><button type="button" onclick="openReportModal()" id="rep-tab-resumen" class="rep-tab w-full flex items-center justify-between gap-3 px-3 py-2.5 rounded-lg text-left text-[15px] font-medium text-slate-800 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-400/10 hover:text-blue-600 dark:hover:text-blue-400 transition" title="Ingresos netos, gastos y balance, con el resumen listo para enviar por WhatsApp."><span>Reporte financiero mensual o por período</span><span class="text-lg leading-none text-slate-400 dark:text-slate-500">&rsaquo;</span></button></li>
@@ -978,6 +1007,26 @@
                                         <option value="fee">Lo que debe de la cuota</option>
                                         <option value="total">La cuota con su mora</option>
                                     </select>
+                                </div>
+                            </div>
+                            <!-- SISDEL: filtros de Gastos contra el presupuesto (se ven solo en ese reporte): la vista (un mes, todo el año o
+                                 mes a mes), el año y el mes -->
+                            <div id="rep-budget-filters" class="flex flex-wrap items-end gap-3" style="display:none">
+                                <div>
+                                    <label for="bud-rep-view" class="block text-[11px] font-semibold uppercase text-slate-500 dark:text-slate-400 mb-1">Vista</label>
+                                    <select id="bud-rep-view" onchange="budRepFiltersChanged()" class="px-3 py-2 bg-slate-50 dark:bg-slate-700 dark:text-white border border-slate-200 dark:border-slate-600 rounded-lg outline-none text-sm">
+                                        <option value="month">Un mes</option>
+                                        <option value="year">Todo el año (con lo acumulado a la fecha)</option>
+                                        <option value="grid">Mes a mes</option>
+                                    </select>
+                                </div>
+                                <div>
+                                    <label for="bud-rep-year" class="block text-[11px] font-semibold uppercase text-slate-500 dark:text-slate-400 mb-1">Año</label>
+                                    <select id="bud-rep-year" onchange="budRepFiltersChanged()" class="px-3 py-2 bg-slate-50 dark:bg-slate-700 dark:text-white border border-slate-200 dark:border-slate-600 rounded-lg outline-none text-sm"></select>
+                                </div>
+                                <div>
+                                    <label for="bud-rep-month" class="block text-[11px] font-semibold uppercase text-slate-500 dark:text-slate-400 mb-1">Mes</label>
+                                    <select id="bud-rep-month" onchange="budRepFiltersChanged()" class="px-3 py-2 bg-slate-50 dark:bg-slate-700 dark:text-white border border-slate-200 dark:border-slate-600 rounded-lg outline-none text-sm"></select>
                                 </div>
                             </div>
                             <!-- SISDEL: filtros del Listado general de propietarios (se ven solo en ese reporte). Por defecto muestra todo:
@@ -1340,6 +1389,42 @@
         </div>
     </div>
     <!-- SISDEL: ventanas de Bancos -->
+    <!-- SISDEL: Presupuesto: editar el del año (cada categoria con su total del año y sus 12 meses) y copiar otro año -->
+    <div id="modal-budget-edit" class="fixed inset-0 z-50 flex items-center justify-center glass-overlay hidden-section opacity-0">
+        <div class="bg-white dark:bg-slate-800 rounded-2xl shadow-xl w-full max-w-4xl p-6 md:p-8 max-h-[92vh] overflow-y-auto border-t-4 border-blue-500">
+            <div class="flex items-start mb-2"><h3 class="text-xl font-bold dark:text-white" id="bud-edit-title"><i class="fas fa-bullseye text-blue-500 mr-2"></i>Presupuesto</h3><button type="button" onclick="closeModal('modal-budget-edit')" class="ml-auto -mr-2 -mt-1 shrink-0 text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 p-2 rounded-lg transition" title="Cerrar" aria-label="Cerrar"><i class="fas fa-times sisdel-x-lg"></i></button></div>
+            <p class="text-sm text-slate-500 dark:text-slate-400 mb-4">Una línea por categoría de gasto. Escriba el <strong>total del año</strong> y se reparte parejo en los 12 meses, o escriba cada mes (el total del año se suma solo). Quitar una línea no borra nada: queda sin uso y la bitácora guarda lo que valía.</p>
+            <div class="flex flex-wrap items-end gap-2 mb-4">
+                <div class="flex-1 min-w-[14rem]"><label class="block text-[11px] font-semibold uppercase text-slate-500 dark:text-slate-400 mb-1" for="bud-add-name">Agregar una categoría</label><input id="bud-add-name" list="bud-categories" maxlength="80" autocomplete="off" onkeydown="if(event.key==='Enter'){event.preventDefault();budAddLine();}" placeholder="Ej.: Pago de energía eléctrica" class="w-full px-3 py-2 bg-slate-50 dark:bg-slate-700 dark:text-white border border-slate-200 dark:border-slate-600 rounded-lg outline-none text-sm focus:ring-2 focus:ring-blue-500"><datalist id="bud-categories"></datalist></div>
+                <button type="button" onclick="budAddLine()" class="px-4 py-2 rounded-lg text-sm font-semibold bg-blue-600 hover:bg-blue-700 text-white transition"><i class="fas fa-plus mr-1.5"></i>Agregar</button>
+                <button type="button" onclick="budAddSpent()" id="bud-add-spent" class="px-4 py-2 rounded-lg text-sm font-semibold border border-slate-200 dark:border-slate-600 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 transition"><i class="fas fa-list mr-1.5"></i>Agregar las que ya tienen gasto</button>
+            </div>
+            <div id="bud-edit-lines" class="space-y-3"></div>
+            <p id="bud-edit-msg" class="hidden mt-3 text-sm font-semibold text-rose-600 dark:text-rose-400" role="alert"></p>
+            <div class="mt-5 pt-4 border-t border-slate-200 dark:border-slate-700 flex flex-wrap items-center justify-between gap-3">
+                <p class="text-sm text-slate-600 dark:text-slate-300">Presupuesto del año: <strong id="bud-edit-total" class="font-mono text-lg"></strong></p>
+                <div class="flex gap-2">
+                    <button type="button" onclick="closeModal('modal-budget-edit')" class="px-4 py-2 rounded-lg text-sm font-semibold border border-slate-200 dark:border-slate-600 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 transition">Cancelar</button>
+                    <button type="button" onclick="saveBudget()" id="bud-edit-save" class="px-5 py-2 rounded-lg text-sm font-semibold bg-blue-600 hover:bg-blue-700 text-white transition disabled:opacity-60"><i class="fas fa-save mr-1.5"></i>Guardar presupuesto</button>
+                </div>
+            </div>
+        </div>
+    </div>
+    <div id="modal-budget-copy" class="fixed inset-0 z-50 flex items-center justify-center glass-overlay hidden-section opacity-0">
+        <div class="bg-white dark:bg-slate-800 rounded-2xl shadow-xl w-full max-w-md p-8 max-h-[90vh] overflow-y-auto border-t-4 border-blue-500">
+            <div class="flex items-start mb-4"><h3 class="text-xl font-bold dark:text-white" id="bud-copy-title"><i class="fas fa-copy text-blue-500 mr-2"></i>Copiar el presupuesto de otro año</h3><button type="button" onclick="closeModal('modal-budget-copy')" class="ml-auto -mr-2 -mt-1 shrink-0 text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 p-2 rounded-lg transition" title="Cerrar" aria-label="Cerrar"><i class="fas fa-times sisdel-x-lg"></i></button></div>
+            <p class="text-sm text-slate-500 dark:text-slate-400 mb-4" id="bud-copy-help"></p>
+            <div class="space-y-3">
+                <div><label class="block text-xs font-bold uppercase text-slate-500 dark:text-slate-400 mb-1" for="bud-copy-from">Copiar el presupuesto de</label><select id="bud-copy-from" class="w-full px-3 py-2 bg-slate-50 dark:bg-slate-700 dark:text-white border border-slate-200 dark:border-slate-600 rounded-lg outline-none text-sm"></select></div>
+                <div><label class="block text-xs font-bold uppercase text-slate-500 dark:text-slate-400 mb-1" for="bud-copy-pct">Aumentar o rebajar (%)</label><input id="bud-copy-pct" type="number" step="0.1" min="-90" max="500" value="0" class="w-full px-3 py-2 bg-slate-50 dark:bg-slate-700 dark:text-white border border-slate-200 dark:border-slate-600 rounded-lg outline-none text-sm"><p class="text-xs text-slate-500 dark:text-slate-400 mt-1">0 = igual al año anterior. Ej.: 5 sube cada mes un 5 %; -10 lo baja un 10 %.</p></div>
+                <p id="bud-copy-msg" class="hidden text-sm font-semibold text-rose-600 dark:text-rose-400" role="alert"></p>
+            </div>
+            <div class="flex justify-end gap-2 mt-5">
+                <button type="button" onclick="closeModal('modal-budget-copy')" class="px-4 py-2 rounded-lg text-sm font-semibold border border-slate-200 dark:border-slate-600 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 transition">Cancelar</button>
+                <button type="button" onclick="applyBudgetCopy()" id="bud-copy-apply" class="px-5 py-2 rounded-lg text-sm font-semibold bg-blue-600 hover:bg-blue-700 text-white transition disabled:opacity-60">Copiar</button>
+            </div>
+        </div>
+    </div>
     <div id="modal-bank-account" class="fixed inset-0 z-50 flex items-center justify-center glass-overlay hidden-section opacity-0">
         <div class="bg-white dark:bg-slate-800 rounded-2xl shadow-xl w-full max-w-lg p-8 max-h-[90vh] overflow-y-auto border-t-4 border-blue-500">
             <div class="flex items-start mb-4"><h3 class="text-xl font-bold dark:text-white" id="bank-account-title"><i class="fas fa-university text-blue-500 mr-2"></i>Abrir cuenta bancaria</h3><button type="button" onclick="closeModal('modal-bank-account')" class="ml-auto -mr-2 -mt-1 shrink-0 text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 p-2 rounded-lg transition" title="Cerrar" aria-label="Cerrar"><i class="fas fa-times sisdel-x-lg"></i></button></div>
@@ -1891,7 +1976,7 @@
             <div class="flex items-start mb-4"><h3 class="text-xl font-bold dark:text-white" id="title-modal-exp"><i class="fas fa-arrow-up text-rose-500 mr-2"></i>Gasto</h3><button type="button" onclick="closeModal('modal-expense')" class="ml-auto -mr-2 -mt-1 shrink-0 text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 p-2 rounded-lg transition" title="Cerrar" aria-label="Cerrar"><i class="fas fa-times sisdel-x-lg"></i></button></div>
             <form onsubmit="handleTransactionSubmit(event, 'expense')"><div class="space-y-4">
                 <select id="exp-resident" class="w-full px-4 py-2 bg-slate-50 dark:bg-slate-700 dark:text-white border border-slate-200 dark:border-slate-600 rounded-lg"><option value="">(Fondo Común / General)</option></select>
-                <input type="number" step="0.01" min="0.01" id="exp-amount" class="w-full px-4 py-2 bg-slate-50 dark:bg-slate-700 dark:text-white border border-slate-200 dark:border-slate-600 rounded-lg" required placeholder="Monto">
+                <input type="number" step="0.01" min="0.01" id="exp-amount" oninput="updateExpenseBudgetHint()" class="w-full px-4 py-2 bg-slate-50 dark:bg-slate-700 dark:text-white border border-slate-200 dark:border-slate-600 rounded-lg" required placeholder="Monto">
                 <!-- Categoría: autocomplete con sugerencias inteligentes.
                      Antes era un <select> con "Seleccione (Opcional)" + "Personalizar...".
                      Ahora el usuario escribe y el dropdown filtra en tiempo real.
@@ -1921,7 +2006,7 @@
                         autocomplete="off"
                         spellcheck="false"
                         required
-                        oninput="filterExpCategories()"
+                        oninput="filterExpCategories(); updateExpenseBudgetHint()"
                         onfocus="filterExpCategories()"
                         onblur="setTimeout(closeExpCategoryDropdown, 180)"
                         onkeydown="handleExpCategoryKey(event)"
@@ -1929,6 +2014,8 @@
                     <div id="exp-categ-dropdown"
                          class="hidden absolute z-30 left-0 right-0 mt-1 max-h-60 overflow-y-auto bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-600 rounded-lg shadow-xl"></div>
                 </div>
+                <!-- SISDEL: cuanto va del presupuesto del mes de esta categoria (solo informa; no impide guardar el gasto) -->
+                <div id="exp-budget-hint" class="hidden -mt-2 px-3 py-2 rounded-lg text-xs border" role="status" aria-live="polite"></div>
                 <div class="border-t border-slate-200 dark:border-slate-700 pt-4 mt-2">
                     <label class="block text-xs font-bold text-slate-400 uppercase mb-2"><i class="fas fa-file-alt mr-1"></i>Documento de Pago</label>
                     <input type="text" id="exp-receipt-num" class="w-full px-4 py-2 bg-slate-50 dark:bg-slate-700 dark:text-white border border-slate-200 dark:border-slate-600 rounded-lg mb-3" placeholder="No. de Documento (Opcional)" autocomplete="off">
@@ -3312,7 +3399,7 @@
 
         // ========== NAVIGATION ==========
         function navigate(v) {
-            ['dashboard', 'residents', 'chats', 'accounting', 'banks', 'reports', 'settings'].forEach(x => {
+            ['dashboard', 'residents', 'chats', 'accounting', 'banks', 'budget', 'reports', 'settings'].forEach(x => {
                 document.getElementById(`view-${x}`).classList.add('hidden-section');
                 document.getElementById(`indicator-${x}`).classList.add('hidden', 'opacity-0');
                 document.getElementById(`nav-${x}`).className = 'nav-item flex items-center space-x-3 px-3 py-2.5 text-slate-400 hover:text-slate-200 hover:bg-slate-800 rounded-lg transition relative group';
@@ -3323,14 +3410,17 @@
             const s = Store.get('settings');
             // SISDEL: el menu Bancos solo aparece si hay bancos (SISDEL con el privilegio de verlos)
             if (!sisdelBanks()) document.getElementById('nav-banks').classList.add('hidden');
+            // SISDEL: el menu Presupuesto solo aparece si hay presupuesto (SISDEL con el privilegio de verlo)
+            if (!sisdelBudgetApi()) document.getElementById('nav-budget').classList.add('hidden');
             // SISDEL: el menu Chats WhatsApp solo aparece con el chat (SISDEL con el privilegio); su numero = chats sin leer
             if (!sisdelChatsApi()) document.getElementById('nav-chats').classList.add('hidden');
             else ensureChatsSubscription();
-            const titles = { dashboard: 'Dashboard', residents: 'Residentes', chats: 'Chats WhatsApp', accounting: 'Contabilidad', banks: 'Bancos', reports: 'Reportes', settings: 'Configuración' };
+            const titles = { dashboard: 'Dashboard', residents: 'Residentes', chats: 'Chats WhatsApp', accounting: 'Contabilidad', banks: 'Bancos', budget: 'Presupuesto', reports: 'Reportes', settings: 'Configuración' };
             document.getElementById('page-title').innerText = titles[v];
             currentView = v;
             if (v === 'dashboard') { renderDashboard(); renderBankDashboard(); }
             if (v === 'banks') initBanks();
+            if (v === 'budget') initBudget();
             if (v === 'chats') initChats();
             else stopChatMessages();
             if (v === 'residents') renderResidents();
@@ -3808,6 +3898,421 @@
             if (!openMyWhatsApp(phone, text)) return;
             if (input) input.value = '';
             showToast(`Se abrió ${remManualDest === 'app' ? 'WhatsApp' : 'WhatsApp Web'}${text ? ' con el mensaje' : ''}: pulse Enviar allá. Sale de su número y no queda en este chat.`);
+        }
+
+        // ========== SISDEL: PRESUPUESTO ANUAL Y MENSUAL ==========
+        // Pedido del usuario el 2026-11-30: el modulo de Presupuesto de MULTISYS, en OIKOS, anual y mensual. Datos:
+        // window.parent.sisdelPresupuesto (finanzas-presupuesto.js, en finanzas.html): las lineas del presupuesto en tiempo real
+        // (una por categoria de gasto y año, con sus 12 meses; el presupuesto del año es la suma de los meses). Calculos:
+        // SisdelPresupuesto (finanzas/sisdel-presupuesto.js). Lo gastado sale de los gastos vivos de OIKOS (Store), por su dia
+        // local y su categoria. Guardar lo exigen las reglas con finanzas.presupuesto_editar. Nada se borra: una linea que se
+        // quita queda sin uso y la bitacora guarda lo que valia.
+        // Con var y function (no let/const) y SIN valor inicial en las variables: OIKOS abre el tablero al arrancar, antes de
+        // llegar a estas lineas, y la tarjeta del presupuesto ya las usa (un valor inicial borraria lo que ya se hizo).
+        function sisdelBudgetApi() {
+            try {
+                return typeof SisdelPresupuesto !== 'undefined' && window.parent && window.parent !== window && window.parent.sisdelPresupuesto && window.parent.sisdelPresupuesto.available ? window.parent.sisdelPresupuesto : null;
+            } catch (e) { return null; }
+        }
+        var budView;
+        var budYear;
+        var budMonth;
+        var budUnsubscribe;
+        var budEdit;
+        function budEsc(v) { return String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;'); }
+        function budMoney(amount) { const v = parseFloat(amount) || 0; return (v < 0 ? '-' : '') + formatMoney(Math.abs(v)); }
+        function budPct(p) { return !isFinite(p) ? '—' : (p > 999 ? '>999 %' : Math.round(p) + ' %'); }
+        function budCurrentYear() { return new Date().getFullYear(); }
+        function budDefaultMonth(year) { const now = new Date(); return year === now.getFullYear() ? now.getMonth() + 1 : (year < now.getFullYear() ? 12 : 1); }
+        function budData() {
+            const api = sisdelBudgetApi();
+            return { api, lines: api ? api.state.lines : [], txs: Store.get('transactions') || [], ready: !!(api && api.state.ready), error: api ? api.state.error : null, canEdit: !!(api && api.canEdit) };
+        }
+        // Colores del semaforo: verde (bajo control), amarillo (atencion), rojo (excedido), violeta (gasto sin presupuesto)
+        function budTone(status) {
+            if (status === 'green') return { bar: 'bg-emerald-500', badge: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300', text: 'text-emerald-600 dark:text-emerald-400', cell: 'bg-emerald-50 dark:bg-emerald-900/20', line: '#10b981' };
+            if (status === 'yellow') return { bar: 'bg-amber-500', badge: 'bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300', text: 'text-amber-600 dark:text-amber-400', cell: 'bg-amber-50 dark:bg-amber-900/20', line: '#f59e0b' };
+            if (status === 'red') return { bar: 'bg-rose-500', badge: 'bg-rose-100 text-rose-700 dark:bg-rose-900/40 dark:text-rose-300', text: 'text-rose-600 dark:text-rose-400', cell: 'bg-rose-50 dark:bg-rose-900/20', line: '#f43f5e' };
+            if (status === 'no_budget') return { bar: 'bg-violet-500', badge: 'bg-violet-100 text-violet-700 dark:bg-violet-900/40 dark:text-violet-300', text: 'text-violet-600 dark:text-violet-400', cell: 'bg-violet-50 dark:bg-violet-900/20', line: '#8b5cf6' };
+            return { bar: 'bg-slate-300 dark:bg-slate-600', badge: 'bg-slate-100 text-slate-600 dark:bg-slate-700 dark:text-slate-300', text: 'text-slate-500 dark:text-slate-400', cell: '', line: '#94a3b8' };
+        }
+        function budBadge(status) {
+            return `<span class="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-bold ${budTone(status).badge}">${budEsc(SisdelPresupuesto.STATUS_LABELS[status] || '')}</span>`;
+        }
+        function budBar(pct, status) {
+            return `<div class="h-2.5 rounded-full bg-slate-100 dark:bg-slate-700 overflow-hidden" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.min(100, Math.round(pct))}"><div class="h-full ${budTone(status).bar}" style="width:${status === 'no_budget' ? 100 : Math.max(0, Math.min(100, pct))}%"></div></div>`;
+        }
+        function budCard(label, value, sub, valueClass) {
+            return `<div class="bg-white dark:bg-slate-800 rounded-2xl shadow-sm border border-slate-100 dark:border-slate-700 p-5"><p class="text-xs font-semibold uppercase text-slate-500 dark:text-slate-400">${label}</p><div class="text-2xl font-black font-mono mt-1 ${valueClass || 'dark:text-white'}">${value}</div>${sub ? `<p class="text-xs text-slate-500 dark:text-slate-400 mt-1">${sub}</p>` : ''}</div>`;
+        }
+        // Se suscribe una sola vez a los cambios del presupuesto (otro equipo, el servidor): vuelve a pintar lo que se ve
+        function ensureBudgetSubscription() {
+            const api = sisdelBudgetApi();
+            if (!api || budUnsubscribe) return;
+            // Se marca antes: subscribe avisa de inmediato y ese aviso vuelve a pasar por aqui
+            budUnsubscribe = function () {};
+            budUnsubscribe = api.subscribe(() => refreshBudget());
+        }
+        function refreshBudget() {
+            if (!sisdelBudgetApi()) return;
+            if (currentView === 'budget') renderBudget();
+            if (currentView === 'dashboard') renderBudgetDashboard();
+        }
+        function initBudget() {
+            ensureBudgetSubscription();
+            if (!budYear) budYear = budCurrentYear();
+            if (!budMonth) budMonth = budDefaultMonth(budYear);
+            renderBudget();
+        }
+        function budYearChanged() { budYear = Number(document.getElementById('bud-year').value) || budCurrentYear(); budMonth = budDefaultMonth(budYear); renderBudget(); }
+        function budMonthChanged() { budMonth = Number(document.getElementById('bud-month').value) || 1; renderBudget(); }
+        function budSetView(v) { budView = v === 'year' ? 'year' : 'month'; renderBudget(); }
+
+        function renderBudget() {
+            const d = budData();
+            if (!d.api) return;
+            const P = SisdelPresupuesto;
+            if (!budYear) budYear = budCurrentYear();
+            if (!budMonth) budMonth = budDefaultMonth(budYear);
+            const view = budView === 'year' ? 'year' : 'month';
+            // Año y mes
+            const years = P.yearsOf(d.lines, d.txs, { dayKey: localDayKey });
+            if (years.indexOf(budYear) < 0) { years.push(budYear); years.sort((a, b) => b - a); }
+            const ySel = document.getElementById('bud-year');
+            const ySig = years.join(',');
+            if (ySel.dataset.sig !== ySig) { ySel.innerHTML = years.map(y => `<option value="${y}">${y}</option>`).join(''); ySel.dataset.sig = ySig; }
+            ySel.value = String(budYear);
+            const mSel = document.getElementById('bud-month');
+            if (!mSel.options.length) mSel.innerHTML = P.MONTHS.map((m, i) => `<option value="${i + 1}">${m}</option>`).join('');
+            mSel.value = String(budMonth);
+            document.getElementById('bud-month-wrap').classList.toggle('hidden', view === 'year');
+            // Pestanas Mensual / Anual
+            const on = 'bg-blue-600 text-white', off = 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700';
+            const tm = document.getElementById('bud-tab-month'), ty = document.getElementById('bud-tab-year');
+            tm.className = `px-4 py-2 text-sm font-semibold transition ${view === 'month' ? on : off}`;
+            ty.className = `px-4 py-2 text-sm font-semibold transition border-l border-slate-200 dark:border-slate-600 ${view === 'year' ? on : off}`;
+            tm.setAttribute('aria-selected', view === 'month' ? 'true' : 'false');
+            ty.setAttribute('aria-selected', view === 'year' ? 'true' : 'false');
+            document.getElementById('btn-bud-edit').classList.toggle('hidden', !d.canEdit);
+            document.getElementById('btn-bud-copy').classList.toggle('hidden', !d.canEdit);
+            const status = document.getElementById('bud-status');
+            const note = d.error || (!d.ready ? 'Cargando el presupuesto...' : '');
+            status.textContent = note;
+            status.classList.toggle('hidden', !note);
+            if (view === 'year') renderBudgetYear(d, P); else renderBudgetMonth(d, P);
+        }
+        function budEmptyState(d) {
+            const has = SisdelPresupuesto.yearLines(d.lines, budYear).length > 0;
+            const hint = has ? 'Este período no tiene presupuesto ni gastos.' : `El ${budYear} todavía no tiene presupuesto.${d.canEdit ? ' Pulse «Editar presupuesto» para definirlo, o «Copiar otro año» para empezar con el de otro año.' : ' Pídale a quien administra que lo defina.'}`;
+            return `<div class="bg-white dark:bg-slate-800 rounded-2xl border border-dashed border-slate-300 dark:border-slate-600 p-8 text-center text-sm text-slate-500 dark:text-slate-400"><i class="fas fa-bullseye text-3xl text-slate-300 dark:text-slate-600 mb-3"></i><p>${budEsc(hint)}</p></div>`;
+        }
+        function budCategoryCard(r, canEdit) {
+            const tone = budTone(r.status);
+            let line;
+            if (r.status === 'no_budget') line = `Gasto sin presupuesto${canEdit ? ': defina un tope en «Editar presupuesto»' : ''}`;
+            else if (r.over > 0) line = `Excedido en ${budMoney(r.over)}`;
+            else line = `Disponible: ${budMoney(r.remaining)}`;
+            return `<div class="bg-white dark:bg-slate-800 rounded-2xl shadow-sm border border-slate-100 dark:border-slate-700 p-5" style="border-left:4px solid ${tone.line}">
+                <div class="flex items-start justify-between gap-2"><h4 class="font-semibold dark:text-white break-words min-w-0">${budEsc(r.name)}</h4>${budBadge(r.status)}</div>
+                <div class="mt-3">${budBar(r.pct, r.status)}</div>
+                <div class="mt-2 flex items-baseline justify-between gap-2 text-sm"><span class="font-mono dark:text-white">${budMoney(r.spent)} <span class="text-slate-400">de ${budMoney(r.budget)}</span></span><span class="font-semibold ${tone.text}">${r.status === 'no_budget' ? '' : budPct(r.pct)}</span></div>
+                <p class="text-xs mt-1 ${r.over > 0 || r.status === 'no_budget' ? tone.text : 'text-slate-500 dark:text-slate-400'}">${budEsc(line)}</p>
+            </div>`;
+        }
+        function budCounts(t) {
+            return `${t.red} excedida${t.red === 1 ? '' : 's'} · ${t.yellow} con atención · ${t.green} bajo control${t.noBudget ? ` · ${t.noBudget} sin presupuesto` : ''}`;
+        }
+        // Vista MENSUAL: un mes contra lo gastado ese mes
+        function renderBudgetMonth(d, P) {
+            const cmp = P.compareMonth(d.lines, d.txs, budYear, budMonth, { dayKey: localDayKey });
+            const t = cmp.totals;
+            const tone = budTone(t.status);
+            const monthName = P.MONTHS[budMonth - 1];
+            document.getElementById('bud-summary').innerHTML = [
+                budCard(`Presupuestado en ${budEsc(monthName)}`, budMoney(t.budget)),
+                budCard('Gastado', budMoney(t.spent), t.budget > 0 ? `${budPct(t.pct)} de lo presupuestado` : ''),
+                t.over > 0 ? budCard('Excedido', budMoney(t.over), '', tone.text) : budCard('Disponible', budMoney(t.remaining), '', t.budget > 0 ? tone.text : 'dark:text-white'),
+                budCard('Semáforo', budBadge(t.status), budCounts(t))
+            ].join('');
+            document.getElementById('bud-body').innerHTML = cmp.rows.length
+                ? `<div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">${cmp.rows.map(r => budCategoryCard(r, d.canEdit)).join('')}</div>`
+                : budEmptyState(d);
+        }
+        // Vista ANUAL: el año contra lo gastado, el acumulado a la fecha y cada mes
+        function renderBudgetYear(d, P) {
+            const cmp = P.compareYear(d.lines, d.txs, budYear, { dayKey: localDayKey });
+            const t = cmp.totals;
+            const through = cmp.through;
+            const ytdTone = budTone(t.ytdStatus);
+            const dateName = through > 0 ? P.MONTHS[through - 1] : '';
+            document.getElementById('bud-summary').innerHTML = [
+                budCard(`Presupuesto del ${budYear}`, budMoney(t.budget), 'La suma de los 12 meses'),
+                budCard('Gastado en el año', budMoney(t.spent), t.budget > 0 ? `${budPct(t.pct)} del presupuesto del año` : ''),
+                through > 0
+                    ? budCard(`Gastado a la fecha (hasta ${budEsc(dateName)})`, budMoney(t.ytdSpent), `de ${budMoney(t.ytdBudget)} presupuestados hasta ese mes${t.ytdBudget > 0 ? ' · ' + budPct(t.ytdPct) : ''}`, ytdTone.text)
+                    : budCard('Gastado a la fecha', budMoney(0), `El ${budYear} todavía no empieza`),
+                budCard('Semáforo a la fecha', budBadge(through > 0 ? t.ytdStatus : 'empty'), through > 0 ? budCounts({ red: cmp.rows.filter(r => r.ytdStatus === 'red').length, yellow: cmp.rows.filter(r => r.ytdStatus === 'yellow').length, green: cmp.rows.filter(r => r.ytdStatus === 'green').length, noBudget: cmp.rows.filter(r => r.ytdStatus === 'no_budget').length }) : '')
+            ].join('');
+            if (!cmp.rows.length) { document.getElementById('bud-body').innerHTML = budEmptyState(d); return; }
+            const th = 'px-3 py-2 text-right whitespace-nowrap', thl = 'px-3 py-2 text-left whitespace-nowrap';
+            const catRows = cmp.rows.map(r => {
+                const tn = budTone(r.ytdStatus);
+                return `<tr><td class="px-3 py-2 font-medium dark:text-white">${budEsc(r.name)}</td><td class="${th} font-mono">${budMoney(r.budget)}</td><td class="${th} font-mono">${budMoney(r.spent)}</td><td class="${th} font-mono ${r.over > 0 ? 'text-rose-600 dark:text-rose-400' : ''}">${r.over > 0 ? '-' + budMoney(r.over) : budMoney(r.remaining)}</td><td class="${th} font-mono">${budMoney(r.ytdBudget)}</td><td class="${th} font-mono">${budMoney(r.ytdSpent)}</td><td class="${th} font-mono ${tn.text}">${r.ytdStatus === 'no_budget' ? '—' : budPct(r.ytdPct)}</td><td class="${thl}">${through > 0 ? budBadge(r.ytdStatus) : ''}</td></tr>`;
+            }).join('');
+            const totalRow = `<tr class="bg-slate-50 dark:bg-slate-700/50 font-bold"><td class="px-3 py-2 dark:text-white">Total</td><td class="${th} font-mono">${budMoney(t.budget)}</td><td class="${th} font-mono">${budMoney(t.spent)}</td><td class="${th} font-mono">${t.over > 0 ? '-' + budMoney(t.over) : budMoney(t.remaining)}</td><td class="${th} font-mono">${budMoney(t.ytdBudget)}</td><td class="${th} font-mono">${budMoney(t.ytdSpent)}</td><td class="${th} font-mono ${ytdTone.text}">${t.ytdBudget > 0 ? budPct(t.ytdPct) : '—'}</td><td class="${thl}">${through > 0 ? budBadge(t.ytdStatus) : ''}</td></tr>`;
+            const head = 'text-[11px] uppercase tracking-wider text-slate-600 dark:text-slate-300 bg-slate-50 dark:bg-slate-700/50';
+            const table1 = `<div class="bg-white dark:bg-slate-800 rounded-2xl shadow-sm border border-slate-100 dark:border-slate-700 overflow-hidden"><div class="px-5 pt-4"><h3 class="font-semibold dark:text-white">Por categoría</h3><p class="text-xs text-slate-500 dark:text-slate-400">«A la fecha» compara lo gastado con lo presupuestado de enero${through > 1 ? ' a ' + budEsc(dateName.toLowerCase()) : ''}${through === 0 ? ' (el año todavía no empieza)' : ''}.</p></div><div class="overflow-x-auto mt-3"><table class="w-full text-sm"><thead class="${head}"><tr><th class="${thl}">Categoría</th><th class="${th}">Presupuesto del año</th><th class="${th}">Gastado</th><th class="${th}">Disponible</th><th class="${th}">Presupuesto a la fecha</th><th class="${th}">Gastado a la fecha</th><th class="${th}">% a la fecha</th><th class="${thl}">Estado</th></tr></thead><tbody class="divide-y divide-slate-200 dark:divide-slate-600 text-slate-700 dark:text-slate-200">${catRows}${totalRow}</tbody></table></div></div>`;
+            // Mes a mes: lo gastado de cada mes (y debajo lo presupuestado), coloreado por el semaforo del mes
+            const cell = (b, s, i) => {
+                const started = i < through;
+                const st = (started || s > 0) ? P.statusOf(b, s) : 'empty';
+                const tn = budTone(st);
+                if (b === 0 && s === 0) return `<td class="px-2 py-2 text-right text-slate-300 dark:text-slate-600">·</td>`;
+                return `<td class="px-2 py-2 text-right whitespace-nowrap ${st !== 'empty' ? tn.cell : ''}"><div class="font-mono ${st !== 'empty' ? tn.text : 'text-slate-500 dark:text-slate-400'} font-semibold">${s !== 0 ? budMoney(s) : (started ? budMoney(0) : '')}</div><div class="font-mono text-[10px] text-slate-400">${b > 0 ? 'de ' + budMoney(b) : 'sin tope'}</div></td>`;
+            };
+            const monthRows = cmp.rows.map(r => `<tr><td class="px-3 py-2 font-medium dark:text-white whitespace-nowrap">${budEsc(r.name)}</td>${r.budgetMonths.map((b, i) => cell(b, r.spentMonths[i], i)).join('')}</tr>`).join('');
+            const monthTotal = `<tr class="bg-slate-50 dark:bg-slate-700/50 font-bold"><td class="px-3 py-2 dark:text-white">Total</td>${cmp.monthBudget.map((b, i) => cell(b, cmp.monthSpent[i], i)).join('')}</tr>`;
+            const table2 = `<div class="bg-white dark:bg-slate-800 rounded-2xl shadow-sm border border-slate-100 dark:border-slate-700 overflow-hidden"><div class="px-5 pt-4"><h3 class="font-semibold dark:text-white">Mes a mes</h3><p class="text-xs text-slate-500 dark:text-slate-400">Cada casilla muestra lo gastado y, debajo, lo presupuestado del mes. Verde: bajo control · amarillo: atención · rojo: excedido · violeta: gasto sin presupuesto.</p></div><div class="overflow-x-auto mt-3"><table class="w-full text-sm"><thead class="${head}"><tr><th class="${thl}">Categoría</th>${P.MONTHS_SHORT.map(m => `<th class="px-2 py-2 text-right">${m}</th>`).join('')}</tr></thead><tbody class="divide-y divide-slate-200 dark:divide-slate-600 text-slate-700 dark:text-slate-200">${monthRows}${monthTotal}</tbody></table></div></div>`;
+            document.getElementById('bud-body').innerHTML = table1 + table2;
+        }
+
+        // Tarjeta del Dashboard: el presupuesto del mes y lo acumulado del año (solo si el año en curso tiene presupuesto)
+        function renderBudgetDashboard() {
+            const el = document.getElementById('dash-budget');
+            if (!el) return;
+            const d = budData();
+            // Suscrito siempre que haya presupuesto: al abrir OIKOS las lineas todavia no llegaron y la tarjeta aparece cuando llegan
+            if (d.api) ensureBudgetSubscription();
+            const P = typeof SisdelPresupuesto !== 'undefined' ? SisdelPresupuesto : null;
+            const now = new Date();
+            const year = now.getFullYear(), month = now.getMonth() + 1;
+            if (!d.api || !P || !P.yearLines(d.lines, year).length) { el.classList.add('hidden'); el.innerHTML = ''; return; }
+            const m = P.compareMonth(d.lines, d.txs, year, month, { dayKey: localDayKey }).totals;
+            const y = P.compareYear(d.lines, d.txs, year, { dayKey: localDayKey }).totals;
+            const block = (title, t, spent, budget, status, pct) => `<div class="min-w-0"><div class="flex items-center justify-between gap-2"><p class="text-xs font-semibold uppercase text-slate-500 dark:text-slate-400">${title}</p>${budBadge(status)}</div><p class="mt-1 font-mono text-lg font-black dark:text-white">${budMoney(spent)} <span class="text-sm font-semibold text-slate-400">de ${budMoney(budget)}</span></p><div class="mt-2">${budBar(pct, status)}</div><p class="text-xs mt-1 text-slate-500 dark:text-slate-400">${budget > 0 ? budPct(pct) + ' usado' : 'Sin presupuesto'}${t.over > 0 ? ` · excedido en ${budMoney(t.over)}` : ''}</p></div>`;
+            el.classList.remove('hidden');
+            el.innerHTML = `<div class="bg-white dark:bg-slate-800 rounded-2xl shadow-sm border border-slate-100 dark:border-slate-700 p-6 hover:shadow-md transition"><div class="flex items-center gap-2 mb-4"><i class="fas fa-bullseye text-blue-500"></i><h3 class="text-lg font-semibold text-slate-900 dark:text-white">Presupuesto de gastos</h3><span class="ml-auto text-xs text-blue-600 dark:text-blue-400 font-semibold">Ver el presupuesto <i class="fas fa-arrow-right ml-1"></i></span></div><div class="grid grid-cols-1 md:grid-cols-2 gap-6">${block(budEsc(P.MONTHS[month - 1]) + ' ' + year, m, m.spent, m.budget, m.status, m.pct)}${block('Acumulado a la fecha del ' + year, y, y.ytdSpent, y.ytdBudget, y.ytdStatus, y.ytdPct)}</div>${m.red > 0 ? `<p class="mt-3 text-xs font-semibold text-rose-600 dark:text-rose-400"><i class="fas fa-exclamation-triangle mr-1"></i>${m.red} categoría${m.red === 1 ? '' : 's'} excedida${m.red === 1 ? '' : 's'} este mes</p>` : ''}</div>`;
+        }
+
+        // Aviso en el formulario de Gasto: lo gastado del mes en la categoria escrita contra su presupuesto, con este gasto.
+        // Solo informa (nunca impide guardar) y solo aparece si el año tiene presupuesto y el usuario puede verlo.
+        function updateExpenseBudgetHint() {
+            const el = document.getElementById('exp-budget-hint');
+            if (!el) return;
+            const hide = () => { el.classList.add('hidden'); el.textContent = ''; };
+            const d = budData();
+            const input = document.getElementById('exp-concept-input');
+            const concept = input ? String(input.value || '').replace(/\s+/g, ' ').trim() : '';
+            if (!d.api || !concept || typeof SisdelPresupuesto === 'undefined') return hide();
+            const P = SisdelPresupuesto;
+            const now = new Date();
+            const year = now.getFullYear(), month = now.getMonth() + 1;
+            if (!P.yearLines(d.lines, year).length) return hide();
+            const key = P.categoryKey(concept);
+            if (!key) return hide();
+            const row = P.compareMonth(d.lines, d.txs, year, month, { dayKey: localDayKey }).rows.find(r => r.key === key);
+            const amount = parseFloat(document.getElementById('exp-amount').value) || 0;
+            const budget = row ? row.budget : 0, spent = row ? row.spent : 0;
+            const after = spent + amount;
+            const status = P.statusOf(budget, after);
+            const tone = budTone(budget > 0 ? status : 'no_budget');
+            const monthName = P.MONTHS[month - 1].toLowerCase();
+            let text;
+            if (budget <= 0) text = `«${concept}» no tiene presupuesto en ${monthName}${spent > 0 ? ` y ya lleva ${budMoney(spent)} gastados` : ''}.`;
+            else {
+                text = `Presupuesto de ${monthName}: ${budMoney(spent)} gastados de ${budMoney(budget)}.`;
+                if (amount > 0) text += after > budget ? ` Con este gasto se pasa ${budMoney(after - budget)} (${budPct(P.percentOf(budget, after))}).` : ` Con este gasto llega a ${budPct(P.percentOf(budget, after))} y quedan ${budMoney(budget - after)}.`;
+            }
+            el.className = `-mt-2 px-3 py-2 rounded-lg text-xs border font-semibold ${tone.badge} border-transparent`;
+            el.textContent = text;
+        }
+
+        // ── Ventana "Editar presupuesto" ──
+        function budGrandTotal() { return budEdit ? budEdit.lines.reduce((a, l) => a + SisdelPresupuesto.annualOf(l), 0) : 0; }
+        function budPaintTotal() {
+            const el = document.getElementById('bud-edit-total');
+            if (el && budEdit) el.textContent = budMoney(Math.round(budGrandTotal() * 100) / 100);
+        }
+        function budPaintEdit() {
+            if (!budEdit) return;
+            const P = SisdelPresupuesto;
+            const box = document.getElementById('bud-edit-lines');
+            const input = 'w-full px-2.5 py-1.5 bg-white dark:bg-slate-700 dark:text-white border border-slate-200 dark:border-slate-600 rounded-lg outline-none text-sm focus:ring-2 focus:ring-blue-500';
+            const label = 'block text-[10px] font-semibold uppercase text-slate-500 dark:text-slate-400 mb-0.5';
+            if (!budEdit.lines.length) {
+                box.innerHTML = `<div class="rounded-xl border border-dashed border-slate-300 dark:border-slate-600 p-6 text-center text-sm text-slate-500 dark:text-slate-400">Todavía no hay categorías. Agregue una arriba, o pulse «Agregar las que ya tienen gasto».</div>`;
+            } else {
+                box.innerHTML = budEdit.lines.map((l, i) => {
+                    const total = P.annualOf(l);
+                    return `<div class="rounded-xl border border-slate-200 dark:border-slate-700 p-3 bg-slate-50/60 dark:bg-slate-900/30">
+                        <div class="flex flex-wrap items-end gap-2">
+                            <div class="flex-1 min-w-[12rem]"><label class="${label}" for="bud-name-${i}">Categoría</label><input id="bud-name-${i}" value="${budEsc(l.name)}" maxlength="80" list="bud-categories" autocomplete="off" oninput="budEditName(${i}, this.value)" class="${input} font-semibold"></div>
+                            <div class="w-44"><label class="${label}" for="bud-tot-${i}">Total del año</label><input id="bud-tot-${i}" type="number" step="0.01" min="0" inputmode="decimal" value="${total || ''}" placeholder="0.00" oninput="budEditTotal(${i}, this.value)" class="${input} font-mono"></div>
+                            <button type="button" onclick="budRemoveLine(${i})" title="Quitar esta categoría" aria-label="Quitar esta categoría" class="mb-0.5 p-2 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-900/20 transition"><i class="fas fa-trash"></i></button>
+                        </div>
+                        <div class="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-6 gap-2 mt-3">${P.MONTHS_SHORT.map((m, k) => `<div><label class="${label}" for="bud-m-${i}-${k}">${m}</label><input id="bud-m-${i}-${k}" type="number" step="0.01" min="0" inputmode="decimal" value="${l.months[k] || ''}" placeholder="0" oninput="budEditMonth(${i}, ${k}, this.value)" class="${input} font-mono"></div>`).join('')}</div>
+                    </div>`;
+                }).join('');
+            }
+            budPaintTotal();
+        }
+        function budEditMark() { if (budEdit) budEdit.dirty = true; const msg = document.getElementById('bud-edit-msg'); if (msg) msg.classList.add('hidden'); }
+        function budEditName(i, v) { if (!budEdit || !budEdit.lines[i]) return; budEdit.lines[i].name = v; budEditMark(); }
+        // El total del año se reparte parejo en los 12 meses (los centavos que sobran van a los primeros meses)
+        function budEditTotal(i, v) {
+            if (!budEdit || !budEdit.lines[i]) return;
+            const months = SisdelPresupuesto.splitYear(v);
+            budEdit.lines[i].months = months;
+            months.forEach((m, k) => { const f = document.getElementById(`bud-m-${i}-${k}`); if (f) f.value = m || ''; });
+            budEditMark(); budPaintTotal();
+        }
+        // Cada mes se escribe aparte y el total del año se suma solo
+        function budEditMonth(i, k, v) {
+            if (!budEdit || !budEdit.lines[i]) return;
+            budEdit.lines[i].months[k] = SisdelPresupuesto.money(v);
+            const total = SisdelPresupuesto.annualOf(budEdit.lines[i]);
+            const f = document.getElementById(`bud-tot-${i}`);
+            if (f) f.value = total || '';
+            budEditMark(); budPaintTotal();
+        }
+        function budRemoveLine(i) {
+            if (!budEdit || !budEdit.lines[i]) return;
+            budEdit.lines.splice(i, 1);
+            budEditMark(); budPaintEdit();
+        }
+        function budEditError(text) {
+            const msg = document.getElementById('bud-edit-msg');
+            msg.textContent = text || '';
+            msg.classList.toggle('hidden', !text);
+        }
+        function budAddLine() {
+            if (!budEdit) return;
+            const P = SisdelPresupuesto;
+            const input = document.getElementById('bud-add-name');
+            const name = String(input.value || '').replace(/\s+/g, ' ').trim();
+            if (!name) { budEditError('Escriba el nombre de la categoría.'); input.focus(); return; }
+            const key = P.categoryKey(name);
+            if (!key) { budEditError('Ese nombre no es válido: use letras o números.'); input.focus(); return; }
+            if (budEdit.lines.some(l => P.categoryKey(l.name) === key)) { budEditError(`La categoría "${name}" ya está en la lista.`); input.focus(); return; }
+            budEdit.lines.push({ name, months: Array(12).fill(0) });
+            input.value = '';
+            budEditMark(); budPaintEdit();
+            const f = document.getElementById(`bud-tot-${budEdit.lines.length - 1}`);
+            if (f) f.focus();
+        }
+        // Las categorias en las que ya se gasto este año y todavia no tienen linea (para ponerles su tope)
+        function budAddSpent() {
+            if (!budEdit) return;
+            const P = SisdelPresupuesto;
+            const have = new Set(budEdit.lines.map(l => P.categoryKey(l.name)));
+            let added = 0;
+            P.spendByCategory(Store.get('transactions') || [], budEdit.year, { dayKey: localDayKey }).forEach((cat, key) => {
+                if (have.has(key) || cat.total === 0) return;
+                budEdit.lines.push({ name: cat.name, months: Array(12).fill(0) });
+                have.add(key); added++;
+            });
+            if (!added) { showToast(`No hay categorías con gasto en ${budEdit.year} que no estén ya en la lista.`); return; }
+            budEditMark(); budPaintEdit();
+            showToast(`Se agregaron ${added} categoría${added === 1 ? '' : 's'} con gasto: falta escribir su presupuesto.`);
+        }
+        function openBudgetEditor() {
+            const d = budData();
+            if (!d.api || !d.canEdit) return;
+            const P = SisdelPresupuesto;
+            const year = budYear || budCurrentYear();
+            budEdit = { year, lines: P.yearLines(d.lines, year).map(l => ({ name: l.name, months: P.cleanMonths(l.months) })), dirty: false, saving: false };
+            document.getElementById('bud-edit-title').innerHTML = `<i class="fas fa-bullseye text-blue-500 mr-2"></i>Presupuesto de ${year}`;
+            document.getElementById('bud-categories').innerHTML = (typeof getAllExpCategories === 'function' ? getAllExpCategories() : []).map(c => `<option value="${budEsc(c)}"></option>`).join('');
+            document.getElementById('bud-add-name').value = '';
+            budEditError('');
+            budPaintEdit();
+            openModal('modal-budget-edit');
+        }
+        function budCanClose() { return !budEdit || !budEdit.dirty || confirm('Hay cambios sin guardar. ¿Cerrar sin guardarlos?'); }
+        // Cierra el editor ya guardado (sin preguntar)
+        function closeBudgetEditor() {
+            if (budEdit) budEdit.dirty = false;
+            closeModal('modal-budget-edit');
+        }
+        async function saveBudget() {
+            if (!budEdit || budEdit.saving) return;
+            const d = budData();
+            if (!d.api || !d.canEdit) return;
+            const P = SisdelPresupuesto;
+            const seen = new Set();
+            const wanted = [];
+            for (const l of budEdit.lines) {
+                const name = String(l.name || '').replace(/\s+/g, ' ').trim();
+                if (!name) { budEditError('Hay una categoría sin nombre.'); return; }
+                const key = P.categoryKey(name);
+                if (!key) { budEditError(`"${name}" no es un nombre válido: use letras o números.`); return; }
+                if (seen.has(key)) { budEditError(`La categoría "${name}" está repetida.`); return; }
+                seen.add(key);
+                wanted.push({ name, months: P.cleanMonths(l.months) });
+            }
+            const btn = document.getElementById('bud-edit-save');
+            budEdit.saving = true; btn.disabled = true;
+            budEditError('');
+            try {
+                const year = budEdit.year;
+                const r = await d.api.saveYear(year, wanted);
+                budYear = year;
+                closeBudgetEditor();
+                showToast(r.changed ? 'Presupuesto guardado.' : 'No había cambios que guardar.');
+                if (currentView === 'budget') renderBudget();
+            } catch (e) {
+                console.error('presupuesto: no se pudo guardar', e);
+                budEditError(e && e.code === 'permission-denied' ? 'No tiene permiso para cambiar el presupuesto.' : ((e && e.message) || 'No se pudo guardar. Revise su conexión e intente de nuevo.'));
+            } finally {
+                if (budEdit) budEdit.saving = false;
+                btn.disabled = false;
+            }
+        }
+
+        // ── Ventana "Copiar otro año" ──
+        function openBudgetCopy() {
+            const d = budData();
+            if (!d.api || !d.canEdit) return;
+            const P = SisdelPresupuesto;
+            const year = budYear || budCurrentYear();
+            const sources = [];
+            const seen = new Set();
+            d.lines.forEach(l => { const y = Number(l.year); if (l.active !== false && y && y !== year && !seen.has(y)) { seen.add(y); sources.push(y); } });
+            sources.sort((a, b) => b - a);
+            if (!sources.length) { showToast('Ningún otro año tiene presupuesto para copiar.'); return; }
+            const sel = document.getElementById('bud-copy-from');
+            sel.innerHTML = sources.map(y => `<option value="${y}">${y} (${budEsc(budMoney(P.yearLines(d.lines, y).reduce((a, l) => a + P.annualOf(l), 0)))} en el año)</option>`).join('');
+            sel.value = String(sources.indexOf(year - 1) >= 0 ? year - 1 : sources[0]);
+            document.getElementById('bud-copy-pct').value = '0';
+            document.getElementById('bud-copy-title').innerHTML = `<i class="fas fa-copy text-blue-500 mr-2"></i>Empezar el presupuesto de ${year}`;
+            document.getElementById('bud-copy-help').textContent = `Se copian las categorías y los 12 meses al presupuesto de ${year}. Si ${year} ya tiene categorías no se tocan: solo se agregan las que le faltan.`;
+            const msg = document.getElementById('bud-copy-msg');
+            msg.textContent = ''; msg.classList.add('hidden');
+            openModal('modal-budget-copy');
+        }
+        async function applyBudgetCopy() {
+            const d = budData();
+            if (!d.api || !d.canEdit) return;
+            const msg = document.getElementById('bud-copy-msg');
+            const from = Number(document.getElementById('bud-copy-from').value);
+            const pct = parseFloat(document.getElementById('bud-copy-pct').value);
+            const fail = (t) => { msg.textContent = t; msg.classList.remove('hidden'); };
+            if (!from) { fail('Elija el año que quiere copiar.'); return; }
+            if (!isFinite(pct) || pct < -90 || pct > 500) { fail('El aumento o la rebaja debe estar entre -90 y 500 %.'); return; }
+            const year = budYear || budCurrentYear();
+            const btn = document.getElementById('bud-copy-apply');
+            btn.disabled = true; msg.classList.add('hidden');
+            try {
+                const r = await d.api.copyFrom(from, year, pct);
+                closeModal('modal-budget-copy');
+                showToast(r.added ? `Se agregaron ${r.added} categoría${r.added === 1 ? '' : 's'} de ${from} al presupuesto de ${year}.` : `El presupuesto de ${year} ya tenía todas las categorías de ${from}.`);
+                if (currentView === 'budget') renderBudget();
+            } catch (e) {
+                console.error('presupuesto: no se pudo copiar', e);
+                fail(e && e.code === 'permission-denied' ? 'No tiene permiso para cambiar el presupuesto.' : ((e && e.message) || 'No se pudo copiar. Revise su conexión e intente de nuevo.'));
+            } finally {
+                btn.disabled = false;
+            }
         }
 
         // ========== SISDEL: BANCOS ==========
@@ -4295,6 +4800,7 @@
             document.getElementById('dash-income').innerText = formatMoney(inc);
             document.getElementById('dash-expenses').innerText = formatMoney(exp);
             renderChart(txs);
+            renderBudgetDashboard();   // SISDEL: el presupuesto del mes se actualiza con cada gasto
         }
 
         // SISDEL: Ingresos, egresos y saldo por mes, UNA GRAFICA POR MES (pedido del usuario, 2026-11-30: "graficas en barras
@@ -7936,6 +8442,7 @@
             const input = document.getElementById('exp-concept-input');
             input.value = cat;
             closeExpCategoryDropdown();
+            updateExpenseBudgetHint();   // SISDEL: el presupuesto de la categoria elegida
             // Avanza al siguiente campo (número de documento) — UX rápido.
             const nextField = document.getElementById('exp-receipt-num');
             if (nextField) nextField.focus();
@@ -8073,6 +8580,7 @@
         const SISDEL_REPORT_NAMES = {
             income: 'Ingresos por período',
             'expense-cat': 'Gastos por período y categoría',
+            budget: 'Gastos contra el presupuesto',
             'month-balance': 'Ingresos, egresos y saldo por mes',
             morosos: 'Morosos y meses adeudados',
             'mora-list': 'Listado de vecinos con morosidad',
@@ -8151,6 +8659,9 @@
             if (periodWrap) periodWrap.style.display = showPeriod ? '' : 'none';
             if (periodWrapTo) periodWrapTo.style.display = showPeriod ? '' : 'none';
             // SISDEL: el Listado general de propietarios trae sus propios filtros (periodo por meses, fase, orden y a quienes mostrar)
+            const budgetWrap = document.getElementById('rep-budget-filters');
+            if (budgetWrap) budgetWrap.style.display = key === 'budget' ? '' : 'none';
+            if (key === 'budget') budRepPrepareFilters();
             const ownersWrap = document.getElementById('rep-owners-filters');
             if (ownersWrap) ownersWrap.style.display = key === 'owners' ? '' : 'none';
             if (key === 'owners') ownersPrepareFilters();
@@ -8181,6 +8692,7 @@
             if (currentReportKey === 'income') currentReportData = buildIncomeReport();
             else if (currentReportKey === 'morosos') currentReportData = buildMorososReport();
             else if (currentReportKey === 'expense-cat') currentReportData = buildExpenseByCategoryReport();
+            else if (currentReportKey === 'budget') currentReportData = buildBudgetReport();
             else if (currentReportKey === 'account-statement') currentReportData = buildAccountStatementReport();
             else if (currentReportKey === 'month-balance') currentReportData = buildMonthBalanceReport();
             else if (currentReportKey === 'mora-list') currentReportData = buildMoraListReport();
@@ -8202,6 +8714,7 @@
             pending: { bar: '#fbbf24', value: 'text-amber-600 dark:text-amber-300', swatch: 'bg-amber-400' },
             blank: { bar: '#cbd5e1', value: 'text-slate-600 dark:text-slate-300', swatch: 'bg-white border border-slate-400 dark:bg-slate-900 dark:border-slate-400' },
             paid: { bar: '#10b981', value: 'text-emerald-600 dark:text-emerald-400', swatch: 'bg-emerald-600' },
+            warn: { bar: '#f59e0b', value: 'text-amber-600 dark:text-amber-300', swatch: 'bg-amber-300' },
             none: { bar: '#94a3b8', value: 'text-slate-600 dark:text-slate-300', swatch: 'bg-slate-200 border border-slate-400 dark:bg-slate-600 dark:border-slate-400' },
             mora: { bar: '#f97316', value: 'text-orange-600 dark:text-orange-400', swatch: 'bg-orange-500' },
             total: { bar: '#3b82f6', value: 'text-slate-900 dark:text-white', swatch: 'bg-blue-500' }
@@ -8336,7 +8849,7 @@
                         ? '<i class="fas fa-chevron-right ' + chevronColor + ' mr-2 text-[10px]"></i>' + cell
                         : cell;
                     const st = statusRow[i];
-                    if (st) return '<td class="px-2 py-2 text-center text-xs font-mono whitespace-nowrap border border-slate-200 dark:border-slate-700 ' + (SISDEL_STATUS_CLASS[st] || '') + '" title="' + (SISDEL_STATUS_TEXT[st] || '') + '">' + content + '</td>';
+                    if (st) return '<td class="px-2 py-2 text-center text-xs font-mono whitespace-nowrap border border-slate-200 dark:border-slate-700 ' + (SISDEL_STATUS_CLASS[st] || '') + '" title="' + ((d.statusText && d.statusText[st]) || SISDEL_STATUS_TEXT[st] || '') + '">' + content + '</td>';
                     return '<td class="px-4 py-2.5 ' + align + ' font-mono' + (isPinned(i) ? ' ' + pinCls + (pinTwo ? '' : ' min-w-[12rem]') : '') + '"' + styleOf(i, true) + '>' + content + '</td>';
                 }).join('') + '</tr>';
             }).join('');
@@ -9145,6 +9658,152 @@
             };
         }
 
+        // ─── SISDEL: Gastos contra el presupuesto (anual y mensual) ────────
+        // Pedido del usuario el 2026-11-30. Tres vistas (#bud-rep-view): "Un mes" (cada categoria del mes con su presupuesto, lo
+        // gastado, lo que queda y el semaforo), "Todo el año" (el año y el acumulado a la fecha) y "Mes a mes" (lo gastado de cada
+        // mes por categoria, coloreado). El semaforo es el de MULTISYS: verde hasta 70 % de lo presupuestado, amarillo hasta 100 %,
+        // rojo si se pasa o si se gasto en una categoria sin presupuesto. Los calculos son SisdelPresupuesto (finanzas/sisdel-presupuesto.js).
+        // Con var y function: se usan desde selectReport.
+        var budRepView;
+        var budRepYear;
+        var budRepMonth;
+        function budRepPrepareFilters() {
+            if (typeof SisdelPresupuesto === 'undefined') return;
+            const d = budData();
+            const P = SisdelPresupuesto;
+            if (!budRepYear) budRepYear = budYear || budCurrentYear();
+            if (!budRepMonth) budRepMonth = budMonth || budDefaultMonth(budRepYear);
+            if (!budRepView) budRepView = 'month';
+            const years = P.yearsOf(d.lines, d.txs, { dayKey: localDayKey });
+            if (years.indexOf(budRepYear) < 0) { years.push(budRepYear); years.sort((a, b) => b - a); }
+            const ySel = document.getElementById('bud-rep-year');
+            if (ySel) { ySel.innerHTML = years.map(y => `<option value="${y}">${y}</option>`).join(''); ySel.value = String(budRepYear); }
+            const mSel = document.getElementById('bud-rep-month');
+            if (mSel) { mSel.innerHTML = P.MONTHS.map((m, i) => `<option value="${i + 1}">${m}</option>`).join(''); mSel.value = String(budRepMonth); mSel.disabled = budRepView !== 'month'; }
+            const vSel = document.getElementById('bud-rep-view');
+            if (vSel) vSel.value = budRepView;
+        }
+        function budRepFiltersChanged() {
+            const val = (id) => { const el = document.getElementById(id); return el ? el.value : ''; };
+            budRepView = ['month', 'year', 'grid'].indexOf(val('bud-rep-view')) >= 0 ? val('bud-rep-view') : 'month';
+            const y = Number(val('bud-rep-year'));
+            if (y && y !== budRepYear) { budRepYear = y; budRepMonth = budDefaultMonth(y); }
+            else budRepMonth = Number(val('bud-rep-month')) || budRepMonth;
+            budRepPrepareFilters();
+            renderCurrentReport();
+        }
+        function buildBudgetReport() {
+            const d = budData();
+            const P = SisdelPresupuesto;
+            const view = budRepView || 'month';
+            const year = budRepYear || budCurrentYear();
+            const month = budRepMonth || budDefaultMonth(year);
+            const opts = { dayKey: localDayKey };
+            const money = budMoney;
+            const pct = (r) => (r.status === 'no_budget' ? '—' : budPct(r.pct));
+            const tone = (st) => st === 'green' ? 'paid' : st === 'yellow' ? 'warn' : (st === 'red' || st === 'no_budget') ? 'owed' : null;
+            const label = (st) => P.STATUS_LABELS[st] || '';
+            const hasLines = P.yearLines(d.lines, year).length > 0;
+            const settings = Store.get('settings') || {};
+            const legend = [
+                { tone: 'paid', text: 'Verde: bajo control (hasta el 70 % de lo presupuestado)' },
+                { tone: 'warn', text: 'Amarillo: atención (más del 70 % y hasta el 100 %)' },
+                { tone: 'owed', text: 'Rojo: excedido, o gasto en una categoría sin presupuesto' }
+            ];
+            const statusText = { paid: 'Bajo control: hasta el 70 % de lo presupuestado', warn: 'Atención: ya usó más del 70 % de lo presupuestado', owed: 'Excedido o gasto sin presupuesto' };
+            const out = {
+                summary: '', hideSummary: true, kpisFromTotals: false, legend, statusText,
+                notice: !d.ready ? 'El presupuesto todavía se está cargando: vuelva a abrir el reporte en unos segundos.' : (hasLines ? '' : `El ${year} todavía no tiene presupuesto: lo gastado sale como gasto sin presupuesto. Se define en Presupuesto > Editar presupuesto.`),
+                emptyText: 'No hay presupuesto ni gastos en este período.',
+                chartType: 'bar'
+            };
+            const finish = (m) => Object.assign(out, m, { summary: m.summary || m.highlightsNote });
+            const note = (text) => (settings.name ? settings.name + ' · ' : '') + text + ' · semáforo: verde hasta 70 %, amarillo hasta 100 %, rojo si se pasa';
+            if (view === 'month') {
+                const cmp = P.compareMonth(d.lines, d.txs, year, month, opts);
+                const t = cmp.totals;
+                const when = `${P.MONTHS[month - 1]} de ${year}`;
+                const rows = cmp.rows.map(r => [budEsc(r.name), money(r.budget), money(r.spent), r.over > 0 ? '-' + money(r.over) : money(r.remaining), pct(r), label(r.status)]);
+                return finish({
+                    title: 'Gastos contra el presupuesto: ' + when,
+                    highlights: [
+                        { tone: 'total', value: money(t.budget), label: 'presupuestado' },
+                        { tone: tone(t.status) || 'none', value: money(t.spent), label: t.budget > 0 ? `gastado (${budPct(t.pct)})` : 'gastado' },
+                        t.over > 0 ? { tone: 'owed', value: money(t.over), label: 'excedido' } : { tone: 'paid', value: money(t.remaining), label: 'disponible' },
+                        { tone: t.red > 0 ? 'owed' : 'paid', value: String(t.red), label: t.red === 1 ? 'categoría excedida' : 'categorías excedidas' }
+                    ],
+                    highlightsNote: note(when),
+                    headers: ['Categoría', 'Presupuesto', 'Gastado', 'Disponible', '% usado', 'Estado'],
+                    leftCols: [5],
+                    rows, rowsMeta: rows.map(() => null),
+                    cellStatus: cmp.rows.map(r => [null, null, null, null, tone(r.status), tone(r.status)]),
+                    totals: ['TOTAL', money(t.budget), money(t.spent), t.over > 0 ? '-' + money(t.over) : money(t.remaining), t.budget > 0 ? budPct(t.pct) : '—', label(t.status)],
+                    numericCols: [1, 2, 3],
+                    compact: { headers: ['Categoría', 'Presupuesto', 'Gastado', '% usado'], rows: cmp.rows.map(r => [budEsc(r.name), money(r.budget), money(r.spent), pct(r)]), totals: ['TOTAL', money(t.budget), money(t.spent), t.budget > 0 ? budPct(t.pct) : '—'], numericCols: [1, 2] },
+                    chartLabels: cmp.rows.slice(0, 30).map(r => r.name),
+                    chartDatasets: [
+                        { label: 'Presupuesto', data: cmp.rows.slice(0, 30).map(r => r.budget), color: 'rgba(59,130,246,0.7)', border: '#2563EB' },
+                        { label: 'Gastado', data: cmp.rows.slice(0, 30).map(r => r.spent), color: 'rgba(244,63,94,0.7)', border: '#E11D48' }
+                    ]
+                });
+            }
+            const cmp = P.compareYear(d.lines, d.txs, year, opts);
+            const t = cmp.totals;
+            const through = cmp.through;
+            const dateName = through > 0 ? P.MONTHS[through - 1] : '';
+            if (view === 'year') {
+                const rows = cmp.rows.map(r => [budEsc(r.name), money(r.budget), money(r.spent), r.over > 0 ? '-' + money(r.over) : money(r.remaining), money(r.ytdBudget), money(r.ytdSpent), through > 0 && r.ytdStatus !== 'no_budget' ? budPct(r.ytdPct) : '—', through > 0 ? label(r.ytdStatus) : '']);
+                return finish({
+                    title: 'Gastos contra el presupuesto: año ' + year,
+                    highlights: [
+                        { tone: 'total', value: money(t.budget), label: `presupuesto del ${year}` },
+                        { tone: 'none', value: money(t.spent), label: t.budget > 0 ? `gastado en el año (${budPct(t.pct)})` : 'gastado en el año' },
+                        { tone: through > 0 ? (tone(t.ytdStatus) || 'none') : 'none', value: money(t.ytdSpent), label: through > 0 ? `gastado a la fecha, de ${money(t.ytdBudget)} presupuestados hasta ${dateName.toLowerCase()}` : 'gastado a la fecha' },
+                        { tone: cmp.rows.some(r => r.ytdStatus === 'red') ? 'owed' : 'paid', value: String(cmp.rows.filter(r => r.ytdStatus === 'red').length), label: 'categorías excedidas a la fecha' }
+                    ],
+                    highlightsNote: note(`año ${year}` + (through > 0 ? ` · a la fecha: hasta ${dateName.toLowerCase()}` : '')),
+                    headers: ['Categoría', 'Presupuesto del año', 'Gastado', 'Disponible', 'Presupuesto a la fecha', 'Gastado a la fecha', '% a la fecha', 'Estado a la fecha'],
+                    leftCols: [7],
+                    rows, rowsMeta: rows.map(() => null),
+                    cellStatus: cmp.rows.map(r => [null, null, null, null, null, null, through > 0 ? tone(r.ytdStatus) : null, through > 0 ? tone(r.ytdStatus) : null]),
+                    totals: ['TOTAL', money(t.budget), money(t.spent), t.over > 0 ? '-' + money(t.over) : money(t.remaining), money(t.ytdBudget), money(t.ytdSpent), through > 0 && t.ytdBudget > 0 ? budPct(t.ytdPct) : '—', through > 0 ? label(t.ytdStatus) : ''],
+                    numericCols: [1, 2, 3, 4, 5],
+                    compact: { headers: ['Categoría', 'Presupuesto del año', 'Gastado', '% del año'], rows: cmp.rows.map(r => [budEsc(r.name), money(r.budget), money(r.spent), pct(r)]), totals: ['TOTAL', money(t.budget), money(t.spent), t.budget > 0 ? budPct(t.pct) : '—'], numericCols: [1, 2] },
+                    chartLabels: cmp.rows.slice(0, 30).map(r => r.name),
+                    chartDatasets: [
+                        { label: 'Presupuesto del año', data: cmp.rows.slice(0, 30).map(r => r.budget), color: 'rgba(59,130,246,0.7)', border: '#2563EB' },
+                        { label: 'Gastado', data: cmp.rows.slice(0, 30).map(r => r.spent), color: 'rgba(244,63,94,0.7)', border: '#E11D48' }
+                    ]
+                });
+            }
+            // Mes a mes: lo gastado de cada mes por categoria, del color de su semaforo; al pie, lo presupuestado y lo gastado de cada mes
+            const cellText = (b, s) => (b === 0 && s === 0 ? '' : (s !== 0 ? money(s) : money(0)));
+            const cellTone = (b, s, i) => ((b === 0 && s === 0) || (i >= through && s <= 0) ? null : tone(P.statusOf(b, s)));
+            const rows = cmp.rows.map(r => [budEsc(r.name)].concat(r.budgetMonths.map((b, i) => cellText(b, r.spentMonths[i])), [money(r.budget), money(r.spent), pct(r)]));
+            rows.push(['Presupuesto de cada mes'].concat(cmp.monthBudget.map(b => (b ? money(b) : '')), [money(t.budget), '', '']));
+            const meta = cmp.rows.map(() => null).concat([{ kind: 'subtotal' }]);
+            return finish({
+                title: 'Gastos contra el presupuesto mes a mes: ' + year,
+                highlights: [
+                    { tone: 'total', value: money(t.budget), label: `presupuesto del ${year}` },
+                    { tone: 'none', value: money(t.spent), label: t.budget > 0 ? `gastado en el año (${budPct(t.pct)})` : 'gastado en el año' },
+                    { tone: cmp.rows.some(r => r.status === 'red') ? 'owed' : 'paid', value: String(cmp.rows.filter(r => r.status === 'red').length), label: 'categorías pasadas del presupuesto del año' }
+                ],
+                highlightsNote: note(`año ${year}`) + ' · cada casilla es lo gastado del mes; la fila «Presupuesto de cada mes» es la suma de lo presupuestado',
+                headers: ['Categoría'].concat(P.MONTHS_SHORT, ['Presupuesto del año', 'Gastado en el año', '% del año']),
+                rows, rowsMeta: meta,
+                cellStatus: cmp.rows.map(r => [null].concat(r.budgetMonths.map((b, i) => cellTone(b, r.spentMonths[i], i)), [null, null, through > 0 ? tone(r.status) : null])).concat([null]),
+                totals: ['GASTADO'].concat(cmp.monthSpent.map(s => (s !== 0 ? money(s) : '')), [money(t.budget), money(t.spent), t.budget > 0 ? budPct(t.pct) : '—']),
+                numericCols: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14],
+                compact: { headers: ['Categoría', 'Presupuesto del año', 'Gastado', '% del año'], rows: cmp.rows.map(r => [budEsc(r.name), money(r.budget), money(r.spent), pct(r)]), totals: ['TOTAL', money(t.budget), money(t.spent), t.budget > 0 ? budPct(t.pct) : '—'], numericCols: [1, 2] },
+                chartLabels: P.MONTHS_SHORT.slice(),
+                chartDatasets: [
+                    { label: 'Presupuestado', data: cmp.monthBudget, color: 'rgba(59,130,246,0.7)', border: '#2563EB' },
+                    { label: 'Gastado', data: cmp.monthSpent, color: 'rgba(244,63,94,0.7)', border: '#E11D48' }
+                ]
+            });
+        }
+
         // ─── SISDEL: Reporte 6: Tabla general (mapa de pagos por residente) ─
         // Una fila por residente y una columna por cada ano anterior y cada mes del ano en curso: rojo lo que debe (ya
         // vencido), verde lo pagado, amarillo lo que aun no vence y gris si no tuvo cuota. Arriba los que mas meses llevan
@@ -9154,13 +9813,14 @@
             owed: 'bg-rose-600 text-white font-semibold',
             paid: 'bg-emerald-600 text-white',
             pending: '',   // en su plazo (pedido del dueno el 2026-11-19): la celda va en blanco, sin color ni monto
+            warn: 'bg-amber-300 text-slate-900 font-semibold',   // el amarillo del semaforo del presupuesto (atencion: mas del 70 %)
             none: 'text-slate-400 dark:text-slate-500'
         };
         const SISDEL_STATUS_TEXT = { owed: 'Debe (vencido)', paid: 'Pagado', pending: 'Cuota en su plazo: aún no vence (no es mora)', none: 'Sin cuota en este período' };
         // Colores para la impresion y el PDF (fondo, texto)
-        const SISDEL_STATUS_COLORS = { owed: ['#dc2626', '#ffffff'], paid: ['#059669', '#ffffff'], pending: ['#ffffff', '#94a3b8'], none: ['#ffffff', '#94a3b8'] };
+        const SISDEL_STATUS_COLORS = { owed: ['#dc2626', '#ffffff'], paid: ['#059669', '#ffffff'], warn: ['#fcd34d', '#1e293b'], pending: ['#ffffff', '#94a3b8'], none: ['#ffffff', '#94a3b8'] };
         // Colores de los cuadritos de la leyenda en la impresion y el PDF (por tono de la leyenda; los mismos de las celdas)
-        const SISDEL_LEGEND_COLORS = { owed: '#dc2626', paid: '#059669', pending: '#ffffff', blank: '#ffffff', none: '#e2e8f0', mora: '#f97316', total: '#3b82f6' };
+        const SISDEL_LEGEND_COLORS = { owed: '#dc2626', paid: '#059669', warn: '#fcd34d', pending: '#ffffff', blank: '#ffffff', none: '#e2e8f0', mora: '#f97316', total: '#3b82f6' };
 
         // Ultimo dia (inclusive) para pagar la cuota de un mes sin estar en mora. Con regla de mora (sisdel-mora.js): el
         // ultimo dia del mes mas los dias de plazo de la regla (5 en La Perla; la mora se carga el dia siguiente, el 6). Sin
@@ -12262,6 +12922,7 @@
                 // en filterExpCategories() leyendo defaults + customs persistidos.
                 document.getElementById('exp-amount').value = '';
                 document.getElementById('exp-concept-input').value = '';
+                updateExpenseBudgetHint();   // SISDEL: sin categoria no hay aviso del presupuesto
                 const dd = document.getElementById('exp-categ-dropdown');
                 if (dd) dd.classList.add('hidden');
                 closeNewExpCategory();   // SISDEL: el recuadro "Crear nueva categoria" empieza cerrado
@@ -12303,6 +12964,8 @@
         }
 
         function closeModal(id) {
+            // SISDEL: el editor del presupuesto no se cierra con cambios sin guardar sin preguntar
+            if (id === 'modal-budget-edit') { if (!budCanClose()) return; budEdit = null; }
             document.getElementById(id).classList.add('opacity-0');
             setTimeout(() => { document.getElementById(id).classList.add('hidden-section'); const f = document.getElementById(id).querySelector('form'); if (f) f.reset(); }, 300);
         }

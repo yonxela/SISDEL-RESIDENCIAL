@@ -129,12 +129,14 @@
     <script src="https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/12.19.0/firebase-functions-compat.js"></script>
     <script src="firebase-client.js?v=20260929"></script>
-    <script src="privilegios.js?v=20261130c"></script>
-    <script src="sisdel-core.js?v=20261130c"></script>
+    <script src="privilegios.js?v=20261130d"></script>
+    <script src="sisdel-core.js?v=20261130d"></script>
     <script src="finanzas-datos.js?v=20261112a"></script>
-    <script src="finanzas-sync.js?v=20261130d"></script>
-    <script src="finanzas-bloqueo.js?v=20261130d"></script>
+    <script src="finanzas-sync.js?v=20261130e"></script>
+    <script src="finanzas-bloqueo.js?v=20261130e"></script>
     <script src="finanzas-bancos.js?v=20261116a"></script>
+    <script src="finanzas/sisdel-presupuesto.js?v=20261130a"></script>
+    <script src="finanzas-presupuesto.js?v=20261130a"></script>
     <script src="finanzas-chats.js?v=20261117a"></script>
     <script src="avisos-push.js?v=20261130b"></script>
     <!-- SISDEL: las alertas de panico y su sirena tambien en OIKOS (pedido del usuario el 2026-11-24), como en Control Garita y el panel -->
@@ -299,7 +301,7 @@
                 const prepare = () => {
                     if (!ready) {
                         ready = (async () => {
-                            for (const src of ['sisdel-busqueda.js?v=20261115a', 'reportes-export.js?v=20261115a', 'panico-qr.js?v=20261122a', 'rondas-core.js?v=20261125a', 'reportes-ui.js?v=20261124a']) await loadScript(src);
+                            for (const src of ['sisdel-busqueda.js?v=20261115a', 'reportes-export.js?v=20261115a', 'panico-qr.js?v=20261122a', 'rondas-core.js?v=20261125a', 'reportes-ui.js?v=20261130a']) await loadScript(src);
                             if (typeof SisdelRondas !== 'undefined' && SisdelRondas.init) SisdelRondas.init(session);
                             users = await SISDEL.getUsers(condoId);
                         })().catch((error) => { ready = null; throw error; });
@@ -350,7 +352,7 @@
             function openReportFromHash(win) {
                 if (deepLinkDone) return;
                 deepLinkDone = true;
-                const match = /^#reportes\/(income|expense-cat|month-balance|morosos|mora-list|pay-map|owners|marbetes|visitas|mora-discounts|account-statement|resumen)$/.exec(window.location.hash);
+                const match = /^#reportes\/(income|expense-cat|budget|month-balance|morosos|mora-list|pay-map|owners|marbetes|visitas|mora-discounts|account-statement|resumen)$/.exec(window.location.hash);
                 if (!match) return;
                 try {
                     if (match[1] === 'resumen') {
@@ -448,6 +450,17 @@
                     window.sisdelBancos = SisdelFinanzasBancos.start(condoId, { userId: session.userId, userName: session.userName, role: session.role });
                 } catch (error) {
                     console.error('Sistema Financiero: no se pudieron abrir los bancos', error);
+                }
+            }
+
+            // Presupuesto anual y mensual (finanzas-presupuesto.js): las lineas por categoria y ano en tiempo real. OIKOS las lee desde
+            // su iframe (window.parent.sisdelPresupuesto). Solo si el usuario puede verlo; las reglas protegen cada escritura.
+            window.sisdelPresupuesto = null;
+            if (SISDEL.can('finanzas.presupuesto_ver') && typeof SisdelFinanzasPresupuesto !== 'undefined' && typeof SisdelPresupuesto !== 'undefined') {
+                try {
+                    window.sisdelPresupuesto = SisdelFinanzasPresupuesto.start(condoId, { userId: session.userId, userName: session.userName, canEdit: SISDEL.can('finanzas.presupuesto_editar') });
+                } catch (error) {
+                    console.error('Sistema Financiero: no se pudo abrir el presupuesto', error);
                 }
             }
 

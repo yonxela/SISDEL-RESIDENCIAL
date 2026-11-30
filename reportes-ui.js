@@ -25,10 +25,11 @@ const SisdelReportes = (() => {
 
     // Reportes de OIKOS a los que se llega desde aqui (la clave de cada uno es su privilegio en Finanzas)
     // Mismo orden que Finanzas > Reportes de OIKOS, que los agrupa por categoria (pedido del usuario el 2026-11-22): ingresos y gastos
-    // (los cinco primeros), cobranza y morosidad (los cuatro siguientes) y residentes y vehiculos (los tres ultimos)
+    // (los seis primeros), cobranza y morosidad (los cuatro siguientes) y residentes y vehiculos (los tres ultimos)
     const FIN_REPORTS = [
         { id: 'income', key: 'finanzas.reportes_ingresos', title: 'Ingresos por período', text: 'Lo cobrado cada mes (cuotas, cargos y otros ingresos) con el detalle de cada pago.' },
         { id: 'expense-cat', key: 'finanzas.reportes_gastos', title: 'Gastos por período y categoría', text: 'En qué se gasta el dinero del condominio en el período que elija.' },
+        { id: 'budget', key: 'finanzas.reportes_presupuesto', title: 'Gastos contra el presupuesto', text: 'Lo gastado de cada categoría contra su presupuesto, por mes o por año, con semáforo: verde, amarillo y rojo si se pasa.' },
         { id: 'month-balance', key: 'finanzas.reportes_resumen', title: 'Ingresos, egresos y saldo por mes', text: 'Por cada mes: lo que entró, lo que salió y el saldo, con el total de cada año.' },
         { id: 'account-statement', key: 'finanzas.reportes_libro', title: 'Estado de cuenta general', text: 'El libro de ingresos y egresos con el saldo acumulado y el saldo anterior al período.' },
         { id: 'resumen', key: 'finanzas.reportes_resumen', title: 'Reporte financiero mensual o por período', text: 'Ingresos netos, gastos y balance, con el resumen listo para enviar por WhatsApp.' },

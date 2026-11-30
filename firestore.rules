@@ -145,6 +145,7 @@ service cloud.firestore {
     function pFinanzasBancosCuentas(c) { return pFinanzasUsar(c) && childOk(c, 'finanzas.bancos_cuentas'); }
     function pFinanzasBancosMovimientos(c) { return pFinanzasUsar(c) && childOk(c, 'finanzas.bancos_movimientos'); }
     function pFinanzasBancosAnular(c) { return pFinanzasUsar(c) && childOk(c, 'finanzas.bancos_anular'); }
+    function pFinanzasPresupuestoEditar(c) { return pFinanzasUsar(c) && childAuto(c, 'finanzas.presupuesto_editar', ['admin']); }
     function pFinanzasConfigGeneral(c) { return pFinanzasUsar(c) && childOk(c, 'finanzas.config_general'); }
     function pFinanzasConfigCuota(c) { return pFinanzasUsar(c) && childOk(c, 'finanzas.config_cuota'); }
     function pFinanzasConfigConceptos(c) { return pFinanzasUsar(c) && childOk(c, 'finanzas.config_conceptos'); }
@@ -1061,6 +1062,37 @@ service cloud.firestore {
           && request.resource.data.get('deleted_reason', '') is string && request.resource.data.get('deleted_reason', '').size() > 0
           && request.resource.data.get('deleted_reason', '').size() <= 200 && request.resource.data.get('deleted_by', '') == request.auth.uid
           && finChanged().hasOnly(['deleted', 'deleted_at', 'deleted_reason', 'deleted_by', 'deleted_by_name', 'updated_at']);
+        allow delete: if false;
+      }
+
+      // ── Presupuesto del Sistema Financiero (finanzas-presupuesto.js, finanzas/sisdel-presupuesto.js) ──
+      // ANUAL y MENSUAL: una linea por categoria y ano, con los 12 meses (el anual es su suma). El id es `AAAA_clave`
+      // (la clave es el nombre de la categoria sin acentos ni mayusculas). Nada se borra: una linea que ya no se usa queda
+      // `active: false` y sus montos en la bitacora (auditBudgets). Cada mes se valida uno por uno porque las reglas no
+      // pueden recorrer una lista.
+      function budgetMonthOk(v) { return v is number && v >= 0 && v < 1000000000; }
+      function budgetMonthsOk(m) {
+        return m is list && m.size() == 12
+          && budgetMonthOk(m[0]) && budgetMonthOk(m[1]) && budgetMonthOk(m[2]) && budgetMonthOk(m[3])
+          && budgetMonthOk(m[4]) && budgetMonthOk(m[5]) && budgetMonthOk(m[6]) && budgetMonthOk(m[7])
+          && budgetMonthOk(m[8]) && budgetMonthOk(m[9]) && budgetMonthOk(m[10]) && budgetMonthOk(m[11]);
+      }
+      function budgetLineOk(d, lineId) {
+        return d.id is string && d.id == lineId && d.year is number && d.year >= 2000 && d.year <= 2100
+          && d.key is string && d.key.size() > 0 && d.key.size() <= 40 && d.key.matches('^[a-z0-9_]+$')
+          && lineId == string(int(d.year)) + '_' + d.key
+          && d.name is string && d.name.size() > 0 && d.name.size() <= 80
+          && d.active is bool && budgetMonthsOk(d.months);
+      }
+      match /finanzas_presupuestos/{lineId} {
+        allow read: if canReadFinance();
+        allow create: if pFinanzasPresupuestoEditar(condoId) && budgetLineOk(request.resource.data, lineId)
+          && request.resource.data.keys().hasOnly(['id', 'year', 'key', 'name', 'months', 'active', 'created_at', 'updated_at', 'created_by', 'created_by_name',
+                                                    'updated_by', 'updated_by_name'])
+          && request.resource.data.get('created_by', '') == request.auth.uid;
+        allow update: if pFinanzasPresupuestoEditar(condoId) && budgetLineOk(request.resource.data, lineId)
+          && finChanged().hasOnly(['name', 'months', 'active', 'updated_at', 'updated_by', 'updated_by_name'])
+          && request.resource.data.get('updated_by', '') == request.auth.uid;
         allow delete: if false;
       }
     }

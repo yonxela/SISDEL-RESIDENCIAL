@@ -41,7 +41,7 @@ Dónde se usa: en `admin.html`, botón **Configuración** (`admin.html#configura
 
 <!-- BEGIN tabla-privilegios (scripts/generar-tabla-privilegios.mjs) -->
 
-166 privilegios: 34 paraguas y 132 acciones. **Garantía** dice quién hace cumplir cada uno: *Reglas* = las reglas de Firestore (o el servidor) lo rechazan aunque se salten la pantalla; *Pantalla* = solo oculta o bloquea en la interfaz (lectura de datos que las reglas no separan por campo).
+169 privilegios: 34 paraguas y 135 acciones. **Garantía** dice quién hace cumplir cada uno: *Reglas* = las reglas de Firestore (o el servidor) lo rechazan aunque se salten la pantalla; *Pantalla* = solo oculta o bloquea en la interfaz (lectura de datos que las reglas no separan por campo).
 
 ### Privilegios de gerente
 
@@ -173,6 +173,7 @@ Dónde se usa: en `admin.html`, botón **Configuración** (`admin.html#configura
 | `finanzas.egresos_registrar` | Registrar egresos. Registrar un gasto del condominio, con su categoría y documento. | los de su paraguas | Reglas |
 | `finanzas.reportes_ingresos` | Reporte de ingresos por período. Ingresos por mes con el detalle de cada uno. | los de su paraguas | Pantalla |
 | `finanzas.reportes_morosos` | Reporte de morosos. Residentes en mora y meses adeudados, y las listas de al día y morosos. | los de su paraguas | Pantalla |
+| `finanzas.reportes_presupuesto` | Reporte de gastos contra el presupuesto. Por categoría, lo presupuestado, lo gastado, lo que queda y su semáforo, del mes o del año, con gráfica, Imprimir, PDF, Excel y WhatsApp. | los de su paraguas | Pantalla |
 | `finanzas.reportes_gastos` | Reporte de gastos por categoría. En qué se gasta el dinero del condominio. | los de su paraguas | Pantalla |
 | `finanzas.reportes_libro` | Estado de cuenta general. El libro cronológico de pagos y egresos con saldo acumulado. | los de su paraguas | Pantalla |
 | `finanzas.reportes_resumen` | Reporte financiero mensual o por período. Ingresos netos, gastos y balance, con su resumen para WhatsApp. | los de su paraguas | Pantalla |
@@ -183,6 +184,8 @@ Dónde se usa: en `admin.html`, botón **Configuración** (`admin.html#configura
 | `finanzas.bancos_cuentas` | Abrir y editar cuentas bancarias **(sensible)**. Abrir una cuenta (banco, número, tipo, moneda y saldo de apertura) y cambiar sus datos. La cuenta favorita solo la cambia el administrador con su código. | los de su paraguas | Reglas |
 | `finanzas.bancos_movimientos` | Registrar movimientos bancarios. Depósitos, retiros, transferencias entre cuentas, cheques, comisiones, intereses y ajustes. | los de su paraguas | Reglas |
 | `finanzas.bancos_anular` | Anular movimientos bancarios **(sensible)**. Anular un movimiento registrado a mano (queda con su motivo; nunca se borra). | los de su paraguas | Reglas |
+| `finanzas.presupuesto_ver` | Ver el presupuesto. El presupuesto anual y el de cada mes por categoría de gasto, comparado con lo gastado y con su semáforo (verde, amarillo y rojo), y su tarjeta en el tablero. | los de su paraguas | Pantalla |
+| `finanzas.presupuesto_editar` | Definir y cambiar el presupuesto **(sensible)**. Escribir el presupuesto del año y el de cada mes por categoría, agregar líneas y copiar el año anterior. Cada cambio queda en la bitácora y nada se borra. Solo lo trae el administrador: a cualquier otro hay que marcárselo. | los de su paraguas | Reglas |
 | `finanzas.config_ver` | Ver la configuración. La pantalla de configuración con la cuota, el cobro y los conceptos. | los de su paraguas | Pantalla |
 | `finanzas.config_general` | Cambiar nombre, idioma, moneda y tema. Estos datos son comunes a todos los usuarios del condominio. | los de su paraguas | Reglas |
 | `finanzas.config_cuota` | Cambiar la cuota y el cobro **(sensible)**. Cuota mensual, día de cobro, días de gracia y cobro automático o manual: decide lo que se cobra y quién está en mora. | los de su paraguas | Reglas |

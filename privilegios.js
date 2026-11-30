@@ -201,6 +201,8 @@
 
                 { key: 'finanzas.reportes_ingresos', sub: 'Reportes', parent: 'finanzas.usar', label: 'Reporte de ingresos por período', description: 'Ingresos por mes con el detalle de cada uno.', requires: ['finanzas.ver'], enforce: 'pantalla' },
                 { key: 'finanzas.reportes_morosos', sub: 'Reportes', parent: 'finanzas.usar', label: 'Reporte de morosos', description: 'Residentes en mora y meses adeudados, y las listas de al día y morosos.', requires: ['finanzas.ver'], enforce: 'pantalla' },
+                // Pedido del usuario el 2026-11-30: el modulo de Presupuesto de MULTISYS, ANUAL y MENSUAL (ver 'Presupuesto' en CLAUDE.md)
+                { key: 'finanzas.reportes_presupuesto', sub: 'Reportes', parent: 'finanzas.usar', label: 'Reporte de gastos contra el presupuesto', description: 'Por categoría, lo presupuestado, lo gastado, lo que queda y su semáforo, del mes o del año, con gráfica, Imprimir, PDF, Excel y WhatsApp.', requires: ['finanzas.presupuesto_ver'], enforce: 'pantalla' },
                 { key: 'finanzas.reportes_gastos', sub: 'Reportes', parent: 'finanzas.usar', label: 'Reporte de gastos por categoría', description: 'En qué se gasta el dinero del condominio.', requires: ['finanzas.ver'], enforce: 'pantalla' },
                 { key: 'finanzas.reportes_libro', sub: 'Reportes', parent: 'finanzas.usar', label: 'Estado de cuenta general', description: 'El libro cronológico de pagos y egresos con saldo acumulado.', requires: ['finanzas.ver'], enforce: 'pantalla' },
                 { key: 'finanzas.reportes_resumen', sub: 'Reportes', parent: 'finanzas.usar', label: 'Reporte financiero mensual o por período', description: 'Ingresos netos, gastos y balance, con su resumen para WhatsApp.', requires: ['finanzas.contabilidad_ver'], enforce: 'pantalla' },
@@ -214,6 +216,9 @@
                 { key: 'finanzas.bancos_cuentas', sub: 'Bancos', parent: 'finanzas.usar', label: 'Abrir y editar cuentas bancarias', description: 'Abrir una cuenta (banco, número, tipo, moneda y saldo de apertura) y cambiar sus datos. La cuenta favorita solo la cambia el administrador con su código.', requires: ['finanzas.bancos_ver'], sensitive: true, enforce: 'reglas' },
                 { key: 'finanzas.bancos_movimientos', sub: 'Bancos', parent: 'finanzas.usar', label: 'Registrar movimientos bancarios', description: 'Depósitos, retiros, transferencias entre cuentas, cheques, comisiones, intereses y ajustes.', requires: ['finanzas.bancos_ver'], enforce: 'reglas' },
                 { key: 'finanzas.bancos_anular', sub: 'Bancos', parent: 'finanzas.usar', label: 'Anular movimientos bancarios', description: 'Anular un movimiento registrado a mano (queda con su motivo; nunca se borra).', requires: ['finanzas.bancos_ver'], sensitive: true, enforce: 'reglas' },
+
+                { key: 'finanzas.presupuesto_ver', sub: 'Presupuesto', parent: 'finanzas.usar', label: 'Ver el presupuesto', description: 'El presupuesto anual y el de cada mes por categoría de gasto, comparado con lo gastado y con su semáforo (verde, amarillo y rojo), y su tarjeta en el tablero.', requires: ['finanzas.ver'], enforce: 'pantalla' },
+                { key: 'finanzas.presupuesto_editar', sub: 'Presupuesto', parent: 'finanzas.usar', label: 'Definir y cambiar el presupuesto', description: 'Escribir el presupuesto del año y el de cada mes por categoría, agregar líneas y copiar el año anterior. Cada cambio queda en la bitácora y nada se borra. Solo lo trae el administrador: a cualquier otro hay que marcárselo.', requires: ['finanzas.presupuesto_ver'], sensitive: true, enforce: 'reglas', autoRoles: ['admin'] },
 
                 { key: 'finanzas.config_ver', sub: 'Configuración', parent: 'finanzas.usar', label: 'Ver la configuración', description: 'La pantalla de configuración con la cuota, el cobro y los conceptos.', requires: ['finanzas.ver'], enforce: 'pantalla' },
                 { key: 'finanzas.config_general', sub: 'Configuración', parent: 'finanzas.usar', label: 'Cambiar nombre, idioma, moneda y tema', description: 'Estos datos son comunes a todos los usuarios del condominio.', requires: ['finanzas.config_ver'], enforce: 'reglas' },
@@ -469,7 +474,8 @@
             claves: [
                 'usuarios.ver', 'mensajes.recibir', 'finanzas.ver', 'finanzas.usar', 'finanzas.tablero_ver', 'finanzas.residentes_ver', 'finanzas.residentes_datos',
                 'finanzas.residentes_estado', 'finanzas.contabilidad_ver', 'finanzas.comprobantes', 'finanzas.reportes_ingresos', 'finanzas.reportes_morosos',
-                'finanzas.reportes_gastos', 'finanzas.reportes_libro', 'finanzas.reportes_resumen', 'finanzas.reportes_exportar', 'finanzas.bancos_ver', 'finanzas.config_ver'
+                'finanzas.reportes_gastos', 'finanzas.reportes_libro', 'finanzas.reportes_resumen', 'finanzas.reportes_exportar', 'finanzas.bancos_ver', 'finanzas.presupuesto_ver',
+                'finanzas.reportes_presupuesto', 'finanzas.config_ver'
             ]
         },
         {
@@ -486,7 +492,7 @@
                 ...tree('auditoria.ver'), 'auditoria.exportar', 'auditoria.exportar_accesos', 'auditoria.exportar_visitas',
                 'finanzas.ver', 'finanzas.usar', 'finanzas.tablero_ver', 'finanzas.residentes_ver', 'finanzas.residentes_estado', 'finanzas.contabilidad_ver',
                 'finanzas.comprobantes', 'finanzas.reportes_ingresos', 'finanzas.reportes_morosos', 'finanzas.reportes_gastos', 'finanzas.reportes_libro',
-                'finanzas.reportes_resumen', 'finanzas.reportes_exportar', 'finanzas.bancos_ver', 'finanzas.config_ver'
+                'finanzas.reportes_resumen', 'finanzas.reportes_exportar', 'finanzas.bancos_ver', 'finanzas.presupuesto_ver', 'finanzas.reportes_presupuesto', 'finanzas.config_ver'
             ]
         },
         {

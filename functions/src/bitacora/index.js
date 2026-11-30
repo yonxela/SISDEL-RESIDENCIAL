@@ -78,6 +78,8 @@ module.exports = {
     auditFinanceSettings: audit('finanzas_config'),
     auditBankAccounts: audit('finanzas_bancos'),
     auditBankMovements: audit('finanzas_bancos_movs'),
+    // Presupuesto anual y mensual por categoria de gasto: quien lo cambio y cuanto valia antes (nada se borra)
+    auditBudgets: audit('finanzas_presupuestos'),
     // Configuracion del boton de panico: telefonos de la garita y la PNC y textos del aviso
     auditPanicConfig: audit('panico_config'),
     // Panel del vecino: marbete y pases de visita encendidos o apagados para todos los vecinos (Configuracion > Panel del vecino)

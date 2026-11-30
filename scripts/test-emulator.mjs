@@ -1482,6 +1482,57 @@ async function run() {
     await allowed('residentes: crear registra los datos financieros de uno nuevo', () => setDoc(xref(resCr, 'res-t5'), { id: 'res-t5', dpi: '555', notes: '', feeFrom: '2026-11', updated_at: ts() }));
     await denied('residentes: crear no edita a uno existente', () => updateDoc(xref(resCr, 'res-t4'), { dpi: '9', updated_at: ts() }));
 
+    // ───── Presupuesto anual y mensual (pedido del usuario, 2026-11-30): una linea por categoria y año con sus 12 meses
+    console.log('\nPresupuesto');
+    const budYear = new Date().getFullYear();
+    const budUid = admin.auth.currentUser.uid;
+    const budRef = (c, id) => rref(c, 'finanzas_presupuestos', id);
+    const budMonths = (n) => Array.from({ length: 12 }, () => n);
+    const budLine = (key, extra) => ({ id: `${budYear}_${key}`, year: budYear, key, name: 'Energía eléctrica', months: budMonths(100), active: true, created_at: ts(), updated_at: ts(), created_by: budUid, created_by_name: 'Admin', updated_by: budUid, updated_by_name: 'Admin', ...(extra || {}) });
+    await allowed('presupuesto: el admin crea una linea (categoria, año y 12 meses)', () => setDoc(budRef(admin, `${budYear}_energia`), budLine('energia')));
+    await denied('presupuesto: el id tiene que ser año y clave', () => setDoc(budRef(admin, `${budYear}_otra`), budLine('energia')));
+    await denied('presupuesto: un año fuera de rango es rechazado', () => setDoc(budRef(admin, '1999_agua'), budLine('agua', { id: '1999_agua', year: 1999 })));
+    await denied('presupuesto: la clave no lleva mayusculas ni espacios', () => setDoc(budRef(admin, `${budYear}_Agua potable`), budLine('Agua potable')));
+    await denied('presupuesto: 11 meses no son un año', () => setDoc(budRef(admin, `${budYear}_agua`), budLine('agua', { months: budMonths(10).slice(0, 11) })));
+    await denied('presupuesto: 13 meses tampoco', () => setDoc(budRef(admin, `${budYear}_agua`), budLine('agua', { months: budMonths(10).concat([5]) })));
+    await denied('presupuesto: un mes negativo es rechazado', () => setDoc(budRef(admin, `${budYear}_agua`), budLine('agua', { months: budMonths(10).map((v, i) => (i === 7 ? -1 : v)) })));
+    await denied('presupuesto: un mes como texto es rechazado', () => setDoc(budRef(admin, `${budYear}_agua`), budLine('agua', { months: budMonths(10).map((v, i) => (i === 11 ? '10' : v)) })));
+    await denied('presupuesto: el ultimo mes tambien se revisa (monto absurdo)', () => setDoc(budRef(admin, `${budYear}_agua`), budLine('agua', { months: budMonths(10).map((v, i) => (i === 11 ? 1e12 : v)) })));
+    await denied('presupuesto: sin nombre es rechazada', () => setDoc(budRef(admin, `${budYear}_agua`), budLine('agua', { name: '' })));
+    await denied('presupuesto: no trae campos de mas (p. ej. un gastado guardado)', () => setDoc(budRef(admin, `${budYear}_agua`), budLine('agua', { spent: 99 })));
+    await denied('presupuesto: queda a nombre de quien la crea', () => setDoc(budRef(admin, `${budYear}_agua`), budLine('agua', { created_by: 'u-otro' })));
+    await allowed('presupuesto: el admin crea otra linea (Agua potable)', () => setDoc(budRef(admin, `${budYear}_agua`), budLine('agua', { name: 'Agua potable', months: budMonths(250) })));
+    await allowed('presupuesto: el admin cambia los meses y el nombre de una linea', () => updateDoc(budRef(admin, `${budYear}_energia`), { months: budMonths(120), name: 'Pago de energía eléctrica', updated_at: ts(), updated_by: budUid, updated_by_name: 'Admin' }));
+    await denied('presupuesto: el año de una linea no se cambia', () => updateDoc(budRef(admin, `${budYear}_energia`), { year: budYear + 1, updated_at: ts(), updated_by: budUid }));
+    await denied('presupuesto: la clave de una linea no se cambia', () => updateDoc(budRef(admin, `${budYear}_energia`), { key: 'luz', updated_at: ts(), updated_by: budUid }));
+    await denied('presupuesto: el cambio queda a nombre de quien lo hace', () => updateDoc(budRef(admin, `${budYear}_energia`), { months: budMonths(130), updated_at: ts(), updated_by: 'u-otro' }));
+    await denied('presupuesto: un cambio no rompe los 12 meses', () => updateDoc(budRef(admin, `${budYear}_energia`), { months: budMonths(130).slice(0, 6), updated_at: ts(), updated_by: budUid }));
+    await allowed('presupuesto: quitar una linea la deja sin uso', () => updateDoc(budRef(admin, `${budYear}_agua`), { active: false, updated_at: ts(), updated_by: budUid, updated_by_name: 'Admin' }));
+    await allowed('presupuesto: y se puede volver a usar', () => updateDoc(budRef(admin, `${budYear}_agua`), { active: true, updated_at: ts(), updated_by: budUid, updated_by_name: 'Admin' }));
+    await denied('presupuesto: una linea no se borra', () => deleteDoc(budRef(admin, `${budYear}_agua`)));
+    await allowed('presupuesto: el auditor lo lee', () => getDocs(collection(auditor.db, `condominios/${A}/finanzas_presupuestos`)));
+    await denied('presupuesto: el auditor no lo escribe', () => setDoc(budRef(auditor, `${budYear}_gas`), budLine('gas', { created_by: auditor.auth.currentUser.uid })));
+    await denied('presupuesto: el guardia no lo lee', () => getDocs(collection(guard.db, `condominios/${A}/finanzas_presupuestos`)));
+    await denied('presupuesto: el vecino no lo lee', () => getDocs(collection(ana.db, `condominios/${A}/finanzas_presupuestos`)));
+    await denied('presupuesto: el admin de otro condominio no lo lee', () => getDocs(collection(luciaFin.db, `condominios/${A}/finanzas_presupuestos`)));
+    await denied('presupuesto: el master lo lee pero no lo escribe', () => setDoc(budRef(master, `${budYear}_gas`), budLine('gas')));
+    // Quien registra pagos o solo ve el presupuesto NO lo cambia; quien tiene "Definir el presupuesto" marcado a mano si
+    const budViewer = await opWith('u-bver', 'PBVE1', 'Ve el presupuesto', ['finanzas.presupuesto_ver']);
+    await allowed('presupuesto: quien solo lo ve, lo lee', () => getDocs(collection(budViewer.db, `condominios/${A}/finanzas_presupuestos`)));
+    await denied('presupuesto: quien solo lo ve, no lo escribe', () => setDoc(budRef(budViewer, `${budYear}_gas`), budLine('gas', { created_by: budViewer.auth.currentUser.uid })));
+    await denied('presupuesto: el cajero (pagos) no lo escribe', () => setDoc(budRef(cajero, `${budYear}_gas`), budLine('gas', { created_by: cajero.auth.currentUser.uid })));
+    const budEditor = await opWith('u-bed', 'PBED1', 'Define el presupuesto', ['finanzas.presupuesto_editar']);
+    await allowed('presupuesto: quien tiene "definir el presupuesto" marcado crea una linea', () => setDoc(budRef(budEditor, `${budYear}_gas`), budLine('gas', { name: 'Gas', created_by: budEditor.auth.currentUser.uid, updated_by: budEditor.auth.currentUser.uid })));
+    await allowed('presupuesto: y la cambia', () => updateDoc(budRef(budEditor, `${budYear}_gas`), { months: budMonths(60), updated_at: ts(), updated_by: budEditor.auth.currentUser.uid }));
+    await denied('presupuesto: pero no la borra', () => deleteDoc(budRef(budEditor, `${budYear}_gas`)));
+    await waitFor('la bitacora anota las lineas del presupuesto (crear, cambiar y quitar)', async () => {
+        const snap = await getDocs(collection(admin.db, `condominios/${A}/bitacora`));
+        const entries = snap.docs.map((d) => d.data()).filter((e) => e.collection === 'finanzas_presupuestos');
+        return entries.some((e) => e.docId === `${budYear}_energia` && e.action === 'crear')
+            && entries.some((e) => e.docId === `${budYear}_energia` && e.action === 'cambiar')
+            && entries.some((e) => e.docId === `${budYear}_gas` && e.action === 'crear');
+    });
+
     // ───── Privilegios de gerente (pedido del dueno, 2026-11-18): eliminar residentes, cambiar la fecha de un pago, modificar
     // saldos, cambiar nombres, anular pagos y egresos y ver claves. Solo los tiene a quien se le marcan (el administrador los trae)
     console.log('\nPrivilegios de gerente');

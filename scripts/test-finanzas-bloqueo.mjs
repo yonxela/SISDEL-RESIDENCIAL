@@ -134,6 +134,23 @@ equal('el chat de WhatsApp pide su privilegio: sin el se ocultan menu, pantalla 
 equal('el listado de propietarios pide el de morosos (y se oculta sin el)', [blocked("selectReport('owners')", only('reportes_morosos')), blocked("selectReport('owners')", only('reportes_ingresos')), B.cssFor(only('reportes_ingresos')).includes('#rep-tab-owners'), B.cssFor(only('reportes_morosos')).includes('#rep-tab-owners'), B.firstReport(only('reportes_morosos'))], [false, true, true, false, 'morosos']);
 equal('la impresion de marbetes pide su privilegio, abre Reportes aunque sea el unico y se oculta sin el; las calcomanias piden exportar', [blocked("selectReport('marbetes')", only('reportes_marbetes')), blocked("selectReport('marbetes')", only('reportes_morosos')), B.viewAllowed('reports', only('reportes_marbetes')), B.firstReport(only('reportes_marbetes')), B.cssFor(only('reportes_morosos')).includes('#rep-tab-marbetes'), B.cssFor(only('reportes_marbetes')).includes('#rep-tab-marbetes'), blocked('printMarbeteCards()', only('reportes_marbetes')), blocked('printMarbeteCards()', only('reportes_marbetes', 'reportes_exportar')), B.cssFor(only('reportes_marbetes')).includes('#rep-marbetes-print'), B.cssFor(only('reportes_marbetes', 'reportes_exportar')).includes('#rep-marbetes-print')], [false, true, true, 'marbetes', true, false, true, false, true, false]);
 equal('las visitas autorizadas por residente piden su privilegio, abren Reportes aunque sea el unico y sin el se ocultan (con sus filtros)', [blocked("selectReport('visitas')", only('reportes_visitas')), blocked("selectReport('visitas')", only('reportes_morosos')), B.viewAllowed('reports', only('reportes_visitas')), B.firstReport(only('reportes_visitas')), B.cssFor(only('reportes_morosos')).includes('#rep-tab-visitas'), B.cssFor(only('reportes_morosos')).includes('#rep-visitas-filters'), B.cssFor(only('reportes_visitas')).includes('#rep-tab-visitas')], [false, true, true, 'visitas', true, true, false]);
+// Presupuesto anual y mensual (pedido del usuario el 2026-11-30)
+equal('el presupuesto: ver abre su pantalla (sin el se ocultan menu, pantalla, tarjeta del tablero y el aviso del gasto); cambiarlo pide su privilegio y sin el se ocultan sus botones y ventanas', [
+    B.viewAllowed('budget', only('presupuesto_ver')), B.viewAllowed('budget', only('tablero_ver')),
+    ['#nav-budget', '#view-budget', '#dash-budget', '#exp-budget-hint'].every((sel) => B.cssFor(only('tablero_ver')).includes(sel)),
+    ['#nav-budget', '#view-budget'].some((sel) => B.cssFor(only('presupuesto_ver')).includes(sel)),
+    blocked("navigate('budget')", only('presupuesto_ver')), blocked("navigate('budget')", only('tablero_ver')),
+    blocked('openBudgetEditor()', only('presupuesto_ver')), blocked('openBudgetEditor()', only('presupuesto_editar')),
+    blocked('saveBudget()', only('presupuesto_ver')), blocked('applyBudgetCopy()', only('presupuesto_editar')),
+    blocked("budSetView('year')", only('presupuesto_ver')), blocked("budSetView('year')", only('presupuesto_editar')),
+    ['#btn-bud-edit', '#btn-bud-copy', '#modal-budget-edit', '#modal-budget-copy'].every((sel) => B.cssFor(only('presupuesto_ver')).includes(sel)),
+    ['#btn-bud-edit', '#modal-budget-edit'].some((sel) => B.cssFor(only('presupuesto_ver', 'presupuesto_editar')).includes(sel))
+], [true, false, true, false, false, true, true, false, true, false, false, true, true, false]);
+equal('el reporte de gastos contra el presupuesto pide su privilegio, abre Reportes aunque sea el unico y sin el se oculta (con sus filtros)', [
+    blocked("selectReport('budget')", only('reportes_presupuesto')), blocked("selectReport('budget')", only('reportes_gastos')), blocked('budRepFiltersChanged()', only('reportes_gastos')),
+    B.viewAllowed('reports', only('reportes_presupuesto')), B.firstReport(only('reportes_presupuesto')),
+    B.cssFor(only('reportes_gastos')).includes('#rep-tab-budget'), B.cssFor(only('reportes_gastos')).includes('#rep-budget-filters'), B.cssFor(only('reportes_presupuesto')).includes('#rep-tab-budget')
+], [false, true, true, true, 'budget', true, true, false]);
 equal('Generar marbete (menu del residente): la ventana pide el reporte de marbetes; imprimir y PDF, exportar; WhatsApp, exportar o contactar; agregar la placa, editar residentes', [
     blocked('openMarbete(this.dataset.id)', only('reportes_marbetes')), blocked('openMarbete(this.dataset.id)', only('residentes_ver')),
     B.cssFor(only('residentes_ver')).includes('button[onclick^="openMarbete("]'), B.cssFor(only('reportes_marbetes')).includes('button[onclick^="openMarbete("]'),

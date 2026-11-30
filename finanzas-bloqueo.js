@@ -31,7 +31,7 @@
     const PREFIX = 'finanzas.';
     // SISDEL: el reporte financiero (reportes_resumen) tambien abre Reportes: ahi estan el de ingresos, egresos y saldo
     // por mes y el acceso a su ventana
-    const REPORT_KEYS = ['reportes_ingresos', 'reportes_morosos', 'reportes_gastos', 'reportes_libro', 'reportes_resumen', 'reportes_descuentos', 'reportes_marbetes', 'reportes_visitas'];
+    const REPORT_KEYS = ['reportes_ingresos', 'reportes_morosos', 'reportes_gastos', 'reportes_libro', 'reportes_resumen', 'reportes_descuentos', 'reportes_marbetes', 'reportes_visitas', 'reportes_presupuesto'];
     const ANNUL_KEYS = ['pagos_anular', 'egresos_anular', 'cargos_anular', 'mora_descontar', 'saldos_ajustar'];
     const CONFIG_WRITE_KEYS = ['config_general', 'config_cuota', 'config_conceptos'];
 
@@ -41,20 +41,23 @@
         residents: ['residentes_ver'],
         accounting: ['contabilidad_ver'],
         banks: ['bancos_ver'],
+        // Presupuesto anual y mensual (2026-11-30): ver el presupuesto y compararlo con los gastos
+        budget: ['presupuesto_ver'],
         chats: ['whatsapp_chat'],
         reports: REPORT_KEYS,
         settings: ['config_ver']
     };
-    const VIEW_ORDER = ['dashboard', 'residents', 'chats', 'accounting', 'banks', 'reports', 'settings'];
+    const VIEW_ORDER = ['dashboard', 'residents', 'chats', 'accounting', 'banks', 'budget', 'reports', 'settings'];
 
-    const REPORT_TABS = { income: 'reportes_ingresos', morosos: 'reportes_morosos', 'expense-cat': 'reportes_gastos', 'account-statement': 'reportes_libro', 'month-balance': 'reportes_resumen', 'mora-list': 'reportes_morosos', 'pay-map': 'reportes_morosos', owners: 'reportes_morosos', marbetes: 'reportes_marbetes', visitas: 'reportes_visitas', 'mora-discounts': 'reportes_descuentos' };
-    const REPORT_TAB_ORDER = ['income', 'expense-cat', 'month-balance', 'morosos', 'mora-list', 'pay-map', 'owners', 'marbetes', 'visitas', 'mora-discounts', 'account-statement'];
+    const REPORT_TABS = { income: 'reportes_ingresos', morosos: 'reportes_morosos', 'expense-cat': 'reportes_gastos', budget: 'reportes_presupuesto', 'account-statement': 'reportes_libro', 'month-balance': 'reportes_resumen', 'mora-list': 'reportes_morosos', 'pay-map': 'reportes_morosos', owners: 'reportes_morosos', marbetes: 'reportes_marbetes', visitas: 'reportes_visitas', 'mora-discounts': 'reportes_descuentos' };
+    const REPORT_TAB_ORDER = ['income', 'expense-cat', 'budget', 'month-balance', 'morosos', 'mora-list', 'pay-map', 'owners', 'marbetes', 'visitas', 'mora-discounts', 'account-statement'];
 
     // Atributo onclick / onsubmit (cada sentencia) -> privilegios de los que basta UNO.
     const ACTIONS = [
         [/^navigate\('dashboard'\)/, VIEWS.dashboard],
         [/^navigate\('residents'\)/, VIEWS.residents],
         [/^navigate\('accounting'\)/, VIEWS.accounting],
+        [/^navigate\('budget'\)/, VIEWS.budget],
         [/^navigate\('reports'\)/, VIEWS.reports],
         [/^navigate\('settings'\)/, VIEWS.settings],
         [/^History\.(undo|redo)\(/, ['deshacer']],
@@ -96,6 +99,11 @@
         [/^selectReport\('pay-map'\)/, ['reportes_morosos']],
         [/^selectReport\('owners'\)/, ['reportes_morosos']],
         [/^selectReport\('expense-cat'\)/, ['reportes_gastos']],
+        // Presupuesto anual y mensual (2026-11-30): ver el presupuesto, cambiarlo (las reglas piden presupuesto_editar) y su reporte
+        [/^selectReport\('budget'\)/, ['reportes_presupuesto']],
+        [/^budRepFiltersChanged\(/, ['reportes_presupuesto']],
+        [/^(budSetView|budYearChanged|budMonthChanged)\(/, ['presupuesto_ver']],
+        [/^(openBudgetEditor|saveBudget|budAddLine|budAddSpent|budRemoveLine|budEditName|budEditTotal|budEditMonth|openBudgetCopy|applyBudgetCopy)\(/, ['presupuesto_editar']],
         [/^selectReport\('account-statement'\)/, ['reportes_libro']],
         // El boton "Ver los movimientos" de Contabilidad abre ese mismo reporte
         [/^openMovementsReport\(/, ['reportes_libro']],
@@ -156,6 +164,9 @@
         [VIEWS.residents, ['#nav-residents', '#view-residents']],
         [VIEWS.accounting, ['#nav-accounting', '#view-accounting']],
         [VIEWS.banks, ['#nav-banks', '#view-banks']],
+        // El presupuesto: el menu, su pantalla, la tarjeta del tablero y el aviso del formulario de Gasto
+        [VIEWS.budget, ['#nav-budget', '#view-budget', '#dash-budget', '#exp-budget-hint']],
+        [['presupuesto_editar'], ['#btn-bud-edit', '#btn-bud-copy', '#modal-budget-edit', '#modal-budget-copy']],
         [VIEWS.chats, ['#nav-chats', '#view-chats', '#residents-table-body .dropdown button[onclick^="openResidentChat("]']],
         [VIEWS.reports, ['#nav-reports', '#view-reports']],
         [VIEWS.settings, ['#nav-settings', '#view-settings']],
@@ -203,6 +214,7 @@
             '#view-residents button[onclick="openResidentStatusReport(\'morosos\')"]', '#modal-res-status'
         ]],
         [['reportes_gastos'], ['#rep-tab-expense-cat']],
+        [['reportes_presupuesto'], ['#rep-tab-budget', '#rep-budget-filters']],
         [['reportes_libro'], ['#rep-tab-account-statement', '#acc-moves-note button[onclick="openMovementsReport()"]']],
         [['reportes_descuentos'], ['#rep-tab-mora-discounts', '#disc-report-link']],
         [['reportes_marbetes'], ['#rep-tab-marbetes', 'button[onclick^="openMarbete("]', '#modal-marbete', 'button[onclick^="openVisitModal("]', '#modal-visita']],

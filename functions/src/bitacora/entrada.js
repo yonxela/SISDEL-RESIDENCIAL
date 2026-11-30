@@ -12,6 +12,8 @@ const AUDITED = {
     finanzas_config: [],
     finanzas_bancos: ['bankName', 'accountNumber', 'accountType', 'currency'],
     finanzas_bancos_movs: ['accountId', 'type', 'direction', 'amount', 'concept', 'reference'],
+    // Presupuesto anual y mensual: una linea por categoria y ano (id AAAA_clave); la bitacora anota los 12 meses antes y despues
+    finanzas_presupuestos: ['year', 'key', 'name', 'active'],
     panico_config: [],
     vecino_config: []
 };

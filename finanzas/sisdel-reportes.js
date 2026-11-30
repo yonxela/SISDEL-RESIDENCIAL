@@ -897,7 +897,7 @@
     }
 
     // Estilos del Excel de reportes-export.js para las celdas de color del mapa de pagos
-    const STATUS_STYLE = { owed: 4, paid: 5 };   // 'pending' (cuota en su plazo) va sin relleno
+    const STATUS_STYLE = { owed: 4, paid: 5, warn: 6 };   // 'pending' (cuota en su plazo) va sin relleno; 'warn' es el amarillo del semaforo del presupuesto
 
     // report: { title, summary, notice, headers, rows, rowsMeta, totals, numericCols, cellStatus, compact }.
     // cellStatus[fila][columna] = 'owed' | 'paid' | 'pending' | 'none' pinta la celda en el Excel (rojo, verde, amarillo).

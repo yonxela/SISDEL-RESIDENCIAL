@@ -407,7 +407,7 @@
     <script src="vecino-config-ui.js?v=20261125k"></script>
     <script src="sirena.js?v=20261125c"></script>
     <script src="audio-panico.js?v=20261125s"></script>
-    <script src="panico-alertas.js?v=20261125s"></script>
+    <script src="panico-alertas.js?v=20261130a"></script>
     <script>
         document.addEventListener('DOMContentLoaded', async () => {
             const session = await SISDEL.requireAuth([], 'admin.html');
@@ -508,7 +508,7 @@
 
             // Alertas de panico de vecinos y guardias
             SisdelRondas.init(session);
-            if (SISDEL.can('panico.ver') && SISDEL.can('panico.avisos')) SisdelPanico.watch({ canResolve: SISDEL.can('usuarios.panel') && SISDEL.can('panico.resolver'), readOnly: !SISDEL.can('panico.atender') });
+            if (SISDEL.can('panico.ver') && SISDEL.can('panico.avisos')) SisdelPanico.watch({ canResolve: SISDEL.can('usuarios.panel') && SISDEL.can('panico.resolver'), readOnly: !SISDEL.can('panico.atender'), condoName: session.condominioName });
 
             // Actualizacion de datos de los vecinos (actualizaciones-ui.js, privilegio usuarios.actualizaciones): la barra de arriba
             // dice cuantos enviaron sus datos y abre la lista donde se revisan y se aplican con la clave del administrador

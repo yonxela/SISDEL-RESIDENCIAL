@@ -418,7 +418,7 @@
     <script src="rondas-core.js?v=20261125a"></script>
     <script src="sirena.js?v=20261125c"></script>
     <script src="audio-panico.js?v=20261125s"></script>
-    <script src="panico-alertas.js?v=20261125s"></script>
+    <script src="panico-alertas.js?v=20261130a"></script>
     <script>
         document.addEventListener('DOMContentLoaded', async () => {
             const session = await SISDEL.requireAuth([], 'garita.html');
@@ -513,7 +513,8 @@
             // a la garita) y la cierra sola a los 2 minutos
             const panicOn = SISDEL.can('panico.ver') && SISDEL.can('panico.avisos');
             if (panicOn) SisdelPanico.watch({
-                canResolve: SISDEL.can('panico.resolver'), readOnly: !SISDEL.can('panico.atender'), soundButton: false, autoReceiveTests: true
+                canResolve: SISDEL.can('panico.resolver'), readOnly: !SISDEL.can('panico.atender'), soundButton: false, autoReceiveTests: true,
+                condoName: session.condominioName
             });
 
             // ── Sirena siempre encendida (pedido del usuario el 2026-11-25: "el boton de sonar sirena debe permanecer encendido todo el tiempo") ──

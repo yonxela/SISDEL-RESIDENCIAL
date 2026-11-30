@@ -39,6 +39,15 @@ const SisdelPanico = (() => {
         .pan-pill { pointer-events: auto; align-self: flex-end; border: none; border-radius: 999px; padding: 0.5rem 0.9rem; font: inherit; font-size: 0.8rem;
             font-weight: 800; color: #fff; background: #b91c1c; cursor: pointer; box-shadow: 0 6px 18px rgba(0,0,0,0.35); }
         .pan-min { align-self: flex-end; pointer-events: auto; }
+        /* Arriba de las alertas, el NOMBRE DEL CONDOMINIO en letras grandes (pedido del usuario el 2026-11-30: la alerta tapaba el
+           encabezado de la Central de Monitoreo; "mover una linea las alertas hacia abajo y en la parte de arriba que muestre con letras
+           grandes nombre del condominio"). Roja con una alerta de verdad, verde si solo hay pruebas del vecino. Minimizar va en la franja */
+        .pan-head { pointer-events: auto; display: flex; align-items: center; gap: 0.75rem; padding: 0.45rem 0.6rem 0.45rem 1rem; border-radius: 12px;
+            background: #450a0a; border: 2px solid #ef4444; color: #fff; box-shadow: 0 10px 25px rgba(0,0,0,0.4); font-family: inherit; }
+        .pan-head.drill { background: #022c22; border-color: #10b981; }
+        .pan-head .pan-condo { flex: 1; min-width: 0; text-align: center; font-size: clamp(1.3rem, 3.6vw, 2.3rem); font-weight: 900; letter-spacing: 0.06em;
+            line-height: 1.15; text-transform: uppercase; overflow-wrap: anywhere; }
+        .pan-head .pan-min { align-self: center; flex: none; background: rgba(255,255,255,0.14); border: 1px solid rgba(255,255,255,0.6); box-shadow: none; }
         @keyframes panPulse { 0%, 100% { box-shadow: 0 0 0 0 rgba(239,68,68,0.7); } 50% { box-shadow: 0 0 0 10px rgba(239,68,68,0); } }
         /* Mientras suena la sirena: toda la pantalla destella en rojo (no tapa los clics) */
         .pan-flash { position: fixed; inset: 0; z-index: 2999; pointer-events: none; background: rgba(220,38,38,0.38); animation: panFlash 0.9s steps(2, jump-none) infinite; }
@@ -97,7 +106,7 @@ const SisdelPanico = (() => {
     const AUTO_CLOSE_MS = 120000;
 
     // Empieza a escuchar las alertas. options: { canResolve, readOnly, autoReceiveTests (la garita: recibe y cierra sola cada prueba
-    // del vecino), onChange(alerts) }
+    // del vecino), condoName (el nombre del condominio, en grande arriba de las alertas), onChange(alerts) }
     function watch(options = {}) {
         if (!document.getElementById('pan-style')) {
             const style = document.createElement('style');
@@ -260,7 +269,11 @@ const SisdelPanico = (() => {
                 bar.innerHTML = `<button class="pan-pill" data-expand="1">${real.length ? `${real.length} alerta(s) de pánico${active ? ` · ${active} sin atender` : ''}` : ''}${real.length && drills ? ' · ' : ''}${drills ? `${drills} prueba(s) sin novedad` : ''}</button>`;
                 return;
             }
-            bar.innerHTML = (alerts.length ? '<button class="pan-pill pan-min" data-minimize="1">Minimizar</button>' : '') + alerts.map((a) => {
+            // La franja de arriba: el nombre del condominio en grande (las alertas quedan una linea mas abajo) y Minimizar a la derecha
+            const condo = String(options.condoName || '').trim();
+            const onlyTests = alerts.length > 0 && alerts.every((a) => a.simulacro === true);
+            const head = alerts.length ? `<div class="pan-head${onlyTests ? ' drill' : ''}"><div class="pan-condo">${esc(condo)}</div><button class="pan-pill pan-min" data-minimize="1">Minimizar</button></div>` : '';
+            bar.innerHTML = head + alerts.map((a) => {
                 const who = a.source === 'guardia' ? `Guardia: ${esc(a.userName)}` : `Vecino: ${esc(a.userName)}${a.casa ? ' · ' + esc(a.casa) : ''}`;
                 const phone = a.phone ? ` · Tel. <a href="tel:${esc(a.phone)}" style="border:none;padding:0;background:none;text-decoration:underline;">${esc(a.phone)}</a>` : '';
                 const map = (typeof a.lat === 'number' && typeof a.lng === 'number') ? `<a href="${esc(SisdelRondas.mapsLink(a.lat, a.lng))}" target="_blank" rel="noopener">Ver ubicación</a>` : '<span style="font-size:0.75rem;opacity:0.85;">Sin GPS</span>';

@@ -141,7 +141,7 @@
     <script src="rondas-core.js?v=20261125a"></script>
     <script src="sirena.js?v=20261125c"></script>
     <script src="audio-panico.js?v=20261125s"></script>
-    <script src="panico-alertas.js?v=20261125s"></script>
+    <script src="panico-alertas.js?v=20261130a"></script>
     <script>
         document.addEventListener('DOMContentLoaded', async () => {
             const session = await SISDEL.requireAuth([], 'finanzas.html');
@@ -151,7 +151,7 @@
             // Alertas de panico: la barra roja y la sirena de alerta maxima (panico-alertas.js), con los mismos privilegios que en el panel
             if (typeof SisdelRondas !== 'undefined' && typeof SisdelPanico !== 'undefined' && SISDEL.can('panico.ver') && SISDEL.can('panico.avisos')) {
                 SisdelRondas.init(session);
-                SisdelPanico.watch({ canResolve: SISDEL.can('panico.resolver'), readOnly: !SISDEL.can('panico.atender') });
+                SisdelPanico.watch({ canResolve: SISDEL.can('panico.resolver'), readOnly: !SISDEL.can('panico.atender'), condoName: session.condominioName });
             }
             // El nombre vigente del condominio (pudo cambiar despues de entrar: solo el programador lo cambia, con la clave
             // master). OIKOS lo usa en reportes y recibos, y las reglas solo le dejan guardar el nombre oficial.

@@ -81,6 +81,28 @@ async function run() {
         const moraGuard = await page.evaluate(`(() => { const cards = [...document.querySelectorAll('.cg-kpi')].filter((c) => getComputedStyle(c).display !== 'none'); const box = document.querySelector('.cg-kpis').getBoundingClientRect(); const sum = cards.reduce((t, c) => t + c.getBoundingClientRect().width, 0); const gap = parseFloat(getComputedStyle(document.querySelector('.cg-kpis')).columnGap) || 0; return { kpi: !!document.getElementById('kpiMorosos'), strip: !!document.getElementById('urgentWarnings') || /viviendas? en mora/.test(document.body.innerText), siren: getComputedStyle(document.getElementById('chipSirena')).display !== 'none' ? document.getElementById('chipSirenaText').textContent : '', n: cards.length, fills: Math.abs(sum + gap * (cards.length - 1) - box.width) < 3 }; })()`);
         record('ya no hay cifra "Vecinos en mora" ni franja amarilla (se quitaron el 2026-11-25) y las cifras que quedan llenan la fila sin dejar un hueco', !moraGuard.kpi && !moraGuard.strip && moraGuard.n === 4 && moraGuard.fills, JSON.stringify(moraGuard));
         record('la sirena de alertas de panico se ve siempre en el encabezado (activa o "toque aqui")', /^Sirena (activa|apagada: toque aquí)$/.test(moraGuard.siren), JSON.stringify(moraGuard));
+
+        // El nombre del condominio, fijo arriba y en grande todo el tiempo (pedido del usuario el 2026-11-30): la pagina, la pantalla de
+        // la sirena y las alertas de panico empiezan debajo; con una alerta de verdad la franja se pone roja y la barra no repite el nombre
+        const bandJs = `(() => { const b = document.getElementById('cgBand'); const r = b.getBoundingClientRect(); const cs = getComputedStyle(b); const name = getComputedStyle(document.getElementById('cgBandName'));
+            const bar = document.querySelector('.pan-bar'); const gate = document.getElementById('sirenGate');
+            return { shown: !b.hidden && r.height > 0, text: document.getElementById('cgBandName').textContent, upper: name.textTransform, size: parseFloat(name.fontSize), weight: name.fontWeight,
+                fixed: cs.position, top: Math.round(r.top), bottom: Math.round(r.bottom), header: Math.round(document.querySelector('.cg-top').getBoundingClientRect().top),
+                gateTop: Math.round(gate.getBoundingClientRect().top), barTop: bar ? Math.round(bar.getBoundingClientRect().top) : null, alerta: b.classList.contains('alerta'),
+                items: document.querySelectorAll('.pan-item').length, head: !!document.querySelector('.pan-head'), min: !!document.querySelector('.pan-bar .pan-min') }; })()`;
+        const band = await page.evaluate(bandJs);
+        record('el nombre del condominio esta fijo arriba, en grande y en negrita, y el encabezado de la central empieza debajo (no lo tapa)',
+            band.shown && band.text === 'Villa Ferrer' && band.upper === 'uppercase' && band.size >= 20 && Number(band.weight) >= 800 && band.fixed === 'fixed' && band.top === 0 && band.header >= band.bottom, JSON.stringify(band));
+        record('la pantalla "ACTIVE LA SIRENA" empieza debajo del nombre (el nombre no se tapa)', Math.abs(band.gateTop - band.bottom) <= 1, JSON.stringify(band));
+        const panicRef = db.collection(`condominios/${CONDO}/alertas_panico`).doc('prueba-franja-nombre');
+        await panicRef.set({ id: 'prueba-franja-nombre', status: 'ACTIVE', source: 'vecino', userId: 'vecino-prueba', userName: 'Vecino de la franja', casa: 'Z-1', phone: '', lat: null, lng: null, createdAt: new Date().toISOString(), condominioId: CONDO });
+        await page.waitFor(`document.querySelectorAll('.pan-item').length > 0`, 'la alerta de panico en la central', 15000);
+        const withAlert = await page.evaluate(bandJs);
+        record('con una alerta: la barra empieza justo debajo del nombre, el nombre sigue a la vista y se pone rojo, sin repetirlo en la barra',
+            withAlert.shown && withAlert.top === 0 && Math.abs(withAlert.barTop - withAlert.bottom) <= 1 && withAlert.alerta && !withAlert.head && withAlert.min, JSON.stringify(withAlert));
+        await panicRef.update({ status: 'RESOLVED', resolvedAt: new Date().toISOString() });
+        await page.waitFor(`document.querySelectorAll('.pan-item').length === 0`, 'la alerta resuelta se va', 15000);
+        record('resuelta la alerta, el nombre sigue arriba y vuelve a su color', await page.evaluate(`!document.getElementById('cgBand').hidden && !document.getElementById('cgBand').classList.contains('alerta')`));
         // Activar la sirena es obligatorio (2026-11-25): la pantalla "ACTIVE LA SIRENA" esta exactamente cuando la sirena no puede sonar
         const gate = await page.evaluate(`({ shown: !document.getElementById('sirenGate').hidden, text: document.getElementById('sirenGate').innerText, chip: document.getElementById('chipSirenaText').textContent })`);
         record('la pantalla "ACTIVE LA SIRENA" tapa la central justo cuando la sirena no puede sonar (sin toque todavia)', gate.shown === /apagada/.test(gate.chip) && (!gate.shown || /ACTIVAR LA SIRENA/.test(gate.text)), JSON.stringify(gate));

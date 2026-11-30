@@ -582,13 +582,25 @@ yes('admin.html carga la pantalla de privilegios', /privilegios-ui\.js/.test(rea
             yes('avisos de la casa: el QR los activa con su propio registro (alcance /panico) y el aviso de panico se queda hasta tocarlo y abre el boton', /register\('sw-avisos\.js', \{ scope: '\.\/panico' \}\)/.test(qrPage) && /if \(p\.kind === 'panico'\) options\.vibrate/.test(sw)
                 && /event\.notification\.data\.kind === 'panico'/.test(sw) && /if \(a\.mine === false && a\.simulacro !== true\) \{ showHouse\(a\); return; \}/.test(qrPage));
             yes('simulacro: los mismos scripts en todas las paginas (rondas-core, panico-alertas)', ['index.html', 'vecino.html', 'garita.html', 'admin.html', 'panico.html', 'finanzas.html'].every((f) => read(f).includes('rondas-core.js?v=20261125a'))
-                && ['garita.html', 'admin.html', 'finanzas.html'].every((f) => read(f).includes('panico-alertas.js?v=20261130a')));
+                && ['garita.html', 'admin.html', 'finanzas.html'].every((f) => read(f).includes('panico-alertas.js?v=20261130b')));
             // Pedido del usuario el 2026-11-30: arriba de las alertas, el nombre del condominio en letras grandes (las alertas una linea abajo)
             yes('alertas: el nombre del condominio en grande arriba de las alertas, escapado, con Minimizar en la misma franja',
                 /\.pan-head \.pan-condo \{[^}]*font-size: clamp\(1\.3rem, 3\.6vw, 2\.3rem\)[^}]*font-weight: 900/.test(banner)
                 && /<div class="pan-head\$\{onlyTests \? ' drill' : ''\}"><div class="pan-condo">\$\{esc\(condo\)\}<\/div><button class="pan-pill pan-min" data-minimize="1">Minimizar<\/button><\/div>/.test(banner)
                 && /bar\.innerHTML = head \+ alerts\.map/.test(banner)
-                && ['garita.html', 'admin.html', 'finanzas.html'].every((f) => /SisdelPanico\.watch\(\{[^}]*condoName: session\.condominioName/.test(read(f))));
+                && ['admin.html', 'finanzas.html'].every((f) => /SisdelPanico\.watch\(\{[^}]*condoName: session\.condominioName/.test(read(f))));
+            // En la Central de Monitoreo el nombre esta fijo arriba TODO EL TIEMPO (2026-11-30, "ese nombre se debe mantener todo el tiempo"):
+            // con textContent, la barra de alertas y las ventanas empiezan debajo y la barra no lo repite
+            {
+                const g = read('garita.html');
+                yes('Central de Monitoreo: el nombre del condominio fijo arriba todo el tiempo, con las alertas, la sirena y las ventanas debajo',
+                    /<div class="cg-band" id="cgBand" hidden role="banner"><b id="cgBandName"><\/b><\/div>/.test(g)
+                    && /document\.getElementById\('cgBandName'\)\.textContent = session\.condominioName/.test(g)
+                    && /\.cg-band \{ position: fixed; top: 0;[^}]*z-index: 3001/.test(g)
+                    && /body\.cg-banded \.modal-overlay, body\.cg-banded \.siren-gate, body\.cg-banded \.lov \{ top: var\(--cg-band-h, 0px\); \}/.test(g)
+                    && /setProperty\('--pan-top', h \+ 'px'\)/.test(g) && /\.pan-bar \{ position: fixed; top: var\(--pan-top, 0px\);/.test(banner)
+                    && !/SisdelPanico\.watch\(\{[^}]*condoName/.test(g) && /onChange: \(list\) => cgBand\.classList\.toggle\('alerta'/.test(g));
+            }
         }
         yes('boton de panico: la vista previa usa el MISMO modulo que el servidor', /A\(\)\.staffMessage\(/.test(ui) && /A\(\)\.familyMessage\(/.test(ui) && /require\('\.\/avisos'\)/.test(rondas));
         yes('boton de panico: guarda quien lo cambio y prueba solo lo guardado', /updatedBy: \{ id: session\.userId/.test(ui) && /btnTest\.disabled = dirty \|\| !savedPhonesCount/.test(ui) && /httpsCallable\('testPanicNotice'\)/.test(ui));

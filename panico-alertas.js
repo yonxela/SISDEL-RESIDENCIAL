@@ -21,7 +21,7 @@ const SisdelPanico = (() => {
     const ICON_TEST = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>';
     const ICON_ALERT = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>';
     const CSS = `
-        .pan-bar { position: fixed; top: 0; left: 0; right: 0; z-index: 3000; display: flex; flex-direction: column; gap: 4px; padding: 6px; pointer-events: none; }
+        .pan-bar { position: fixed; top: var(--pan-top, 0px); left: 0; right: 0; z-index: 3000; display: flex; flex-direction: column; gap: 4px; padding: 6px; pointer-events: none; }
         .pan-item { pointer-events: auto; display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap; padding: 0.75rem 1rem;
             border-radius: 12px; background: #b91c1c; color: #fff; box-shadow: 0 10px 25px rgba(0,0,0,0.4); font-family: inherit; }
         .pan-item.active { animation: panPulse 1.2s ease-in-out infinite; }
@@ -272,7 +272,10 @@ const SisdelPanico = (() => {
             // La franja de arriba: el nombre del condominio en grande (las alertas quedan una linea mas abajo) y Minimizar a la derecha
             const condo = String(options.condoName || '').trim();
             const onlyTests = alerts.length > 0 && alerts.every((a) => a.simulacro === true);
-            const head = alerts.length ? `<div class="pan-head${onlyTests ? ' drill' : ''}"><div class="pan-condo">${esc(condo)}</div><button class="pan-pill pan-min" data-minimize="1">Minimizar</button></div>` : '';
+            // Sin nombre (la Central de Monitoreo ya lo tiene fijo arriba de todo: --pan-top baja la barra debajo de el), Minimizar solo
+            const head = !alerts.length ? '' : condo
+                ? `<div class="pan-head${onlyTests ? ' drill' : ''}"><div class="pan-condo">${esc(condo)}</div><button class="pan-pill pan-min" data-minimize="1">Minimizar</button></div>`
+                : '<button class="pan-pill pan-min" data-minimize="1">Minimizar</button>';
             bar.innerHTML = head + alerts.map((a) => {
                 const who = a.source === 'guardia' ? `Guardia: ${esc(a.userName)}` : `Vecino: ${esc(a.userName)}${a.casa ? ' · ' + esc(a.casa) : ''}`;
                 const phone = a.phone ? ` · Tel. <a href="tel:${esc(a.phone)}" style="border:none;padding:0;background:none;text-decoration:underline;">${esc(a.phone)}</a>` : '';

@@ -190,10 +190,25 @@
             .top-bar { flex-wrap: wrap; gap: 0.75rem; }
             .top-bar-actions { flex-wrap: wrap; justify-content: flex-end; margin-left: auto; }
         }
+        /* El NOMBRE DEL CONDOMINIO, fijo arriba y en grande TODO EL TIEMPO (pedido del usuario el 2026-11-30: "ese nombre se debe
+           mantener todo el tiempo en ese formulario"). Las alertas de panico, las ventanas, la pantalla de la sirena y la tarjeta del
+           marbete empiezan debajo (--cg-band-h, que mide la franja; --pan-top para panico-alertas.js): nada la tapa. Con una alerta de
+           verdad sin atender se pone roja */
+        .cg-band { position: fixed; top: 0; left: 0; right: 0; z-index: 3001; box-sizing: border-box; padding: 0.4rem 1rem; text-align: center;
+            background: #0b1220; border-bottom: 3px solid #38bdf8; color: #fff; box-shadow: 0 6px 18px rgba(0,0,0,0.35); }
+        .cg-band[hidden] { display: none; }
+        .cg-band b { display: block; font-size: clamp(1.3rem, 3.6vw, 2.3rem); font-weight: 900; letter-spacing: 0.06em; line-height: 1.15;
+            text-transform: uppercase; overflow-wrap: anywhere; }
+        .cg-band.alerta { background: #7f1d1d; border-bottom-color: #ef4444; }
+        body.cg-banded { padding-top: var(--cg-band-h, 0px); }
+        body.cg-banded .modal-overlay, body.cg-banded .siren-gate, body.cg-banded .lov { top: var(--cg-band-h, 0px); }
+        body.cg-banded #reminderAlertOverlay { top: var(--cg-band-h, 0px) !important; }
+        body.cg-banded .big-status-overlay { top: var(--cg-band-h, 0px); height: calc(100vh - var(--cg-band-h, 0px)); }
     </style>
 </head>
 
 <body>
+    <div class="cg-band" id="cgBand" hidden role="banner"><b id="cgBandName"></b></div>
     <div class="bg-decor">
         <div class="decor-1"></div>
         <div class="decor-2"></div>
@@ -418,7 +433,7 @@
     <script src="rondas-core.js?v=20261125a"></script>
     <script src="sirena.js?v=20261125c"></script>
     <script src="audio-panico.js?v=20261125s"></script>
-    <script src="panico-alertas.js?v=20261130a"></script>
+    <script src="panico-alertas.js?v=20261130b"></script>
     <script>
         document.addEventListener('DOMContentLoaded', async () => {
             const session = await SISDEL.requireAuth([], 'garita.html');
@@ -426,6 +441,20 @@
 
             const condoId = session.condominioId;
             document.getElementById('condoName').textContent = session.condominioName;
+            // El nombre del condominio, fijo arriba y en grande todo el tiempo: la pagina, las alertas y las ventanas empiezan debajo
+            const cgBand = document.getElementById('cgBand');
+            if (session.condominioName) {
+                document.getElementById('cgBandName').textContent = session.condominioName;
+                cgBand.hidden = false;
+                document.body.classList.add('cg-banded');
+                const fitBand = () => {
+                    const h = Math.ceil(cgBand.getBoundingClientRect().height);
+                    document.documentElement.style.setProperty('--cg-band-h', h + 'px');
+                    document.documentElement.style.setProperty('--pan-top', h + 'px');
+                };
+                fitBand();
+                if (window.ResizeObserver) new ResizeObserver(fitBand).observe(cgBand); else window.addEventListener('resize', fitBand);
+            }
             document.getElementById('guardName').textContent = session.userName || '-';
             // Nombres y mensajes los escriben otros usuarios (con privilegios menores): siempre se escapan
             const esc = (v) => String(v == null ? '' : v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -514,7 +543,8 @@
             const panicOn = SISDEL.can('panico.ver') && SISDEL.can('panico.avisos');
             if (panicOn) SisdelPanico.watch({
                 canResolve: SISDEL.can('panico.resolver'), readOnly: !SISDEL.can('panico.atender'), soundButton: false, autoReceiveTests: true,
-                condoName: session.condominioName
+                // El nombre ya esta fijo arriba (#cgBand): la barra no lo repite; la franja se pone roja con una alerta de verdad sin atender
+                onChange: (list) => cgBand.classList.toggle('alerta', list.some((a) => a.simulacro !== true && a.status === 'ACTIVE'))
             });
 
             // ── Sirena siempre encendida (pedido del usuario el 2026-11-25: "el boton de sonar sirena debe permanecer encendido todo el tiempo") ──

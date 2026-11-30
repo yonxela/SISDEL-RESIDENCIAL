@@ -109,6 +109,14 @@
         .cg-kpi small { display: block; font-size: .72rem; color: var(--cg-sub); font-weight: 700; letter-spacing: .4px; }
         .cg-kpi b { display: block; margin-top: .2rem; font-size: 1.9rem; font-weight: 800; font-variant-numeric: tabular-nums; }
         .cg-kpi.red b { color: #ef4444; } .cg-kpi.green b { color: #16a34a; } .cg-kpi.blue b { color: #0ea5e9; }
+        /* Boton del historial de alertas de panico atendidas (panico-historial.js): una cifra mas de la fila, que se toca */
+        .cg-kpi-btn { font: inherit; text-align: left; cursor: pointer; width: 100%; border-color: rgba(239, 68, 68, .45); transition: transform .12s, box-shadow .12s, border-color .12s; }
+        .cg-kpi-btn small { display: flex; align-items: center; gap: .35rem; color: #f87171; }
+        .cg-kpi-btn b { color: #f87171; }
+        .cg-kpi-go { display: inline-flex; align-items: center; gap: .2rem; margin-top: .25rem; font-size: .8rem; font-weight: 800; color: #38bdf8; }
+        .cg-kpi-btn:hover, .cg-kpi-btn:focus-visible { border-color: #ef4444; transform: translateY(-2px); box-shadow: 0 12px 26px rgba(239, 68, 68, .18); outline: none; }
+        body.light-mode .cg-kpi-btn small, body.light-mode .cg-kpi-btn b { color: #dc2626; }
+        body.light-mode .cg-kpi-go { color: #0369a1; }
         .garita-columns { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); gap: 1rem; margin-bottom: 1rem; }
         @media (max-width: 860px) { .garita-columns { grid-template-columns: minmax(0, 1fr); } }
         .cg-sec { padding: 1.1rem 1.25rem; }
@@ -202,6 +210,9 @@
         .cg-band.alerta { background: #7f1d1d; border-bottom-color: #ef4444; }
         body.cg-banded { padding-top: var(--cg-band-h, 0px); }
         body.cg-banded .modal-overlay, body.cg-banded .siren-gate, body.cg-banded .lov { top: var(--cg-band-h, 0px); }
+        /* La ventana termina en el borde de abajo (con height: 100% se salia la altura de la franja y lo ultimo de una ventana alta, como
+           "Ver 20 mas" del historial de alertas, quedaba fuera de la pantalla aun desplazandose hasta el final) */
+        body.cg-banded .modal-overlay { height: auto; bottom: 0; }
         body.cg-banded #reminderAlertOverlay { top: var(--cg-band-h, 0px) !important; }
         body.cg-banded .big-status-overlay { top: var(--cg-band-h, 0px); height: calc(100vh - var(--cg-band-h, 0px)); }
     </style>
@@ -254,6 +265,8 @@
                 <div class="cg-card cg-kpi" id="kpiExited"><small>SALIDAS HOY</small><b id="exitedCount">0</b></div>
                 <div class="cg-card cg-kpi blue" id="insideCard"><small>VISITAS DENTRO</small><b id="insideCount">0</b></div>
                 <div class="cg-card cg-kpi" id="kpiPending"><small>PASES POR LLEGAR</small><b id="pendingCount">0</b></div>
+                <!-- Historial de alertas de panico atendidas (panico-historial.js, pedido del usuario el 2026-11-30): las de hoy y la ventana con las 20 mas recientes -->
+                <button type="button" class="cg-card cg-kpi cg-kpi-btn" id="kpiPanicHistory" style="display:none;" aria-haspopup="dialog" title="Ver las alertas de pánico que ya atendió la garita (las 20 más recientes)"><small><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2 2 20h20L12 2z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg> ALERTAS ATENDIDAS HOY</small><b id="panicHistoryCount">0</b><span class="cg-kpi-go">Ver historial <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg></span></button>
             </div>
 
             <div class="garita-columns">
@@ -434,6 +447,8 @@
     <script src="sirena.js?v=20261125c"></script>
     <script src="audio-panico.js?v=20261125s"></script>
     <script src="panico-alertas.js?v=20261130b"></script>
+    <script src="sisdel-busqueda.js?v=20261115a"></script>
+    <script src="panico-historial.js?v=20261130a"></script>
     <script>
         document.addEventListener('DOMContentLoaded', async () => {
             const session = await SISDEL.requireAuth([], 'garita.html');
@@ -545,6 +560,14 @@
                 canResolve: SISDEL.can('panico.resolver'), readOnly: !SISDEL.can('panico.atender'), soundButton: false, autoReceiveTests: true,
                 // El nombre ya esta fijo arriba (#cgBand): la barra no lo repite; la franja se pone roja con una alerta de verdad sin atender
                 onChange: (list) => cgBand.classList.toggle('alerta', list.some((a) => a.simulacro !== true && a.status === 'ACTIVE'))
+            });
+            // Historial de alertas atendidas (pedido del usuario el 2026-11-30: un boton junto a PASES POR LLEGAR con las ultimas 20 y
+            // otra opcion para ver mas). Basta panico.ver ("Ver las alertas activas y su historial"), que es lo que exigen las reglas
+            if (SISDEL.can('panico.ver')) SisdelPanicoHistorial.mount({
+                db: window.sisdelFirebase.db, condoId, condoName: session.condominioName, userName: session.userName,
+                button: document.getElementById('kpiPanicHistory'), countEl: document.getElementById('panicHistoryCount'),
+                busqueda: typeof SisdelBusqueda !== 'undefined' ? SisdelBusqueda : null,
+                toast: (message, type) => SISDEL.showToast(message, type)
             });
 
             // ── Sirena siempre encendida (pedido del usuario el 2026-11-25: "el boton de sonar sirena debe permanecer encendido todo el tiempo") ──

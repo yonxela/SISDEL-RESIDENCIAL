@@ -90,7 +90,9 @@ if (!apply) {
 if (!changes.length) { console.log('\nNada que cambiar.'); process.exit(0); }
 
 // 2. La lista para entregarlas y el respaldo, ANTES de tocar la base (fuera del repositorio: traen claves y datos personales)
-const folder = path.resolve(args.carpeta || path.join(os.homedir(), 'Desktop', `CLAVES NUEVAS ${now.slice(0, 10)} ${now.slice(11, 16).replace(':', '')}${target === 'prod' ? '' : ' (emulador)'}`));
+// El nombre de la carpeta con la hora de Guatemala (la primera corrida, el 2026-11-30, salio con la hora UTC: "1650" eran las 10:50)
+const gt = new Date(Date.now() - 6 * 3600 * 1000).toISOString();
+const folder = path.resolve(args.carpeta || path.join(os.homedir(), 'Desktop', `CLAVES NUEVAS ${gt.slice(0, 10)} ${gt.slice(11, 16).replace(':', '')}${target === 'prod' ? '' : ' (emulador)'}`));
 if (insideGit(folder)) { console.error(`\nNo se guarda la lista en ${folder}: esta dentro de un repositorio (es publico y trae claves). Use --carpeta=...`); process.exit(1); }
 fs.mkdirSync(folder, { recursive: true, mode: 0o700 });
 fs.writeFileSync(path.join(folder, 'claves-nuevas.csv'), '﻿' + deliveryCsv(changes, condos), { mode: 0o600 });

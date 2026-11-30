@@ -6,11 +6,15 @@
 //   GOOGLE_CLOUD_QUOTA_PROJECT=sisdel-datacenter node whatsapp-webhook.mjs --target=prod --activar   (clave nueva y aviso)
 //   GOOGLE_CLOUD_QUOTA_PROJECT=sisdel-datacenter node whatsapp-webhook.mjs --target=prod --quitar    (apaga el aviso)
 //   GOOGLE_CLOUD_QUOTA_PROJECT=sisdel-datacenter node whatsapp-webhook.mjs --target=prod --meta      (aviso del WhatsApp oficial)
+//   GOOGLE_CLOUD_QUOTA_PROJECT=sisdel-datacenter node whatsapp-webhook.mjs --target=prod --meta-clave (solo cambia la clave secreta)
 // --url=https://otro.dominio cambia la direccion base (por defecto https://garita.app).
 // --meta: pide la "Clave secreta de la aplicacion" de Meta (App Secret: Meta for Developers > su aplicacion > Configuracion
 // de la aplicacion > Basica) para comprobar la firma de cada aviso, crea la clave de verificacion y muestra lo que hay que
 // pegar en Meta (WhatsApp > Configuracion > Webhook: URL de devolucion de llamada y token de verificacion; y suscribirse al
 // campo "messages"). La clave de verificacion se muestra una sola vez y del lado del servidor solo queda su huella.
+// --meta-clave: solo reemplaza la clave secreta de la aplicacion (por ejemplo, si se pego otra cosa); no cambia la clave de
+// verificacion ni hay que tocar Meta. La clave secreta son 32 letras y numeros (0-9, a-f); el numero de la app (16 cifras) no
+// sirve: con el, cada aviso de Meta se rechaza por "firma invalida" (paso el 2026-11-30).
 // Del lado del servidor solo se guarda la huella de la clave (_privado/whatsapp.webhookTokenHash); la clave misma queda
 // solo en la direccion que se le da a UltraMsg. Activar de nuevo cambia la clave (la anterior deja de servir).
 import crypto from 'node:crypto';
@@ -73,13 +77,32 @@ if (ultra) {
     console.log(`  UltraMsg: ${config.provider === 'simulado' ? 'simulado (emulador)' : 'sin configurar (cargue las claves con set-whatsapp.mjs)'}`);
 }
 
-if (args.meta) {
+// La clave secreta de una aplicacion de Meta: 32 caracteres hexadecimales. El numero de la app (solo cifras) es el error tipico.
+function checkAppSecret(secret) {
+    if (/^\d+$/.test(secret)) return 'Eso es el NUMERO de la aplicacion (solo cifras), no su clave secreta. En Meta for Developers > su aplicacion > Configuracion de la aplicacion > Basica, pulse "Mostrar" en "Clave secreta de la aplicacion" y copie esas 32 letras y numeros.';
+    if (!/^[0-9a-f]{32}$/i.test(secret)) return `Esa no parece la clave secreta de la aplicacion de Meta (son 32 letras y numeros, del 0 al 9 y de la a a la f; se pegaron ${secret.length} caracteres).`;
+    return null;
+}
+
+if (args['meta-clave']) {
+    if (target === 'prod' && (await ask('\nEsto reemplaza la clave secreta de la aplicacion de Meta (la clave de verificacion no cambia). Escriba META para seguir: ')) !== 'META') {
+        console.log('Cancelado: no se cambio nada.');
+        process.exit(1);
+    }
+    const secret = target === 'prod' ? (await ask('Clave secreta de la aplicacion de Meta (App Secret; no se muestra): ', true)).trim() : (args.secret || '0123456789abcdef0123456789abcdef');
+    const bad = checkAppSecret(secret);
+    if (bad) { console.log(`${bad} No se cambio nada.`); process.exit(1); }
+    const now = new Date().toISOString();
+    await ref.set({ metaAppSecret: secret, metaAppSecretAt: now, updatedAt: now }, { merge: true });
+    console.log('\nListo: la clave secreta quedo guardada. Los avisos de Meta (mensajes que entran y palomitas) ya se aceptan; Meta reintenta solo los que se rechazaron.');
+} else if (args.meta) {
     if (target === 'prod' && (await ask('\nEsto guarda la clave de la aplicacion de Meta y crea una clave de verificacion nueva. Escriba META para seguir: ')) !== 'META') {
         console.log('Cancelado: no se cambio nada.');
         process.exit(1);
     }
-    const secret = target === 'prod' ? await ask('Clave secreta de la aplicacion de Meta (App Secret; no se muestra): ', true) : (args.secret || 'secreto-emulador');
-    if (!/^[A-Za-z0-9]{16,128}$/.test(secret)) { console.log('Esa no parece una clave de aplicacion de Meta (letras y numeros). No se cambio nada.'); process.exit(1); }
+    const secret = target === 'prod' ? (await ask('Clave secreta de la aplicacion de Meta (App Secret; no se muestra): ', true)).trim() : (args.secret || '0123456789abcdef0123456789abcdef');
+    const bad = checkAppSecret(secret);
+    if (bad) { console.log(`${bad} No se cambio nada.`); process.exit(1); }
     const verify = crypto.randomBytes(18).toString('base64url');
     const now = new Date().toISOString();
     await ref.set({ metaAppSecret: secret, metaVerifyTokenHash: sha256(verify), metaWebhookAt: now, updatedAt: now }, { merge: true });

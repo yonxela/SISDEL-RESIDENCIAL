@@ -383,7 +383,65 @@
             if (fromNotice || newCount() > 0) openWhenFree(0);
         }).catch(() => { if (fromNotice) openWhenFree(0); });
 
-        return { open, close, refresh: refreshState, reload: loadMessages, get state() { return state; } };
+        // ── Mensajes EN VIVO (pedido del usuario el 2026-11-30: envio "Enviar por garita.app" a un vecino con el portal abierto y "el
+        // mensaje no llego"). Antes la campana solo buscaba al abrir garita.app o al tocarla: con el portal ya abierto, el mensaje
+        // nuevo no aparecia. Ahora escucha la coleccion (sus mensajes personales y los de su rol) y, al llegar uno, pinta la campana,
+        // avisa y abre la ventana (si no hay otra abierta ni una alerta de panico en curso). Al volver a la pagina (el telefono
+        // suspende las pestanas) vuelve a mirar, como red de seguridad.
+        const inPanic = () => !!(doc.body && doc.body.classList && (doc.body.classList.contains('vec-alert-open') || doc.body.classList.contains('pq-alert-open')));
+        let arriving = null;
+        function arrived() {
+            if (arriving) return;
+            arriving = setTimeout(() => {
+                arriving = null;
+                const before = newCount();
+                loadMessages().then(() => {
+                    const n = newCount();
+                    if (n <= before) return;
+                    if (SISDEL.showToast) SISDEL.showToast(n === 1 ? 'Tiene un mensaje nuevo de la administración' : `Tiene ${n} mensajes nuevos de la administración`, 'info');
+                    try { if (root.navigator && root.navigator.vibrate && (!root.navigator.userActivation || root.navigator.userActivation.hasBeenActive)) root.navigator.vibrate([200, 100, 200]); } catch (e) { /* sin vibracion */ }
+                    if (overlayOpen()) { paintList(); return; }
+                    if (!inPanic()) openWhenFree(0);
+                }).catch(() => {});
+            }, 400);
+        }
+        const live = [];
+        function listen() {
+            const fb = root.sisdelFirebase;
+            if (!fb || !fb.db || !session.condominioId || !session.userId) return;
+            const col = fb.db.collection('condominios').doc(session.condominioId).collection('mensajes');
+            const queries = [
+                col.where('toRole', '==', 'usuario').where('toUserId', '==', String(session.userId)),
+                col.where('toRole', 'in', ['all', session.role])
+            ];
+            const listenFrom = Date.now() - 15000;
+            queries.forEach((q) => {
+                let first = true;
+                try {
+                    live.push(q.onSnapshot((snap) => {
+                        // La primera respuesta trae lo que ya habia (ya se cargo arriba): solo cuenta si trae uno recien llegado (pudo
+                        // llegar entre la carga y la escucha); despues, cada uno que se agrega
+                        if (first) {
+                            first = false;
+                            if (snap.docs.some((d) => Date.parse((d.data() || {}).createdAt || '') >= listenFrom)) arrived();
+                            return;
+                        }
+                        if (snap.docChanges().some((c) => c.type === 'added')) arrived();
+                    }, () => { /* sin permiso o sin conexion: queda la revision al volver a la pagina */ }));
+                } catch (e) { /* SDK sin onSnapshot */ }
+            });
+        }
+        listen();
+        let lastCheck = Date.now();
+        function onReturn() {
+            if (doc.visibilityState === 'hidden' || Date.now() - lastCheck < 30000) return;
+            lastCheck = Date.now();
+            arrived();
+        }
+        doc.addEventListener('visibilitychange', onReturn);
+        if (root.addEventListener) { root.addEventListener('focus', onReturn); root.addEventListener('pageshow', onReturn); }
+
+        return { open, close, refresh: refreshState, reload: loadMessages, stop: () => live.forEach((u) => { try { u(); } catch (e) { /* ya cerrada */ } }), get state() { return state; } };
     }
 
     root.SisdelAvisosUI = { mount, phoneView, coreApi };

@@ -1220,7 +1220,7 @@
             <div id="rem-garita" class="hidden mb-3 rounded-xl border border-indigo-200 dark:border-indigo-800/60 bg-indigo-50/60 dark:bg-indigo-900/10 p-3">
                 <div class="flex flex-wrap items-center gap-2">
                     <button type="button" id="rem-garita-send" onclick="sendRemindersGarita()" class="px-4 py-2.5 rounded-xl text-sm font-bold bg-indigo-600 hover:bg-indigo-700 text-white shadow transition"><i class="fas fa-bell mr-1.5"></i><span id="rem-garita-label">Enviar por garita.app</span></button>
-                    <span class="text-xs text-slate-600 dark:text-slate-300" id="rem-garita-help">A cada residente le llega <b>su</b> mensaje en garita.app: lo ve en la campana de Mensajes al entrar. No usa WhatsApp ni pide teléfono.</span>
+                    <span class="text-xs text-slate-600 dark:text-slate-300" id="rem-garita-help">A cada residente le llega <b>su</b> mensaje en garita.app, en la campana de Mensajes: al instante si tiene garita.app abierto, o en cuanto entre. No usa WhatsApp ni pide teléfono (con garita.app cerrado no le suena el celular).</span>
                 </div>
                 <p id="rem-garita-info" class="hidden text-xs text-slate-600 dark:text-slate-300 mt-2"></p>
                 <p id="rem-garita-result" class="hidden text-xs mt-2 rounded-lg px-3 py-2 bg-indigo-100/70 dark:bg-indigo-900/30 text-indigo-900 dark:text-indigo-100"></p>
@@ -7348,7 +7348,7 @@
             const out = (skipped.noExiste || 0) + (skipped.inactivo || 0) + (skipped.sinPermiso || 0) + (skipped.invalidos || 0);
             const push = result.push || {};
             remGaritaLast = `Enviado por garita.app a ${result.sent} residente(s). ` +
-                (!garitaPush() ? 'Lo verán en la campana de Mensajes al entrar a garita.app. '
+                (!garitaPush() ? 'Quien tiene garita.app abierto lo ve al instante en la campana de Mensajes; los demás, en cuanto entren a garita.app (no usa WhatsApp: con garita.app cerrado no les suena el celular). '
                     : push.users ? `Le saltó en el celular a ${push.users} (${push.sent} teléfono(s)). ` : 'Nadie de esta lista tiene todavía los avisos activados en su celular: lo verán al entrar a garita.app. ') +
                 (out ? `${out} no se enviaron (no existen en garita.app, están inactivos o no reciben mensajes).` : '');
             showToast(`Enviado por garita.app a ${result.sent} residente(s).`);

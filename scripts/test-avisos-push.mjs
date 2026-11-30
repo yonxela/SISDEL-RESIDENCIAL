@@ -392,8 +392,52 @@ console.log('\nApagados por ahora (2026-11-24: "no es practico, solo va a poner 
     yes('el portal: sin el recuadro del telefono, sin invitacion, sin el primer toque, sin sync; da de baja el telefono', /if \(!pushOn\) \{ box\.hidden = true; return; \}/.test(ui) && /if \(!pushOn\) \{ invite\.hidden = true; return; \}/.test(ui) && /if \(pushOn\) doc\.addEventListener\('pointerup', firstTouch, true\);/.test(ui) && /if \(pushOn\) Promise\.resolve\(avisos\.sync\(session\.userId\)\)/.test(ui) && /avisos\.retire\(\)/.test(ui));
     yes('la campana sigue: los mensajes de la administracion (y los de Finanzas) se ven al entrar', /SisdelAvisosUI\.mount\(/.test(read('vecino.html')) && /'Mensajes de la administración'/.test(ui));
     yes('administracion: sin la casilla del celular ni sus lineas, y los mensajes salen con push: false', /const AVISOS_CELULAR = typeof SisdelAvisos !== 'undefined' && SisdelAvisos\.ENABLED === true;/.test(admin) && /if \(pushBox\) pushBox\.hidden = true;/.test(admin) && /if \(!AVISOS_CELULAR\) return '';/.test(admin) && /const push = AVISOS_CELULAR && document\.getElementById\('msgPush'\)\.checked;/.test(admin) && /<script src="avisos-push\.js\?v=\w+"><\/script>/.test(admin));
-    yes('Finanzas: "Enviar por garita.app" sigue, sin hablar del celular (el puente dice si los avisos estan encendidos)', /push: typeof SisdelAvisos !== 'undefined' && SisdelAvisos\.ENABLED === true,/.test(fin) && /<script src="avisos-push\.js\?v=\w+"><\/script>/.test(fin) && /id="rem-garita-help">A cada residente le llega <b>su<\/b> mensaje en garita\.app: lo ve en la campana de Mensajes al entrar\./.test(oikos) && /if \(!garitaPush\(\)\) \{ remGaritaUsers = null; paintRemGarita\(\); return; \}/.test(oikos));
+    yes('Finanzas: "Enviar por garita.app" sigue, sin hablar del celular (el puente dice si los avisos estan encendidos)', /push: typeof SisdelAvisos !== 'undefined' && SisdelAvisos\.ENABLED === true,/.test(fin) && /<script src="avisos-push\.js\?v=\w+"><\/script>/.test(fin) && /id="rem-garita-help">A cada residente le llega <b>su<\/b> mensaje en garita\.app, en la campana de Mensajes: al instante si tiene garita\.app abierto, o en cuanto entre\./.test(oikos) && /if \(!garitaPush\(\)\) \{ remGaritaUsers = null; paintRemGarita\(\); return; \}/.test(oikos));
     yes('todas las paginas cargan la misma version de avisos-push.js', new Set(['index.html', 'vecino.html', 'admin.html', 'finanzas.html'].map((f) => (read(f).match(/avisos-push\.js\?v=(\w+)/) || [])[1])).size === 1);
+    // En vivo (2026-11-30: "envie mensaje por garita.app a PEDRO SANCHEZ pero no llego": tenia el portal abierto y la campana solo
+    // buscaba al entrar o al tocarla). Se prueba con un Firestore de mentira: llega un mensaje con el portal abierto y aparece solo
+    yes('la campana escucha en vivo sus mensajes personales y los de su rol, y vuelve a mirar al volver a la pagina',
+        /col\.where\('toRole', '==', 'usuario'\)\.where\('toUserId', '==', String\(session\.userId\)\)/.test(ui) && /col\.where\('toRole', 'in', \['all', session\.role\]\)/.test(ui)
+        && /doc\.addEventListener\('visibilitychange', onReturn\);/.test(ui) && /if \(!inPanic\(\)\) openWhenFree\(0\);/.test(ui));
+    await (async () => {
+        const listeners = [];
+        const stored = [];
+        const fakeDb = { collection: () => ({ doc: () => ({ collection: () => {
+            const query = (filters) => ({
+                where: (f, op, v) => query([...filters, [f, op, v]]),
+                onSnapshot: (onNext) => { listeners.push({ filters, onNext }); onNext({ docs: [], docChanges: () => [] }); return () => { listeners.splice(listeners.findIndex((l) => l.onNext === onNext), 1); }; }
+            });
+            return query([]);
+        } }) }) };
+        const matches = (filters, m) => filters.every(([f, op, v]) => (op === 'in' ? v.includes(m[f]) : m[f] === v));
+        const nodes = {};
+        const el = (id) => nodes[id] || (nodes[id] = { id, hidden: false, style: {}, textContent: '', innerHTML: '', className: '', title: '', dataset: {}, classList: { contains: () => false, add() {}, remove() {}, toggle() {} },
+            setAttribute() {}, addEventListener() {}, appendChild() {}, insertBefore() {}, contains: () => false, closest: () => null, parentNode: null });
+        const docListeners = {};
+        const created = [];
+        const fakeDoc = { head: el('head'), body: el('body'), visibilityState: 'visible', createElement: (t) => { const n = el(t + Math.random()); created.push(n); return n; }, getElementById: el,
+            querySelector: () => null, querySelectorAll: () => [], addEventListener: (t, fn) => { (docListeners[t] = docListeners[t] || []).push(fn); } };
+        const toasts = [];
+        const session = { userId: 'v-1', role: 'vecino', condominioId: 'c-1' };
+        const fakeS = { can: () => true, showToast: (t) => toasts.push(t), formatDateTime: (v) => v, markMessageRead: async () => true,
+            getMessages: async () => stored.slice() };
+        const ctx = { window: {}, document: fakeDoc, navigator: {}, localStorage: { getItem: () => null, setItem() {} }, sessionStorage: { getItem: () => null, setItem() {} }, setTimeout, clearTimeout, console };
+        ctx.window = ctx;
+        ctx.sisdelFirebase = { db: fakeDb };
+        vm.runInNewContext(ui, ctx);
+        const handle = ctx.SisdelAvisosUI.mount({ SISDEL: fakeS, session, avisos: { enabled: false, retire: async () => true }, enabled: false });
+        await new Promise((r) => setTimeout(r, 50));
+        equal('escucha dos consultas: las suyas y las de su rol', listeners.map((l) => l.filters.map((f) => f.join(' ')).join(' & ')).sort(), ['toRole == usuario & toUserId == v-1', 'toRole in all,vecino'].sort());
+        const modal = created.find((n) => n.id === 'modalAvisos');
+        equal('sin mensajes al entrar, la ventana no se abre', modal.style.display, 'none');
+        const msg = { id: 'm-1', toRole: 'usuario', toUserId: 'v-1', subject: 'Aviso de la administración', body: 'Hola PEDRO', createdAt: new Date().toISOString(), condominioId: 'c-1' };
+        stored.push(msg);
+        listeners.filter((l) => matches(l.filters, msg)).forEach((l) => l.onNext({ docs: [{ data: () => msg }], docChanges: () => [{ type: 'added' }] }));
+        await new Promise((r) => setTimeout(r, 700));
+        yes('llega un mensaje con el portal abierto: avisa y abre la ventana con el mensaje', modal.style.display === 'flex' && /Hola PEDRO/.test(el('avList').innerHTML) && /mensaje nuevo/.test(toasts.join(' ')), JSON.stringify({ display: modal.style.display, toasts }));
+        handle.stop();
+        equal('al salir deja de escuchar', listeners.length, 0);
+    })();
 }
 
 console.log(`\nResultado: ${passed} correctas, ${failures.length} fallas`);

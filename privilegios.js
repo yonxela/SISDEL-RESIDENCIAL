@@ -166,7 +166,7 @@
                 { key: 'panico.avisos', sub: 'Ver', parent: 'panico.ver', label: 'Recibir avisos y sirena', description: 'La barra roja y el sonido cuando llega una alerta nueva.', enforce: 'pantalla' },
                 { key: 'panico.atender', sub: 'Atender', label: 'Atender alertas de pánico', description: 'Marcar las alertas como atendidas.', roles: ['admin', 'policia', 'supervisor'], requires: ['panico.ver'], enforce: 'reglas' },
                 { key: 'panico.resolver', sub: 'Atender', parent: 'panico.atender', label: 'Resolver alertas de pánico', description: 'Cerrar una alerta con sus notas.', enforce: 'reglas' },
-                { key: 'panico.configurar', sub: 'Configurar', label: 'Configurar el botón de pánico', description: 'Configuración > Botón de pánico: los teléfonos de la garita y de la PNC que reciben cada alerta, el título y las indicaciones de su aviso, lo que se les dice a los familiares y la firma; y enviarles un mensaje de prueba.', roles: ['admin'], sensitive: true, enforce: 'reglas' }
+                { key: 'panico.configurar', sub: 'Configurar', label: 'Configurar el botón de pánico', description: 'Configuración > Botón de pánico: los teléfonos de la garita y de la PNC que reciben cada alerta, el título y las indicaciones de su aviso, lo que se les dice a los familiares y la firma; y enviarles un mensaje de prueba. El interruptor «Vecinos usarán botón de pánico» de esa pestaña pide además «Activar o apagar el botón de pánico de los vecinos».', roles: ['admin'], sensitive: true, enforce: 'reglas' }
             ]
         },
         {
@@ -276,7 +276,7 @@
 
                 { key: 'rondas.vecinos_ver', sub: 'Vecinos y ajustes', parent: 'rondas.ver', label: 'Ver los vecinos en RONDIN', description: 'El menú Vecinos con sus contactos de emergencia (datos personales).', sensitive: true, enforce: 'pantalla' },
                 { key: 'rondas.ajustes_ver', sub: 'Vecinos y ajustes', parent: 'rondas.ver', label: 'Ver la configuración de rondas', description: 'El menú Configuración.', enforce: 'pantalla' },
-                { key: 'rondas.ajustes_panicovecinos', sub: 'Vecinos y ajustes', parent: 'rondas.gestionar', label: 'Guardar la configuración de rondas', description: 'Activa o desactiva el botón de pánico de todos los vecinos (y con él el menú Vecinos) y guarda el país y el logo de RONDIN.', requires: ['rondas.ajustes_ver'], sensitive: true, enforce: 'reglas' },
+                { key: 'rondas.ajustes_panicovecinos', sub: 'Vecinos y ajustes', parent: 'rondas.gestionar', label: 'Activar o apagar el botón de pánico de los vecinos', description: 'El interruptor «Vecinos usarán botón de pánico» de Configuración > Botón de pánico (antes en Rondas > Configuración): con él los vecinos ven el botón y en Rondas aparece el menú Vecinos. También guarda el país y el logo de RONDIN.', requires: ['rondas.ajustes_ver'], sensitive: true, enforce: 'reglas' },
 
                 { key: 'rondas.patrulla_iniciar', sub: 'Vista del guardia (patrulla)', parent: 'rondas.patrullar', label: 'Iniciar turno y ronda', description: 'El botón Iniciar Ronda, con su foto y ubicación.', enforce: 'reglas' },
                 { key: 'rondas.patrulla_terminar', sub: 'Vista del guardia (patrulla)', parent: 'rondas.patrullar', label: 'Terminar ronda y turno', description: 'El botón Terminar Ronda.', enforce: 'reglas' },

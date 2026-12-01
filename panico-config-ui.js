@@ -8,7 +8,9 @@
    - La vista previa de los dos mensajes (panico-avisos.js, el MISMO modulo que usa el servidor en cada alerta).
    - Guardar (condominios/{id}/panico_config/general; las reglas piden panico.configurar y la bitacora anota cada cambio) y
      "Enviar prueba" (la funcion testPanicNotice manda un mensaje que dice PRUEBA a los telefonos guardados).
-   - El interruptor "Botón de pánico de los vecinos" (el mismo de Rondas > Configuracion; con su privilegio).
+   - ARRIBA DE TODO, el interruptor "Vecinos usarán botón de pánico" (rondas_config/general.neighbor_panic_enabled, con su
+     privilegio). Hasta el 2026-12-01 se activaba en Rondas > Configuracion; ese dia el usuario pidio moverlo aqui (en RONDIN
+     queda solo el estado y a donde ir).
    Todo lo escrito se pinta con textContent o value (nunca como HTML).
    ═══════════════════════════════════════════════════════════════ */
 const SisdelPanicoConfigUI = (() => {
@@ -44,12 +46,27 @@ const SisdelPanicoConfigUI = (() => {
         root.innerHTML = '';
         const intro = el('p', { class: 'text-sm text-muted', style: 'margin:0 0 1rem;', text: 'Cuando un vecino o un guardia activa el botón de pánico, el sistema manda un WhatsApp a los teléfonos de abajo, al personal que atiende alertas y a los familiares del vecino. Aquí se decide a quién más le llega y qué dice.' });
 
-        // ── Interruptor del boton de los vecinos ──
-        const switchCard = el('div', { class: 'card', style: 'padding:1rem 1.25rem; margin-bottom:1rem; display:flex; align-items:center; justify-content:space-between; gap:1rem; flex-wrap:wrap;' });
-        const switchText = el('div', { style: 'min-width:0;' }, [el('strong', { text: 'Botón de pánico de los vecinos' }), el('p', { class: 'text-xs text-muted', id: 'pcNeighborState', style: 'margin:0.2rem 0 0;', text: 'Revisando...' })]);
-        const switchBtn = el('button', { class: 'btn btn-ghost btn-sm', id: 'pcNeighborSwitch', type: 'button', style: 'border:1px solid var(--border-strong);' });
-        switchBtn.style.display = canSwitch ? '' : 'none';
-        switchCard.append(switchText, switchBtn);
+        // ── Vecinos usaran boton de panico (lo que estaba en Rondas > Configuracion; va primero: sin el, lo demas no se usa) ──
+        // El icono de alerta, armado con nodos SVG (este modulo nunca pinta con innerHTML)
+        const svgNode = (tag, attrs) => { const n = document.createElementNS('http://www.w3.org/2000/svg', tag); Object.entries(attrs).forEach(([k, v]) => n.setAttribute(k, v)); return n; };
+        const sosIcon = svgNode('svg', { width: '26', height: '26', viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': '2.2', 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true' });
+        sosIcon.append(svgNode('path', { d: 'M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z' }), svgNode('line', { x1: '12', y1: '9', x2: '12', y2: '13' }), svgNode('line', { x1: '12', y1: '17', x2: '12.01', y2: '17' }));
+        const switchCard = el('div', { class: 'card pc-neighbor', id: 'pcNeighborCard', style: 'padding:1.1rem 1.25rem; margin-bottom:1rem; border:1px solid rgba(239,68,68,0.35);' });
+        const icon = el('div', { 'aria-hidden': 'true', style: 'flex-shrink:0; width:48px; height:48px; border-radius:12px; background:rgba(239,68,68,0.14); color:#ef4444; display:flex; align-items:center; justify-content:center;' });
+        icon.appendChild(sosIcon);
+        const switchText = el('div', { style: 'flex:1 1 14rem; min-width:0;' }, [
+            el('strong', { id: 'pcNeighborTitle', style: 'display:block; font-size:1.05rem;', text: 'Vecinos usarán botón de pánico' }),
+            el('p', { class: 'text-xs text-muted', style: 'margin:0.2rem 0 0;', text: 'Habilita el botón de pánico de los vecinos (en su panel de garita.app y en su QR) y los avisos a sus familiares.' })
+        ]);
+        const switchLabel = el('span', { id: 'pcNeighborLabel', style: 'font-weight:800; font-size:0.95rem; min-width:1.8rem; text-align:right;' });
+        const switchBtn = el('button', { id: 'pcNeighborSwitch', type: 'button', role: 'switch', 'aria-checked': 'false', 'aria-labelledby': 'pcNeighborTitle', style: 'position:relative; width:56px; height:30px; border-radius:30px; border:0; padding:0; cursor:pointer; background:#334155; transition:background .2s; flex-shrink:0;' });
+        const knob = el('span', { 'aria-hidden': 'true', style: 'position:absolute; top:3px; left:3px; width:24px; height:24px; border-radius:50%; background:#fff; transition:left .2s; box-shadow:0 1px 3px rgba(0,0,0,0.35);' });
+        switchBtn.appendChild(knob);
+        const switchSide = el('div', { style: 'display:flex; align-items:center; gap:0.7rem; flex-shrink:0;' }, [switchLabel, switchBtn]);
+        const switchState = el('p', { class: 'text-xs', id: 'pcNeighborState', style: 'margin:0.75rem 0 0; font-weight:600;', text: 'Revisando...' });
+        const switchNote = el('p', { class: 'text-xs text-muted', id: 'pcNeighborNote', style: 'margin:0.35rem 0 0;', text: 'Con el botón activado, cada alerta de un vecino llega a la Central de Monitoreo y por WhatsApp a los teléfonos de abajo y a sus familiares, y en Rondas aparece el menú Vecinos.' });
+        const switchNoPriv = el('p', { class: 'text-xs text-muted', id: 'pcNeighborNoPriv', style: 'margin:0.35rem 0 0; display:none;', text: 'Solo lo puede cambiar quien tiene el privilegio «Activar o apagar el botón de pánico de los vecinos».' });
+        switchCard.append(el('div', { style: 'display:flex; align-items:center; gap:0.9rem; flex-wrap:wrap;' }, [icon, switchText, switchSide]), switchState, switchNote, switchNoPriv);
 
         // ── Telefonos ──
         const phonesCard = el('div', { class: 'card', style: 'padding:1.25rem; margin-bottom:1rem;' });
@@ -106,7 +123,7 @@ const SisdelPanicoConfigUI = (() => {
             el('div', { style: 'display:flex; gap:0.6rem; flex-wrap:wrap; align-items:center; justify-content:space-between;' }, [status, el('div', { style: 'display:flex; gap:0.5rem; flex-wrap:wrap;' }, [btnTest, btnDiscard, btnSave])]),
             testOut
         ]);
-        root.append(intro, switchCard, phonesCard, msgCard, prevCard, actions);
+        root.append(switchCard, intro, phonesCard, msgCard, prevCard, actions);
 
         // ── Estado del formulario ──
         function phoneRow(p) {
@@ -230,21 +247,35 @@ const SisdelPanicoConfigUI = (() => {
         // ── El boton de los vecinos (rondas_config/general.neighbor_panic_enabled, el mismo de RONDIN) ──
         let neighborOn = null;
         function paintSwitch() {
-            const state = document.getElementById('pcNeighborState');
-            if (neighborOn === null) { state.textContent = 'No se pudo saber si está activado.'; switchBtn.style.display = 'none'; return; }
-            state.textContent = neighborOn ? 'Activado: los vecinos ven el botón en su panel y en su QR.' : 'Apagado: los vecinos no ven el botón (los guardias sí lo tienen en Rondas).';
-            state.style.color = neighborOn ? 'var(--success, #16a34a)' : 'var(--warning, #d97706)';
-            switchBtn.textContent = neighborOn ? 'Apagar' : 'Activar';
-            switchBtn.style.display = canSwitch ? '' : 'none';
+            if (neighborOn === null) {
+                switchState.textContent = 'No se pudo saber si está activado. Revise su conexión y vuelva a abrir esta pestaña.';
+                switchState.style.color = 'var(--danger, #dc2626)';
+                switchSide.style.display = 'none';
+                return;
+            }
+            switchSide.style.display = 'flex'; // con '' perderia su display:flex y la etiqueta se encimaria con el interruptor
+            switchBtn.setAttribute('aria-checked', neighborOn ? 'true' : 'false');
+            switchBtn.style.background = neighborOn ? '#10b981' : '#334155';
+            knob.style.left = neighborOn ? '29px' : '3px';
+            switchLabel.textContent = neighborOn ? 'SÍ' : 'NO';
+            switchLabel.style.color = neighborOn ? '#10b981' : 'var(--text-muted, #64748b)';
+            switchState.textContent = neighborOn ? 'Activado: los vecinos ven el botón en su panel y en su QR.' : 'Apagado: los vecinos no ven el botón y su QR no envía alertas (los guardias sí lo tienen en Rondas).';
+            switchState.style.color = neighborOn ? 'var(--success, #16a34a)' : 'var(--warning, #d97706)';
+            // Sin el privilegio se ve como esta, pero no se puede cambiar
+            switchBtn.disabled = !canSwitch;
+            switchBtn.style.cursor = canSwitch ? 'pointer' : 'not-allowed';
+            switchBtn.style.opacity = canSwitch ? '1' : '0.55';
+            switchNoPriv.style.display = canSwitch ? 'none' : '';
         }
         async function loadSwitch() {
             try { const snap = await rondasRef.get(); neighborOn = !!(snap.exists && snap.data().neighbor_panic_enabled); } catch (e) { neighborOn = null; }
             paintSwitch();
         }
         switchBtn.addEventListener('click', async () => {
-            if (!canSwitch || neighborOn === null) return;
+            if (!canSwitch || neighborOn === null || switchBtn.dataset.busy) return;
             const next = !neighborOn;
             if (!confirm(next ? '¿Activar el botón de pánico para los vecinos?' : '¿Apagar el botón de pánico de los vecinos? Dejarán de verlo en su panel y su QR no enviará alertas.')) return;
+            switchBtn.dataset.busy = '1';
             switchBtn.disabled = true;
             try {
                 await rondasRef.set({ company_id: condoId, neighbor_panic_enabled: next ? 1 : 0, updated_at: new Date().toISOString().replace('T', ' ').slice(0, 19) }, { merge: true });
@@ -254,7 +285,7 @@ const SisdelPanicoConfigUI = (() => {
                 console.error(e);
                 S.showToast('No se pudo cambiar. Revise su conexión y sus privilegios.', 'error');
             }
-            switchBtn.disabled = false;
+            delete switchBtn.dataset.busy;
             paintSwitch();
         });
 

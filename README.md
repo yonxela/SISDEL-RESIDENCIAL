@@ -150,7 +150,7 @@ Dónde se usa: en `admin.html`, botón **Configuración** (`admin.html#configura
 | `panico.avisos` | Recibir avisos y sirena. La barra roja y el sonido cuando llega una alerta nueva. | los de su paraguas | Pantalla |
 | `panico.atender` | Atender alertas de pánico. Marcar las alertas como atendidas. | `admin`, `policia`, `supervisor` | Reglas |
 | `panico.resolver` | Resolver alertas de pánico. Cerrar una alerta con sus notas. | los de su paraguas | Reglas |
-| `panico.configurar` | Configurar el botón de pánico **(sensible)**. Configuración > Botón de pánico: los teléfonos de la garita y de la PNC que reciben cada alerta, el título y las indicaciones de su aviso, lo que se les dice a los familiares y la firma; y enviarles un mensaje de prueba. | `admin` | Reglas |
+| `panico.configurar` | Configurar el botón de pánico **(sensible)**. Configuración > Botón de pánico: los teléfonos de la garita y de la PNC que reciben cada alerta, el título y las indicaciones de su aviso, lo que se les dice a los familiares y la firma; y enviarles un mensaje de prueba. El interruptor «Vecinos usarán botón de pánico» de esa pestaña pide además «Activar o apagar el botón de pánico de los vecinos». | `admin` | Reglas |
 
 ### Sistema Financiero (OIKOS)
 
@@ -231,7 +231,7 @@ Dónde se usa: en `admin.html`, botón **Configuración** (`admin.html#configura
 | `rondas.supervisores_asignar` | Asignar guardias a supervisores. Poner o quitar a un guardia del equipo de un supervisor. | los de su paraguas | Reglas |
 | `rondas.vecinos_ver` | Ver los vecinos en RONDIN **(sensible)**. El menú Vecinos con sus contactos de emergencia (datos personales). | los de su paraguas | Pantalla |
 | `rondas.ajustes_ver` | Ver la configuración de rondas. El menú Configuración. | los de su paraguas | Pantalla |
-| `rondas.ajustes_panicovecinos` | Guardar la configuración de rondas **(sensible)**. Activa o desactiva el botón de pánico de todos los vecinos (y con él el menú Vecinos) y guarda el país y el logo de RONDIN. | los de su paraguas | Reglas |
+| `rondas.ajustes_panicovecinos` | Activar o apagar el botón de pánico de los vecinos **(sensible)**. El interruptor «Vecinos usarán botón de pánico» de Configuración > Botón de pánico (antes en Rondas > Configuración): con él los vecinos ven el botón y en Rondas aparece el menú Vecinos. También guarda el país y el logo de RONDIN. | los de su paraguas | Reglas |
 | `rondas.patrulla_iniciar` | Iniciar turno y ronda. El botón Iniciar Ronda, con su foto y ubicación. | los de su paraguas | Reglas |
 | `rondas.patrulla_terminar` | Terminar ronda y turno. El botón Terminar Ronda. | los de su paraguas | Reglas |
 | `rondas.patrulla_marcar` | Marcar puntos de control. Confirmar la visita a cada punto de la ruta. | los de su paraguas | Reglas |

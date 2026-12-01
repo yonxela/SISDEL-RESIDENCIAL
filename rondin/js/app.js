@@ -2951,6 +2951,9 @@ const App = {
   },
 
   // ═══════════ CONFIGURACIÓN ═══════════
+  // SISDEL (2026-12-01, pedido del usuario): el interruptor "Vecinos usaran boton de panico" se MOVIO a Administracion >
+  // Configuracion > Boton de panico (panico-config-ui.js), junto con los telefonos y los mensajes de las alertas. Aqui queda solo el
+  // estado y a donde ir; quien puede abrir esa pestana tiene el boton que lleva ahi.
   async page_config() {
     const el = document.getElementById('page-content');
     el.innerHTML = '<div style="text-align:center;padding:40px"><i class="fas fa-spinner fa-spin"></i> Cargando configuración...</div>';
@@ -2958,42 +2961,40 @@ const App = {
       const company = await API.get('/api/companies');
       const cfg = Array.isArray(company) ? company[0] : company;
       const panicEnabled = cfg.neighbor_panic_enabled ? true : false;
+      const S = typeof SISDEL !== 'undefined' ? SISDEL : null;
+      const adminPage = S && S.PRIV && S.PRIV.PAGES ? S.PRIV.PAGES.find((pg) => pg.page === 'admin.html') : null;
+      const session = S ? S.getSession() : null;
+      const canGo = !!(S && session && adminPage && S.can('panico.configurar') && (session.role === 'master' || S.PRIV.canEnter(session.role, session.privilegios, adminPage)));
       el.innerHTML = `
       <div class="card" style="max-width:700px">
         <div class="card-header"><h3><i class="fas fa-cog"></i> Configuración del Sistema</h3></div>
         <div class="card-body">
           <div style="padding:20px;background:#0f172a;border:1px solid #1e3a5f;border-radius:12px;margin-bottom:16px">
-            <div style="display:flex;justify-content:space-between;align-items:center">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">
               <div style="display:flex;align-items:center;gap:14px">
                 <div style="width:48px;height:48px;border-radius:12px;background:rgba(239,68,68,0.12);display:flex;align-items:center;justify-content:center;font-size:22px">🆘</div>
                 <div>
                   <div style="font-weight:700;font-size:16px;color:#f1f5f9">Vecinos Usarán Botón de Pánico</div>
-                  <div style="font-size:13px;color:#64748b;margin-top:4px">Habilita el módulo de vecinos con botón de pánico y alertas a familiares</div>
+                  <div style="font-size:13px;color:#64748b;margin-top:4px">Ahora se activa en Administración &gt; Configuración &gt; Botón de pánico</div>
                 </div>
               </div>
-              <div style="display:flex;align-items:center;gap:12px">
-                <span style="font-size:14px;font-weight:700;color:${panicEnabled?'#10b981':'#64748b'}">${panicEnabled?'SÍ':'NO'}</span>
-                <label style="position:relative;display:inline-block;width:52px;height:28px;cursor:pointer">
-                  <input type="checkbox" id="cfg-panic-toggle" ${panicEnabled?'checked':''}
-                    onchange="App.toggleNeighborPanic(this.checked)"
-                    style="opacity:0;width:0;height:0">
-                  <span style="position:absolute;cursor:pointer;inset:0;background:${panicEnabled?'#10b981':'#334155'};border-radius:28px;transition:.3s"></span>
-                  <span style="position:absolute;left:${panicEnabled?'26px':'3px'};top:3px;width:22px;height:22px;background:white;border-radius:50%;transition:.3s"></span>
-                </label>
-              </div>
+              <span id="cfg-panic-state" style="font-size:14px;font-weight:800;padding:4px 12px;border-radius:999px;background:${panicEnabled?'rgba(16,185,129,0.15)':'rgba(100,116,139,0.18)'};color:${panicEnabled?'#10b981':'#94a3b8'}">${panicEnabled?'ACTIVADO':'APAGADO'}</span>
             </div>
           </div>
-          <div style="padding:14px;background:rgba(59,130,246,0.06);border:1px solid rgba(59,130,246,0.2);border-radius:10px;font-size:13px;color:#94a3b8">
-            <i class="fas fa-info-circle" style="color:#3b82f6"></i> 
-            Al activar esta opción, aparecerá la sección <b>"Vecinos"</b> en el menú lateral donde podrás registrar vecinos.
-            Cada vecino recibirá un <b>código de acceso único de 6 caracteres</b> para ingresar al botón de pánico desde su celular.
-            Al presionar el botón, la alerta llegará al panel central y se generarán enlaces de WhatsApp para notificar a sus 5 familiares de emergencia.
+          <div style="padding:14px;background:rgba(59,130,246,0.06);border:1px solid rgba(59,130,246,0.2);border-radius:10px;font-size:13px;color:#94a3b8;line-height:1.5">
+            <i class="fas fa-info-circle" style="color:#3b82f6"></i>
+            El botón de pánico de los vecinos se activa o se apaga en <b>Administración &gt; Configuración &gt; Botón de pánico</b>, donde también están los teléfonos de la garita y de la PNC y los mensajes de cada alerta.
+            ${panicEnabled ? 'Mientras esté activado, aquí aparece el menú <b>Vecinos</b>.' : 'Al activarlo, aquí aparecerá el menú <b>Vecinos</b>.'}
+            ${canGo ? '' : '<br>Pídaselo al administrador del condominio.'}
           </div>
+          ${canGo ? '<a id="cfg-panic-go" href="../admin.html#configuracion/panico" class="btn btn-primary" style="margin-top:16px;display:inline-flex;align-items:center;gap:8px;text-decoration:none"><i class="fas fa-arrow-right"></i> Ir a Configuración &gt; Botón de pánico</a>' : ''}
         </div>
       </div>`;
     } catch(e) { el.innerHTML = `<p style="color:#ef4444">Error: ${e.message}</p>`; }
   },
 
+  // Ya no lo llama ninguna pantalla (el interruptor esta en Administracion > Configuracion > Boton de panico); se deja porque el
+  // modulo de privilegios de RONDIN lo envuelve con su privilegio
   async toggleNeighborPanic(enabled) {
     try {
       const company = await API.get('/api/companies');

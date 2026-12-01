@@ -629,6 +629,26 @@ yes('admin.html carga la pantalla de privilegios', /privilegios-ui\.js/.test(rea
         yes('boton de panico: la vista previa usa el MISMO modulo que el servidor', /A\(\)\.staffMessage\(/.test(ui) && /A\(\)\.familyMessage\(/.test(ui) && /require\('\.\/avisos'\)/.test(rondas));
         yes('boton de panico: guarda quien lo cambio y prueba solo lo guardado', /updatedBy: \{ id: session\.userId/.test(ui) && /btnTest\.disabled = dirty \|\| !savedPhonesCount/.test(ui) && /httpsCallable\('testPanicNotice'\)/.test(ui));
         yes('boton de panico: el interruptor de los vecinos pide su propio privilegio y escribe como RONDIN', /S\.can\('rondas\.ajustes_panicovecinos'\)/.test(ui) && /company_id: condoId, neighbor_panic_enabled: next \? 1 : 0/.test(ui));
+        // 2026-12-01 (pedido del usuario): el interruptor se MOVIO de Rondas > Configuracion a esta pestana, arriba de todo
+        yes('boton de panico: «Vecinos usarán botón de pánico» va ARRIBA DE TODO en la pestaña, como interruptor (SÍ / NO) que se ve aunque no se pueda cambiar',
+            /root\.append\(switchCard, intro, phonesCard, msgCard, prevCard, actions\);/.test(ui) && /text: 'Vecinos usarán botón de pánico'/.test(ui)
+            && /role: 'switch', 'aria-checked': 'false'/.test(ui) && /switchBtn\.setAttribute\('aria-checked', neighborOn \? 'true' : 'false'\)/.test(ui)
+            && /switchLabel\.textContent = neighborOn \? 'SÍ' : 'NO'/.test(ui) && /switchBtn\.disabled = !canSwitch;/.test(ui) && /id: 'pcNeighborNoPriv'/.test(ui) && !/switchBtn\.style\.display = canSwitch/.test(ui));
+        {
+            const rapp = read('rondin/js/app.js');
+            const cfgPage = rapp.slice(rapp.indexOf('async page_config() {'), rapp.indexOf('async toggleNeighborPanic(enabled) {'));
+            yes('Rondas > Configuración ya no tiene el interruptor: dice si está activado, que se cambia en Configuración > Botón de pánico y lleva ahí a quien puede',
+                cfgPage.length > 0 && !/id="cfg-panic-toggle"/.test(cfgPage) && !/toggleNeighborPanic\(/.test(cfgPage) && /id="cfg-panic-state"/.test(cfgPage)
+                && /Administración &gt; Configuración &gt; Botón de pánico/.test(cfgPage) && /href="\.\.\/admin\.html#configuracion\/panico"/.test(cfgPage)
+                && /S\.can\('panico\.configurar'\) && \(session\.role === 'master' \|\| S\.PRIV\.canEnter\(session\.role, session\.privilegios, adminPage\)\)/.test(cfgPage));
+        }
+        {
+            const item = P.ITEMS.find((i) => i.key === 'rondas.ajustes_panicovecinos');
+            const cfg = P.ITEMS.find((i) => i.key === 'panico.configurar');
+            yes('el privilegio del interruptor dice para qué es y dónde está (la clave y su lugar en las reglas no cambian)', item.label === 'Activar o apagar el botón de pánico de los vecinos'
+                && /Configuración > Botón de pánico/.test(item.description) && item.parent === 'rondas.gestionar' && item.enforce === 'reglas'
+                && /pide además «Activar o apagar el botón de pánico de los vecinos»/.test(cfg.description));
+        }
         yes('boton de panico: las reglas piden el privilegio, revisan cada campo y no dejan borrar', /match \/panico_config\/\{docId\} \{/.test(rules) && /allow read: if docId == 'general' && \(isMaster\(\) \|\| pPanicoConfigurar\(condoId\)\);/.test(rules)
             && /allow create, update: if pPanicoConfigurar\(condoId\) && panicConfigOk\(\);/.test(rules) 
             && /get\('updatedBy', \{\}\)\.get\('id', ''\) == request\.auth\.uid/.test(rules) && /'phones', 'notifyStaff', 'staffTitle', 'staffNote', 'familyNote', 'signature', 'updatedAt', 'updatedBy'/.test(rules));

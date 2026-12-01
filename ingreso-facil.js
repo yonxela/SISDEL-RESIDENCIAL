@@ -2,10 +2,12 @@
    SISDEL - Ingreso facil (pedido del usuario el 2026-11-27)
    ───────────────────────────────────────────────────────────────
    Entrar a garita.app sin escribir la clave. Lo usa index.html; el servidor es la funcion easyLogin (functions/src/ingreso-facil.js).
-   Dos formas, las dos se activan DESPUES de entrar una vez con la clave:
-    - 'biometria': la llave de acceso del telefono (WebAuthn), protegida por su Face ID, su huella o su PIN. La cara y la huella
-      nunca salen del telefono: el servidor solo guarda una llave publica.
-    - 'recordado': para el telefono que no tiene nada de eso (solo vecinos): una clave al azar se queda en el telefono.
+   Desde el 2026-11-30 se pide con la casilla "Recordar mi clave" del formulario de ingreso (a los vecinos se les hacia muy
+   complicado activar el reconocimiento facial): ya no se pregunta nada despues de entrar. Dos formas:
+    - 'recordado': la del VECINO que marca la casilla: una clave al azar se queda en el telefono (no su clave de acceso).
+    - 'biometria': la del PERSONAL que la marca (su ingreso no se recuerda sin proteccion): la llave de acceso del equipo
+      (WebAuthn), protegida por su Face ID, su huella o su PIN. La cara y la huella nunca salen del equipo: el servidor solo
+      guarda una llave publica. El vecino que la activo antes sigue entrando con ella.
    La clave de acceso NUNCA se guarda en el telefono. Lo que queda en localStorage ('sisdel_ingreso_facil') es de quien es el
    ingreso facil (nombre y condominio, para mostrarlo en el boton) y, en 'recordado', esa clave al azar.
    Logica sin pantalla: el navegador entra por parametro (create), asi se prueba con un telefono de mentira.
@@ -16,7 +18,8 @@
     else root.SisdelIngresoFacil = api;
 })(typeof self !== 'undefined' ? self : this, function () {
     const HINT_KEY = 'sisdel_ingreso_facil';
-    const NO_KEY = 'sisdel_ingreso_facil_no';
+    // La marca del "No, gracias" de la pregunta que hubo del 2026-11-27 al 2026-11-30: ya no se usa y se limpia del equipo
+    const OLD_NO_KEY = 'sisdel_ingreso_facil_no';
     // El reto del servidor dura 5 minutos: uno pedido hace mas de 4 se vuelve a pedir
     const CHALLENGE_FRESH_MS = 4 * 60 * 1000;
 
@@ -95,10 +98,7 @@
         // El identificador que el servidor puso en la llave de ese usuario (condominio/usuario), como llega en la firma
         const handleOf = (c, userId) => toText(new TextEncoder().encode(`${c}/${userId}`));
         const clearHint = () => { drop(HINT_KEY); challenge = null; };
-        // "No, gracias": no se vuelve a preguntar en este equipo hasta que la persona lo pida (wantAgain)
-        const declined = () => !!read(NO_KEY);
-        const decline = () => write(NO_KEY, { at: new Date().toISOString() });
-        const wantAgain = () => drop(NO_KEY);
+        drop(OLD_NO_KEY);
 
         // ¿Este equipo tiene con que reconocer a la persona (cara, huella o PIN) y el navegador lo ofrece?
         async function canBiometrics() {
@@ -110,9 +110,9 @@
             } catch { return false; }
         }
 
-        // Despues de entrar con la clave: que se le puede ofrecer a este usuario en este equipo, sin preguntar al servidor (para que
-        // la pregunta salga de inmediato). El Face ID o la huella, a cualquiera que tenga un equipo que los ofrezca; recordar el
-        // ingreso, solo al vecino (el servidor lo vuelve a exigir). null = nada que ofrecer
+        // Despues de entrar con la clave y la casilla marcada: que puede hacer este equipo por este usuario, sin preguntar al
+        // servidor. El Face ID o la huella, si el equipo los ofrece (lo que se le pide al personal); recordar el ingreso sin mas,
+        // solo al vecino (el servidor lo vuelve a exigir). null = nada
         async function offerFor(session) {
             if (!session || session.role === 'master') return null;
             const biometria = await canBiometrics();
@@ -166,7 +166,7 @@
             return { ok: true, kind: 'biometria' };
         }
 
-        // El vecino sin Face ID ni huella: este equipo recuerda su ingreso con una clave al azar (no su clave de acceso)
+        // El vecino que marco "Recordar mi clave": este equipo recuerda su ingreso con una clave al azar (no su clave de acceso)
         async function remember(session) {
             let result = null;
             try { result = await call({ action: 'remember' }); } catch { result = null; }
@@ -247,8 +247,8 @@
             return true;
         }
 
-        return { label, hint, clearHint, declined, decline, wantAgain, canBiometrics, offerFor, prepare, activate, remember, prefetch, enter, forget };
+        return { label, hint, clearHint, canBiometrics, offerFor, prepare, activate, remember, prefetch, enter, forget };
     }
 
-    return { create, labelFor, explain, toBytes, toText, HINT_KEY, NO_KEY };
+    return { create, labelFor, explain, toBytes, toText, HINT_KEY };
 });

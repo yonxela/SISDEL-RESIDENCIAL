@@ -359,7 +359,7 @@ const SESSION = { userId: 'u-ana', condominioId: 'c1', userName: 'Nombre u-ana',
     seed();
     const phone = createPhone();
     const b = fakeBrowser({ phone, session: ANA });
-    equal('un telefono nuevo no tiene nada activado', [b.easy.hint(), b.easy.declined(), await b.easy.canBiometrics()], [null, false, true]);
+    equal('un telefono nuevo no tiene nada activado', [b.easy.hint(), await b.easy.canBiometrics()], [null, true]);
     equal('sin nada activado no entra solo', (await b.easy.enter()).success, false);
     equal('que se le ofrece se sabe sin preguntar al servidor (la pregunta sale de inmediato)', [await b.easy.offerFor(SESSION), b.state.calls], [{ biometria: true, recordar: true }, []]);
     const offer = await b.easy.prepare();
@@ -409,8 +409,12 @@ const SESSION = { userId: 'u-ana', condominioId: 'c1', userName: 'Nombre u-ana',
     const gone = await b.easy.enter();
     equal('si le cambiaron la clave: no entra, se le dice y el boton se quita solo', [gone.success, gone.gone, /Ingrese con su clave/.test(gone.error), b.easy.hint()], [false, true, true, null]);
 
-    // "No, gracias" y pedirlo despues
-    equal('"No, gracias" se recuerda en el equipo y se puede pedir despues', [b.easy.decline() && b.easy.declined(), (b.easy.wantAgain(), b.easy.declined())], [true, false]);
+    // La pregunta de despues de entrar (y su "No, gracias") ya no existe: ahora es la casilla "Recordar mi clave" (2026-11-30)
+    {
+        const old = new Map([['sisdel_ingreso_facil_no', '{"at":"2026-11-28"}']]);
+        const viejo = fakeBrowser({ phone, storage: old });
+        equal('ya no hay "No, gracias" en el modulo, y la marca que dejo en un equipo se limpia sola', [typeof viejo.easy.declined, typeof viejo.easy.decline, typeof viejo.easy.wantAgain, 'NO_KEY' in Easy, old.has('sisdel_ingreso_facil_no')], ['undefined', 'undefined', 'undefined', false, false]);
+    }
 
     // Quitar
     b.state.session = ANA;
@@ -461,9 +465,17 @@ console.log('\nLa pagina de ingreso, las reglas y las funciones');
     const server = read('functions/src/ingreso-facil.js');
     yes('index.html carga ingreso-facil.js con version, despues del nucleo', /sisdel-core\.js\?v=\d+[a-z]"><\/script>\s*<script src="ingreso-facil\.js\?v=\d{8}[a-z]">/.test(page));
     yes('tiene el boton del ingreso facil ARRIBA del formulario de la clave', page.indexOf('id="easyBtn"') > 0 && page.indexOf('id="easyBtn"') < page.indexOf('id="loginForm"'));
-    yes('y los enlaces para quitarlo o pedirlo despues', /id="easyForget"/.test(page) && /id="easyOffer"/.test(page));
-    yes('la pregunta sale en una ventana con la X de siempre', /<div class="modal-overlay" id="modalEasy"[\s\S]{0,400}<div class="modal-header">[\s\S]{0,300}class="btn btn-ghost btn-icon modal-close" id="easyAskClose"/.test(page));
-    yes('se pregunta DESPUES de entrar con la clave y nunca al Master, ni si ya esta activado o dijo que no', /logged\.role === 'master' \|\| easy\.hint\(\) \|\| easy\.declined\(\)/.test(page) && /await afterLogin\(result, \{ offer: true \}\)/.test(page));
+    yes('y el enlace para dejar de recordarlo; el de "pedirlo despues" ya no existe (lo reemplaza la casilla)', /id="easyForget"/.test(page) && !/easyOffer/.test(page) && !/easyAskAlt/.test(page));
+    // La casilla "Recordar mi clave" (pedido del usuario el 2026-11-30: a los vecinos se les hacia muy complicado el Face ID)
+    yes('el formulario trae la casilla "Recordar mi clave", SIN marcar, entre la clave y el boton de entrar',
+        /<input type="checkbox" id="rememberMe">/.test(page) && !/id="rememberMe"[^>]*checked/.test(page)
+        && page.indexOf('id="accessCode"') < page.indexOf('id="rememberMe"') && page.indexOf('id="rememberMe"') < page.indexOf('id="btnSubmit"')
+        && page.indexOf('id="loginForm"') < page.indexOf('id="rememberMe"') && /<strong id="rememberLabel">Recordar mi clave en este celular<\/strong>/.test(page));
+    yes('sin la casilla marcada el ingreso no pregunta ni guarda nada', /async function rememberAfterLogin\(\) \{\s*try \{\s*if \(!\$\('rememberMe'\)\.checked\) return;/.test(page) && /if \(offer\) await rememberAfterLogin\(\);/.test(page) && /await afterLogin\(result, \{ offer: true \}\)/.test(page) && !/offerEasyLogin|easy\.declined|easy\.decline\(|wantAgain/.test(page));
+    yes('al VECINO que la marca se le recuerda sin ninguna pregunta (ni Face ID ni ventana)', /if \(logged\.role === 'vecino'\) \{\s*const result = await easy\.remember\(logged\);[\s\S]{0,420}return;\s*\}/.test(page));
+    yes('el Master nunca; el equipo recuerda a UNA persona y no repite a quien ya recuerda', /if \(logged\.role === 'master'\) \{[^}]*return; \}/.test(page) && /if \(h && h\.c === logged\.condominioId && h\.userId === logged\.userId\) return;/.test(page) && /if \(h\) await easy\.forget\(\);/.test(page));
+    yes('al PERSONAL que la marca no se le recuerda sin proteccion: se le ofrece el Face ID o la huella en una ventana con la X de siempre', /const offer = await easy\.offerFor\(logged\);\s*if \(!offer \|\| !offer\.biometria\) \{[\s\S]{0,360}return;\s*\}[\s\S]{0,200}await askEasy\(logged\);/.test(page)
+        && /<div class="modal-overlay" id="modalEasy"[\s\S]{0,400}<div class="modal-header">[\s\S]{0,300}class="btn btn-ghost btn-icon modal-close" id="easyAskClose"/.test(page));
     yes('entrar con el ingreso facil no vuelve a preguntar', /afterLogin\(result, \{ offer: false \}\)/.test(page));
     yes('la sesion del ingreso facil la abre el nucleo, igual que la de la clave', /SISDEL\.openSession\(data, startedAt\)/.test(page) && /async function openSession\(data, startedAt/.test(core) && /return openSession\(result\.data, startedAt\);/.test(core) && /login, openSession, getSession/.test(core));
     yes('los nombres se pintan como texto (no como HTML)', /\$\('easyName'\)\.textContent = /.test(page) && /\$\('easyCondo'\)\.textContent = /.test(page) && !/easy[A-Za-z]*'\)\.innerHTML/.test(page));

@@ -139,9 +139,8 @@ export async function launch(chromePath, extraArgs = []) {
         page.login = async (baseUrl, code) => {
             await page.goto(`${baseUrl}/index.html`);
             await page.waitFor(`!!document.getElementById('accessCode') && typeof SISDEL !== 'undefined'`, 'pantalla de ingreso');
-            // Sin la pregunta del ingreso facil (Face ID, huella o recordar el ingreso), que sale despues de entrar con la clave y
-            // espera a la persona: aqui es como si ya hubiera dicho "No, gracias" (la prueba de esa pregunta es test-ingreso-navegador.mjs)
-            await page.evaluate(`(() => { try { localStorage.setItem('sisdel_ingreso_facil_no', '{"at":"prueba"}'); } catch (e) {} document.getElementById('accessCode').value = ${JSON.stringify(code)}; document.getElementById('btnSubmit').click(); })()`);
+            // Sin marcar "Recordar mi clave": el ingreso no pregunta ni guarda nada (esa casilla la prueba test-ingreso-navegador.mjs)
+            await page.evaluate(`(() => { document.getElementById('accessCode').value = ${JSON.stringify(code)}; document.getElementById('btnSubmit').click(); })()`);
             await page.waitFor(`!location.pathname.endsWith('/index.html') && location.pathname !== '/' && document.readyState === 'complete'`, 'pagina de inicio tras el ingreso');
         };
         return page;

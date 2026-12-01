@@ -517,9 +517,10 @@ async function run() {
     });
     await waitFor('una sola cuota vencida no lo hace moroso para la garita', async () => (await vecinoA('u-maria')).paymentStatus === 'al_dia');
 
-    // Ana: dos cuotas vencidas de 750 (ya tiene un pago de 500) -> debe 1000, mas de una cuota
+    // Ana: dos cuotas vencidas de 750 (ya tiene un pago de 500) -> debe 1000, mas de una cuota. De hace 3 y 2 meses: la del mes
+    // pasado sigue en su plazo hasta el dia 5 de este mes (35 dias), y del 1 al 5 de cada mes no estaria vencida
     const now = new Date().toISOString();
-    for (const [i, period] of [[1, periodMonthsAgo(2)], [2, periodMonthsAgo(1)]]) {
+    for (const [i, period] of [[1, periodMonthsAgo(3)], [2, periodMonthsAgo(2)]]) {
         await setDoc(finRef('finanzas_movimientos', `mora_test_${i}`)(admin), { id: `mora_test_${i}`, date: now, type: 'charge', kind: 'fee', period, amount: 750, concept: 'Cuota de prueba', resiId: 'u-ana', created_at: now, updated_at: now });
     }
     const anaMorosa = await waitFor('dos cuotas vencidas: el vecino queda moroso', async () => {
@@ -562,7 +563,7 @@ async function run() {
         b.set(doc(admin.db, 'codigos/VQ900'), { condominioId: A, userId: 'u-quitado', role: 'vecino', createdAt: now });
         b.set(doc(admin.db, `condominios/${A}/usuarios/u-quitado`), { id: 'u-quitado', condominioId: A, name: 'Vecino Quitado', role: 'vecino', casa: 'Casa 90', phone: '', email: '', paymentStatus: 'al_dia', morosoSince: null, active: true, createdAt: '2020-01-01T00:00:00.000Z' });
         await b.commit();
-        for (const [i, period] of [[1, periodMonthsAgo(2)], [2, periodMonthsAgo(1)]]) {
+        for (const [i, period] of [[1, periodMonthsAgo(3)], [2, periodMonthsAgo(2)]]) {
             await setDoc(finRef('finanzas_movimientos', `quit_fee_${i}`)(admin), { id: `quit_fee_${i}`, date: now, type: 'charge', kind: 'fee', period, amount: 500, concept: 'Cuota', resiId: 'u-quitado', created_at: now, updated_at: now });
         }
         await waitFor('un vecino con dos cuotas vencidas queda moroso', async () => (await vecinoA('u-quitado')).paymentStatus === 'moroso');
@@ -1000,7 +1001,9 @@ async function run() {
     const cont = await loginAs('PC001');
     equal('el contador entra directo al Sistema Financiero', cont.login.redirect, 'finanzas.html');
     await allowed('el contador lee las finanzas', () => getDocs(rcol(cont, 'finanzas_residentes')));
-    await allowed('el contador escribe en las finanzas', () => setDoc(rref(cont, 'finanzas_movimientos', 'fee_u-ana_2026-12'), { ...finTx, id: 'fee_u-ana_2026-12', period: '2026-12', concept: 'Cuota - Diciembre 2026' }));
+    // El mes que viene: la del mes en curso ya la genero el servidor (modo automatico) y escribirla seria editarla
+    const contPeriod = periodMonthsAgo(-1);
+    await allowed('el contador escribe en las finanzas', () => setDoc(rref(cont, 'finanzas_movimientos', `fee_u-ana_${contPeriod}`), { ...finTx, id: `fee_u-ana_${contPeriod}`, period: contPeriod, concept: 'Cuota de prueba del contador' }));
     await allowed('el contador edita la configuracion financiera', () => setDoc(rref(cont, 'finanzas_config', 'oikos_settings'), { id: 'oikos_settings', currency: 'GTQ' }, { merge: true }));
     await denied('el contador no envia mensajes', () => setDoc(rref(cont, 'mensajes', 'msg-cont'), { id: 'msg-cont', condominioId: A, fromName: 'Contador', toRole: 'all', subject: 'x', body: 'x', read: false, createdAt: ts() }));
     await denied('el contador no elimina usuarios', () => deleteDoc(uref(cont, 'u-maria')));

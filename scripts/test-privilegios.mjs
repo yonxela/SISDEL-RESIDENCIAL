@@ -881,6 +881,12 @@ yes('admin.html carga la pantalla de privilegios', /privilegios-ui\.js/.test(rea
     yes('la logica del listado vive en sisdel-reportes.js y se exporta', /function moraList\(map, opts\)/.test(read('finanzas/sisdel-reportes.js')) && /paymentMap, moraList, ownersList/.test(read('finanzas/sisdel-reportes.js')));
     yes('todas las graficas de los reportes son de barras', !/chartType: '(?!bar')/.test(oikos) && (oikos.match(/chartType: 'bar'/g) || []).length === 13);
     // Impresion de marbetes por fase (pedido del usuario el 2026-11-20)
+    // Pago de marbetes (pedido del usuario el 2026-12-01): un concepto fijo del Cargo Especial y del Ingreso
+    yes('el Cargo Especial y el Ingreso ofrecen "Pago de marbetes" (escapado, sin repetirse y sin guardarse en la lista de conceptos usados)',
+        /function fixedIncomeConcepts\(\) \{ return \['Pago de marbetes'\]; \}/.test(oikos) && (oikos.match(/\$\{incomeConceptOptions\(cus\)\}/g) || []).length === 2
+        && /<option value="fee">' \+ ds \+ '<\/option>' \+ incomeConceptOptions\(cus\) \+ '<option value="custom">Personalizar\.\.\.<\/option>'/.test(oikos)
+        && /if \(conceptSel !== 'fee' && !isFixedIncomeConcept\(concept\)\)/.test(oikos) && /SisdelBusqueda\.escapeHtml\(c\)/.test(oikos)
+        && !/cus\.map\(c => /.test(oikos));
     // Vecinos con pagos adelantados (pedido del usuario el 2026-12-01: nombre, telefono, lote y saldo a favor)
     {
         const adv = oikos.slice(oikos.indexOf('function buildAdvancedReport()'), oikos.indexOf('// ─── SISDEL: Impresion de marbetes por fase'));

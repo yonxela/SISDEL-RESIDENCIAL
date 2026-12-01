@@ -8555,6 +8555,21 @@
             document.getElementById('bulk-target-one').className = 'flex-1 py-2 text-sm font-semibold transition ' + (isOne ? 'bg-amber-500 text-white' : 'bg-white dark:bg-slate-700 text-slate-600 dark:text-slate-300');
         }
 
+        // SISDEL: conceptos fijos que se eligen en el Cargo Especial y en el Ingreso (pedido del usuario el 2026-12-01: "agrega la
+        // opcion pago de marbetes para poderlo seleccionar"). Van despues de la cuota del mes y antes de los que ya se usaron
+        // (settings.customIncomeConcepts); uno que ya este guardado con otro acento o mayusculas no se repite. Todo escapado.
+        function fixedIncomeConcepts() { return ['Pago de marbetes']; }
+        function isFixedIncomeConcept(c) { const k = SisdelBusqueda.fold(String(c || '').trim()); return fixedIncomeConcepts().some(f => SisdelBusqueda.fold(f) === k); }
+        function incomeConceptOptions(custom) {
+            const seen = new Set();
+            return fixedIncomeConcepts().concat(custom || []).map(c => String(c == null ? '' : c).trim()).filter(c => {
+                const k = SisdelBusqueda.fold(c);
+                if (!c || seen.has(k)) return false;
+                seen.add(k);
+                return true;
+            }).map(c => '<option value="' + SisdelBusqueda.escapeHtml(c) + '">' + SisdelBusqueda.escapeHtml(c) + '</option>').join('');
+        }
+
         function handleBulkConceptChange() {
             const val = document.getElementById('bulk-concept-type').value;
             document.getElementById('bulk-concept-custom').classList.toggle('hidden', val !== 'custom');
@@ -8597,7 +8612,7 @@
             });
             Store.set('transactions', txs);
             scanDuplicateFees();
-            if (conceptSel !== 'fee') { if (!s.customIncomeConcepts) s.customIncomeConcepts = []; if (!s.customIncomeConcepts.includes(concept)) { s.customIncomeConcepts.push(concept); Store.set('settings', s); } }
+            if (conceptSel !== 'fee' && !isFixedIncomeConcept(concept)) { if (!s.customIncomeConcepts) s.customIncomeConcepts = []; if (!s.customIncomeConcepts.includes(concept)) { s.customIncomeConcepts.push(concept); Store.set('settings', s); } }
             closeModal('modal-bulk-charge'); renderResidents(); renderDashboard();
             if (feePeriod && skipped > 0) showToast(`⚡ Cuota aplicada a ${applied}; ${skipped} ya la tenían (no se duplica).`);
             else showToast('⚡ Cargo "' + concept + '" aplicado a ' + nameList);
@@ -13078,7 +13093,7 @@
             const feeConcept = feeConceptFor(new Date().getFullYear(), new Date().getMonth());
             const hasPaidFee = txs.some(t => t.type === 'income' && t.resiId === resId && t.date && localDayKey(t.date).startsWith(currentYM) && (t.concept === feeConcept || (t.concept && (t.concept.toLowerCase().includes('cuota') || t.concept.toLowerCase().includes('fee')))));
             const cus = s.customIncomeConcepts || [];
-            document.getElementById('inc-concept-type').innerHTML = `<option value="" disabled selected>Seleccione...</option>${hasPaidFee ? '' : `<option value="fee" id="inc-opt-fee">${feeConcept}</option>`}${cus.map(c => `<option value="${c}">${c}</option>`).join('')}<option value="custom">Personalizar...</option>`;
+            document.getElementById('inc-concept-type').innerHTML = `<option value="" disabled selected>Seleccione...</option>${hasPaidFee ? '' : `<option value="fee" id="inc-opt-fee">${feeConcept}</option>`}${incomeConceptOptions(cus)}<option value="custom">Personalizar...</option>`;
         }
 
         // SISDEL: elegir el concepto cambia el monto (la cuota del mes, o vacio); el saldo y el detalle por concepto se ponen al dia
@@ -13109,7 +13124,7 @@
                 initResidentPicker('inc-resident');   // SISDEL: busqueda dentro de la lista
                 const ds = feeConceptFor(new Date().getFullYear(), new Date().getMonth());
                 const cus = s.customIncomeConcepts || [];
-                document.getElementById('inc-concept-type').innerHTML = `<option value="" disabled selected>Seleccione...</option><option value="fee" id="inc-opt-fee">${ds}</option>${cus.map(c => `<option value="${c}">${c}</option>`).join('')}<option value="custom">Personalizar...</option>`;
+                document.getElementById('inc-concept-type').innerHTML = `<option value="" disabled selected>Seleccione...</option><option value="fee" id="inc-opt-fee">${ds}</option>${incomeConceptOptions(cus)}<option value="custom">Personalizar...</option>`;
                 document.getElementById('inc-concept-custom').classList.add('hidden'); document.getElementById('inc-concept-custom').value = ''; document.getElementById('inc-amount').value = '';
                 document.getElementById('inc-receipt-num').value = ''; clearReceiptImg('inc');
                 const incNotes = document.getElementById('inc-notes'); if (incNotes) incNotes.value = '';
@@ -13160,7 +13175,7 @@
                 const rs = Store.get('residents').filter(isResidentActive);
                 const ds = feeConceptFor(new Date().getFullYear(), new Date().getMonth());
                 const cus = s.customIncomeConcepts || [];
-                document.getElementById('bulk-concept-type').innerHTML = '<option value="" disabled selected>Seleccione...</option><option value="fee">' + ds + '</option>' + cus.map(c => '<option value="' + c + '">' + c + '</option>').join('') + '<option value="custom">Personalizar...</option>';
+                document.getElementById('bulk-concept-type').innerHTML = '<option value="" disabled selected>Seleccione...</option><option value="fee">' + ds + '</option>' + incomeConceptOptions(cus) + '<option value="custom">Personalizar...</option>';
                 document.getElementById('bulk-concept-type').value = ''; document.getElementById('bulk-concept-custom').classList.add('hidden'); document.getElementById('bulk-concept-custom').value = ''; document.getElementById('bulk-amount').value = '';
                 document.getElementById('bulk-resident').innerHTML = rs.length > 0 ? rs.map(r => '<option value="' + r.id + '">' + r.unit + ' - ' + r.name + '</option>').join('') : '<option value="" disabled>No hay residentes activos</option>';
                 initResidentPicker('bulk-resident');   // SISDEL: busqueda dentro de la lista

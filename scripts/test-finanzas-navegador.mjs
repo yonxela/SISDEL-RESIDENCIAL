@@ -2436,6 +2436,32 @@ async function run() {
         equal('con placa, marca, modelo, color y marbete', newVeh && [newVeh.length, newVeh[0].plate, newVeh[0].brand, newVeh[0].model, newVeh[0].color, /^MAR/.test(newVeh[0].marbeteCode || '')], [1, 'P555NW', 'Honda', 'Civic', 'Gris', true]);
         await oikos(`(() => { window.confirm = window.__realConfirm3; })()`);
 
+        console.log('\nCargo Especial e Ingreso: el concepto "Pago de marbetes"');
+        {
+            const mb = await oikos(`(() => {
+                const real = { alert: window.alert, confirm: window.confirm }; window.alert = () => {}; window.confirm = () => true;
+                try {
+                    navigate('accounting'); openModal('modal-bulk-charge');
+                    const opts = [...document.getElementById('bulk-concept-type').options].map((o) => o.value);
+                    document.getElementById('bulk-concept-type').value = 'Pago de marbetes'; handleBulkConceptChange();
+                    setBulkTarget('one'); document.getElementById('bulk-resident').value = 'u-ana';
+                    document.getElementById('bulk-amount').value = '75';
+                    const before = Store.get('transactions').length;
+                    applyBulkCharge();
+                    const tx = Store.get('transactions').filter((t) => t.resiId === 'u-ana' && t.type === 'charge').sort((a, b) => String(a.date).localeCompare(String(b.date))).pop();
+                    const saved = (Store.get('settings').customIncomeConcepts || []).filter((c) => /marbete/i.test(c)).length;
+                    openModal('modal-income');
+                    const incOpts = [...document.getElementById('inc-concept-type').options].map((o) => o.value);
+                    closeModal('modal-income');
+                    return { opts, concept: tx && tx.concept, kind: tx && tx.kind, amount: tx && tx.amount, added: Store.get('transactions').length - before, saved, incOpts };
+                } finally { window.alert = real.alert; window.confirm = real.confirm; }
+            })()`);
+            equal('el Cargo Especial ofrece "Pago de marbetes" despues de la cuota del mes (y Personalizar al final)', [mb.opts[1], mb.opts[2], mb.opts[mb.opts.length - 1], mb.opts.filter((o) => o === 'Pago de marbetes').length], ['fee', 'Pago de marbetes', 'custom', 1]);
+            equal('elegido, queda como cargo especial con ese concepto y no se guarda otra vez en la lista de conceptos', [mb.added, mb.concept, mb.kind, mb.amount, mb.saved], [1, 'Pago de marbetes', 'extra', 75, 0]);
+            record('el Ingreso tambien lo ofrece (para registrar el pago con el mismo concepto)', mb.incOpts.includes('Pago de marbetes') && mb.incOpts[mb.incOpts.length - 1] === 'custom', JSON.stringify(mb.incOpts));
+            await idle();
+        }
+
         console.log('\nCerrar sesion');
         record('sin errores en la consola durante la prueba', page.errors.length === 0, JSON.stringify([...new Set(page.errors)].slice(0, 4)));
         await page.goto(`${BASE}/admin.html`);

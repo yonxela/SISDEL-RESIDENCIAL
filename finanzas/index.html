@@ -1307,7 +1307,7 @@
                     <button type="button" id="rem-send-all" onclick="sendRemindersToAll()" class="px-4 py-2.5 rounded-xl text-sm font-bold bg-emerald-600 hover:bg-emerald-700 text-white shadow transition"><i class="fab fa-whatsapp mr-1.5"></i><span id="rem-send-all-label">Enviar a todos</span></button>
                     <button type="button" id="rem-rec-btn" onclick="showRemRecipients()" class="hidden px-3 py-2.5 rounded-xl text-sm font-semibold bg-white dark:bg-slate-700 border border-slate-200 dark:border-slate-600 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-600 transition"><i class="fas fa-list-check mr-1.5"></i>Ver quiénes recibieron</button>
                     <button type="button" id="rem-send-test" onclick="sendReminderTest()" class="px-3 py-2.5 rounded-xl text-sm font-semibold bg-white dark:bg-slate-700 border border-slate-200 dark:border-slate-600 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-600 transition"><i class="fas fa-vial mr-1.5"></i>Enviar prueba</button>
-                    <span class="text-xs text-slate-600 dark:text-slate-300">Sale del WhatsApp del condominio de a poco para que WhatsApp no lo bloquee: un mensaje cada 25 a 55 segundos, de 8:00 a 18:00 y hasta 120 por día (lo demás sigue solo al día siguiente).</span>
+                    <span id="rem-pace-note" class="text-xs text-slate-600 dark:text-slate-300">Sale del WhatsApp del condominio de a poco para que WhatsApp no lo bloquee: un mensaje cada 25 a 55 segundos, de 8:00 a 18:00 y hasta 120 por día (lo demás sigue solo al día siguiente).</span>
                 </div>
                 <!-- SISDEL: "Por seleccion": casillas en cada fila, con el buscador; solo se ve con esa opcion de la barra -->
                 <div id="rem-pick-bar" class="hidden flex flex-wrap items-center gap-2 mt-3">
@@ -7401,6 +7401,11 @@
             btn.classList.toggle('opacity-50', btn.disabled);
             btn.classList.toggle('cursor-not-allowed', btn.disabled);
             btn.title = down ? 'WhatsApp está desconectado: no se puede enviar' : restricted ? 'WhatsApp no está dejando salir los mensajes: use Enviar prueba para saber cuándo vuelve' : (!n && sel) ? 'Marque al menos un residente con teléfono' : running ? (remCampaign.status === 'paused' ? 'Hay un envío en pausa: continúelo o cancélelo' : 'Ya hay un envío en curso') : '';
+            // SISDEL: el ritmo que se explica bajo los botones es el del canal: con el WhatsApp oficial, el cupo de Meta (no el tope de UltraMsg)
+            const pace = document.getElementById('rem-pace-note');
+            if (pace) pace.textContent = remMetaMode()
+                ? `Sale del WhatsApp oficial de Meta: un mensaje cada 25 a 55 segundos, solo de 8:00 a 18:00, y hasta ${remMetaCap()} vecinos distintos cada 24 horas (lo demás sigue solo cuando se libera el cupo). Un envío hecho fuera de ese horario espera y empieza solo a las 8:00.`
+                : `Sale del WhatsApp del condominio de a poco para que WhatsApp no lo bloquee: un mensaje cada 25 a 55 segundos, de 8:00 a 18:00 y hasta ${REM_DAILY_LIMIT} por día (lo demás sigue solo al día siguiente).`;
             const testBtn = document.getElementById('rem-send-test');
             if (testBtn) { testBtn.disabled = down; testBtn.classList.toggle('opacity-50', down); testBtn.classList.toggle('cursor-not-allowed', down); }
         }

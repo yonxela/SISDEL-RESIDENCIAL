@@ -89,7 +89,7 @@ Dónde se usa: en `admin.html`, botón **Configuración** (`admin.html#configura
 | Privilegio | Qué permite | Por defecto | Garantía |
 | --- | --- | --- | --- |
 | `mensajes.recibir` | Recibir mensajes. Leer los avisos que la administración manda a su grupo y marcarlos como leídos. | `admin`, `policia`, `supervisor`, `auditor`, `vecino`, `operador` | Reglas |
-| `mensajes.enviar` | Enviar mensajes. Escribir avisos para vecinos y guardias. | `admin` | Reglas |
+| `mensajes.enviar` | Enviar mensajes. Escribir avisos para vecinos y guardias en Administración > Mensajes. El botón «Mensajes masivos» de Finanzas es otro privilegio: «Mensajes masivos a los residentes». | `admin` | Reglas |
 | `mensajes.eliminar` | Borrar mensajes enviados. Quitar un aviso ya enviado. | los de su paraguas | Reglas |
 | `mensajes.historial` | Ver todos los mensajes. Leer los mensajes enviados a cualquier grupo, no solo los propios. | `admin`, `auditor` | Reglas |
 
@@ -164,7 +164,7 @@ Dónde se usa: en `admin.html`, botón **Configuración** (`admin.html#configura
 | `finanzas.residentes_estado` | Ver estado de cuenta y detalle de movimientos. Abrir el estado de cuenta de un residente y el detalle de cada movimiento. | los de su paraguas | Pantalla |
 | `finanzas.residentes_crear` | Registrar residentes nuevos **(sensible)**. Crea también al vecino en SISDEL con su código de acceso (que se muestra al guardar): equivale a poder entrar como ese vecino. | los de su paraguas | Reglas |
 | `finanzas.residentes_editar` | Editar residentes. Cambiar nombre, teléfono, DPI, lote y observaciones. | los de su paraguas | Reglas |
-| `finanzas.residentes_contactar` | Mensajes a los residentes. Escribir a los residentes desde Finanzas (Mensajes): por WhatsApp, uno por uno o a todos desde el WhatsApp del condominio (lo envía el servidor, de a poco), o por garita.app (a cada uno en su campana de Mensajes y en su celular si activó los avisos). | los de su paraguas | Reglas |
+| `finanzas.residentes_contactar` | Mensajes masivos a los residentes. El botón «Mensajes masivos» de Residentes en Finanzas (y «Contactar» de cada residente): escribir a los residentes por WhatsApp, uno por uno o a todos desde el WhatsApp del condominio (lo envía el servidor, de a poco), o por garita.app (a cada uno en su campana de Mensajes). Viene con «Usar el Sistema Financiero»: para que alguien no lo tenga, desmárquelo aquí. No es «Enviar mensajes» de la tarjeta Mensajes. | los de su paraguas | Reglas |
 | `finanzas.residentes_panico` | Generar el código del botón de pánico. La opción «Generar código botón de pánico» del menú de cada residente: la tarjeta con su QR para imprimir, descargar en PDF, copiar el enlace o enviarlo por WhatsApp. No da acceso a los mensajes a los residentes (quien tiene «Mensajes a los residentes» también la ve). Entregar la clave con el QR pide además ver las claves de acceso. | los de su paraguas | Pantalla |
 | `finanzas.cuotas_mes` | Cuota del mes: aplicarla a todos los residentes **(sensible)**. El botón Cuota del mes de Residentes y la generación automática de cuotas: carga la cuota de un mes a todos los residentes. Con el cobro manual activado en Configuración, cada vez pide la clave de quien la aplica. Quitarlo deja a ese usuario sin el botón. | los de su paraguas | Reglas |
 | `finanzas.contabilidad_ver` | Ver la contabilidad. La lista de pagos y egresos con sus filtros y detalle. | los de su paraguas | Pantalla |

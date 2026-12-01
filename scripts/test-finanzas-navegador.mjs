@@ -436,7 +436,7 @@ async function run() {
         record('un envio con el tope del dia lleno dice que ya salieron los 120 de hoy, cuando sigue y que faltan unos dias', /en espera: ya salieron los 120 de hoy/.test(waitTope) && /sigue solo/.test(waitTope) && /08:00/.test(waitTope) && /faltan unos 3 días/.test(waitTope), waitTope);
         await panel('running', { id: 'envio-7', total: 50, pending: 50, sent: 0, waitingUntil: tomorrow8, waitingReason: 'horario' });
         const waitHour = await oikos(`document.getElementById('rem-bulk-detail').textContent`);
-        record('fuera de horario dice que espera las 8:00', /fuera del horario de envío \(8:00 a 18:00\)/.test(waitHour) && /faltan unos 34 minutos/.test(waitHour), waitHour);
+        record('fuera de horario dice el horario de envio (6:00 a 21:00 desde el 2026-11-30) y cuanto falta', /fuera del horario de envío \(6:00 a 21:00\)/.test(waitHour) && /faltan unos 34 minutos/.test(waitHour), waitHour);
         await panel('running', { id: 'envio-8', total: 50, pending: 50, sent: 0, waitingUntil: new Date(Date.now() - 60000).toISOString(), waitingReason: 'horario' });
         record('una espera que ya paso no se muestra', !/en espera/.test(await oikos(`document.getElementById('rem-bulk-detail').textContent`)), '');
         // Sin haber comprobado: pregunta a UltraMsg y luego lista

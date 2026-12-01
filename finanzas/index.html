@@ -1298,7 +1298,7 @@
                 <div id="rem-manual-run" class="hidden mt-3"></div>
             </div>
             <!-- SISDEL: enviar a todos con un clic desde el WhatsApp del condominio. Lo manda el servidor, de a poco (una pausa de
-                 25 a 55 segundos entre mensajes, de 8:00 a 18:00 y, con UltraMsg, hasta 120 por dia: WhatsApp restringe los numeros que
+                 25 a 55 segundos entre mensajes, de 6:00 a 21:00 y, con UltraMsg, hasta 120 por dia: WhatsApp restringe los numeros que
                  escriben a muchos contactos nuevos de golpe) y sigue aunque se cierre la ventana -->
             <div id="rem-bulk" class="hidden mb-3 rounded-xl border border-emerald-200 dark:border-emerald-800/60 bg-emerald-50/60 dark:bg-emerald-900/10 p-3">
                 <!-- SISDEL: si el WhatsApp del condominio esta conectado (UltraMsg acepta los mensajes aunque este desconectado y los deja en cola) -->
@@ -1307,7 +1307,7 @@
                     <button type="button" id="rem-send-all" onclick="sendRemindersToAll()" class="px-4 py-2.5 rounded-xl text-sm font-bold bg-emerald-600 hover:bg-emerald-700 text-white shadow transition"><i class="fab fa-whatsapp mr-1.5"></i><span id="rem-send-all-label">Enviar a todos</span></button>
                     <button type="button" id="rem-rec-btn" onclick="showRemRecipients()" class="hidden px-3 py-2.5 rounded-xl text-sm font-semibold bg-white dark:bg-slate-700 border border-slate-200 dark:border-slate-600 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-600 transition"><i class="fas fa-list-check mr-1.5"></i>Ver quiénes recibieron</button>
                     <button type="button" id="rem-send-test" onclick="sendReminderTest()" class="px-3 py-2.5 rounded-xl text-sm font-semibold bg-white dark:bg-slate-700 border border-slate-200 dark:border-slate-600 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-600 transition"><i class="fas fa-vial mr-1.5"></i>Enviar prueba</button>
-                    <span id="rem-pace-note" class="text-xs text-slate-600 dark:text-slate-300">Sale del WhatsApp del condominio de a poco para que WhatsApp no lo bloquee: un mensaje cada 25 a 55 segundos, de 8:00 a 18:00 y hasta 120 por día (lo demás sigue solo al día siguiente).</span>
+                    <span id="rem-pace-note" class="text-xs text-slate-600 dark:text-slate-300">Sale del WhatsApp del condominio de a poco para que WhatsApp no lo bloquee: un mensaje cada 25 a 55 segundos, de 6:00 a 21:00 y hasta 120 por día (lo demás sigue solo al día siguiente).</span>
                 </div>
                 <!-- SISDEL: "Por seleccion": casillas en cada fila, con el buscador; solo se ve con esa opcion de la barra -->
                 <div id="rem-pick-bar" class="hidden flex flex-wrap items-center gap-2 mt-3">
@@ -7264,8 +7264,8 @@
         var remCampaign = null;
         var remUnwatch = null;
         var remLastTestPhone = (() => { try { return localStorage.getItem('sisdel_rem_prueba') || ''; } catch (e) { return ''; } })();
-        // SISDEL: envio cuidadoso (el mismo ritmo del servidor, recordatorios-core.js): una pausa de 25 a 55 s (40 en promedio), de 8:00 a
-        // 18:00 y, con UltraMsg, hasta 120 por dia; un envio grande tarda dias
+        // SISDEL: envio cuidadoso (el mismo ritmo del servidor, recordatorios-core.js): una pausa de 25 a 55 s (40 en promedio), de 6:00 a
+        // 21:00 y, con UltraMsg, hasta 120 por dia; un envio grande tarda dias
         const REM_PAUSE_SECONDS = 40;
         const REM_DAILY_LIMIT = 120;
         // SISDEL: con el WhatsApp oficial, cuantos vecinos distintos deja Meta en 24 horas para Recordatorios (su limite menos la
@@ -7273,9 +7273,9 @@
         function remMetaCap() { const m = remConn && remConn.meta; return m && Number(m.cap) > 0 ? Number(m.cap) : (m && m.limit === 'sin-limite' ? Infinity : 220); }
         function remEstimate(n) {
             const count = Math.max(0, Number(n) || 0);
-            if (!remMetaMode() && count > REM_DAILY_LIMIT) return `unos ${Math.ceil(count / REM_DAILY_LIMIT)} días (hasta ${REM_DAILY_LIMIT} por día, de 8:00 a 18:00)`;
-            if (remMetaMode() && count > remMetaCap()) return `unos ${Math.ceil(count / remMetaCap())} días: Meta deja escribir a ${remMetaCap()} vecinos distintos cada 24 horas (de 8:00 a 18:00); los demás salen solos cuando se libera el cupo`;
-            return `unos ${Math.max(1, Math.ceil((count * REM_PAUSE_SECONDS) / 60))} minutos (de 8:00 a 18:00)`;
+            if (!remMetaMode() && count > REM_DAILY_LIMIT) return `unos ${Math.ceil(count / REM_DAILY_LIMIT)} días (hasta ${REM_DAILY_LIMIT} por día, de 6:00 a 21:00)`;
+            if (remMetaMode() && count > remMetaCap()) return `unos ${Math.ceil(count / remMetaCap())} días: Meta deja escribir a ${remMetaCap()} vecinos distintos cada 24 horas (de 6:00 a 21:00); los demás salen solos cuando se libera el cupo`;
+            return `unos ${Math.max(1, Math.ceil((count * REM_PAUSE_SECONDS) / 60))} minutos (de 6:00 a 21:00)`;
         }
         // En espera: fuera de horario o con el tope del dia lleno (waitingUntil / waitingReason del envio)
         function remWaitingText(c) {
@@ -7286,7 +7286,7 @@
             if (c.waitingReason === 'tope_meta') return `en espera: ya se usó el cupo de Meta (${c.metaCap || remMetaCap()} vecinos distintos en 24 horas); sigue solo ${when}`;
             return c.waitingReason === 'tope'
                 ? `en espera: ya salieron los ${REM_DAILY_LIMIT} de hoy (para que WhatsApp no bloquee el número); sigue solo ${when}`
-                : `en espera: fuera del horario de envío (8:00 a 18:00); sigue solo ${when}`;
+                : `en espera: fuera del horario de envío (6:00 a 21:00); sigue solo ${when}`;
         }
         function reminderSendable(list) { return list.filter(r => String(r.contact || '').replace(/[^0-9]/g, '')); }
         // Los elegidos con casilla que se pueden enviar (tienen telefono), en orden alfabetico
@@ -7404,8 +7404,8 @@
             // SISDEL: el ritmo que se explica bajo los botones es el del canal: con el WhatsApp oficial, el cupo de Meta (no el tope de UltraMsg)
             const pace = document.getElementById('rem-pace-note');
             if (pace) pace.textContent = remMetaMode()
-                ? `Sale del WhatsApp oficial de Meta: un mensaje cada 25 a 55 segundos, solo de 8:00 a 18:00, y hasta ${remMetaCap()} vecinos distintos cada 24 horas (lo demás sigue solo cuando se libera el cupo). Un envío hecho fuera de ese horario espera y empieza solo a las 8:00.`
-                : `Sale del WhatsApp del condominio de a poco para que WhatsApp no lo bloquee: un mensaje cada 25 a 55 segundos, de 8:00 a 18:00 y hasta ${REM_DAILY_LIMIT} por día (lo demás sigue solo al día siguiente).`;
+                ? `Sale del WhatsApp oficial de Meta: un mensaje cada 25 a 55 segundos, solo de 6:00 a 21:00, y hasta ${remMetaCap()} vecinos distintos cada 24 horas (lo demás sigue solo cuando se libera el cupo). Un envío hecho fuera de ese horario espera y empieza solo a las 6:00.`
+                : `Sale del WhatsApp del condominio de a poco para que WhatsApp no lo bloquee: un mensaje cada 25 a 55 segundos, de 6:00 a 21:00 y hasta ${REM_DAILY_LIMIT} por día (lo demás sigue solo al día siguiente).`;
             const testBtn = document.getElementById('rem-send-test');
             if (testBtn) { testBtn.disabled = down; testBtn.classList.toggle('opacity-50', down); testBtn.classList.toggle('cursor-not-allowed', down); }
         }
@@ -7633,8 +7633,8 @@
             const who = sel ? `SOLO a los ${items.length} residentes que seleccionó:\n${names}${list.length > 5 ? '\n... y ' + (list.length - 5) + ' más' : ''}` : remScopeWho(items.length);
             // SISDEL: con el WhatsApp oficial el ritmo lo pone el cupo de Meta (vecinos distintos en 24 horas), no el tope de UltraMsg
             const how = remMetaMode()
-                ? `Por el WhatsApp oficial de Meta, con la plantilla aprobada (uno cada 25 a 55 segundos, de 8:00 a 18:00 y hasta ${remMetaCap()} vecinos distintos cada 24 horas)`
-                : `Desde el número del condominio, de a poco para que WhatsApp no lo bloquee (uno cada 25 a 55 segundos, de 8:00 a 18:00 y hasta ${REM_DAILY_LIMIT} por día)`;
+                ? `Por el WhatsApp oficial de Meta, con la plantilla aprobada (uno cada 25 a 55 segundos, de 6:00 a 21:00 y hasta ${remMetaCap()} vecinos distintos cada 24 horas)`
+                : `Desde el número del condominio, de a poco para que WhatsApp no lo bloquee (uno cada 25 a 55 segundos, de 6:00 a 21:00 y hasta ${REM_DAILY_LIMIT} por día)`;
             const ok = confirm(`Se enviarán ${items.length} mensajes de WhatsApp ${who}\n\n${how}: ${remEstimate(items.length)}. Puede cerrar esta ventana, el envío sigue solo.\n\nEjemplo (${(first.unit ? first.unit + ' · ' : '') + (first.name || '')}):\n${sample}\n\n¿Enviar?`);
             if (!ok) return;
             const btn = document.getElementById('rem-send-all');
@@ -7741,8 +7741,8 @@
             const names = list.slice(0, 5).map(r => (r.unit ? r.unit + ' ' : '') + (r.name || '')).join('\n');
             const who = sel ? `SOLO a los ${list.length} residentes que seleccionó:\n${names}${list.length > 5 ? '\n... y ' + (list.length - 5) + ' más' : ''}` : remScopeWho(list.length);
             const how = remMetaMode()
-                ? `Por el WhatsApp oficial de Meta, con la plantilla aprobada (uno cada 25 a 55 segundos, de 8:00 a 18:00 y hasta ${remMetaCap()} vecinos distintos cada 24 horas)`
-                : `Desde el número del condominio, de a poco para que WhatsApp no lo bloquee (uno cada 25 a 55 segundos, de 8:00 a 18:00 y hasta ${REM_DAILY_LIMIT} por día)`;
+                ? `Por el WhatsApp oficial de Meta, con la plantilla aprobada (uno cada 25 a 55 segundos, de 6:00 a 21:00 y hasta ${remMetaCap()} vecinos distintos cada 24 horas)`
+                : `Desde el número del condominio, de a poco para que WhatsApp no lo bloquee (uno cada 25 a 55 segundos, de 6:00 a 21:00 y hasta ${REM_DAILY_LIMIT} por día)`;
             const first = list[0];
             const ok = confirm(`Se armará el estado de cuenta en PDF de cada residente (con los datos de hoy) y se le enviará por WhatsApp ${who}.\n\n${how}: ${remEstimate(list.length)}. Puede cerrar esta ventana cuando termine de prepararlos: el envío sigue solo.\n\nMensaje que acompaña al PDF (${(first.unit ? first.unit + ' · ' : '') + (first.name || '')}):\n${reminderText(reminderTemplateFor(first), first)}\n\n¿Enviar?`);
             if (!ok) return;
@@ -7988,8 +7988,8 @@
             const first = list[0];
             const sample = items[0].text.length > 320 ? items[0].text.slice(0, 320) + '...' : items[0].text;
             const how = remMetaMode()
-                ? `por el WhatsApp oficial de Meta, con la plantilla aprobada (uno cada 25 a 55 segundos, de 8:00 a 18:00 y hasta ${remMetaCap()} vecinos distintos cada 24 horas)`
-                : `desde el número del condominio, de a poco (uno cada 25 a 55 segundos, de 8:00 a 18:00 y hasta ${REM_DAILY_LIMIT} por día)`;
+                ? `por el WhatsApp oficial de Meta, con la plantilla aprobada (uno cada 25 a 55 segundos, de 6:00 a 21:00 y hasta ${remMetaCap()} vecinos distintos cada 24 horas)`
+                : `desde el número del condominio, de a poco (uno cada 25 a 55 segundos, de 6:00 a 21:00 y hasta ${REM_DAILY_LIMIT} por día)`;
             const ok = confirm(`Se enviará SOLO a los ${items.length} residentes a los que este envío todavía no les mandó el mensaje.\n\nA los ${already} a los que ya se les mandó NO se les repite.\n\nSale ${how}: ${remEstimate(items.length)}.\n\nEjemplo (${(first.unit ? first.unit + ' · ' : '') + (first.name || '')}):\n${sample}\n\n¿Continuar?`);
             if (!ok) return;
             const btn = document.getElementById('rem-continue-missing');

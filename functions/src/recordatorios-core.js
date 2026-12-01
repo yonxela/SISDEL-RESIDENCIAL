@@ -6,7 +6,7 @@
 //     numero cualquiera. Guarda el envio en condominios/{c}/recordatorios_envios/{id} (un documento por residente en
 //     "destinatarios") y lo anota en la cola colas_envios.
 //  2. processQueue (cada minuto, ver recordatorios.js): manda de a poco, con una pausa al azar de 25 a 55 segundos entre
-//     mensajes, solo de 8:00 a 18:00 (hora de Guatemala) y, con UltraMsg, hasta 120 mensajes por dia y condominio: lo demas
+//     mensajes, solo de 6:00 a 21:00 (hora de Guatemala) y, con UltraMsg, hasta 120 mensajes por dia y condominio: lo demas
 //     sigue solo al dia siguiente (envio cuidadoso, ver SCHEDULE). Cada mensaje queda como enviado o fallido; despues de
 //     5 fallos seguidos se detiene y avisa.
 //     Antes de mandar, y cada 10 mensajes, se comprueba que el WhatsApp del condominio este conectado (UltraMsg acepta los
@@ -62,7 +62,7 @@ const modeOf = (m) => (m === 'varios' || m === 'estado' ? m : 'mora');
 const PAUSE_MIN_MS = 25000;
 const PAUSE_MAX_MS = 55000;
 const AVG_PAUSE_SECONDS = 40;
-const SEND_HOURS = { from: 8, to: 18 };      // hora de Guatemala
+const SEND_HOURS = { from: 6, to: 21 };      // hora de Guatemala: de 6:00 a 21:00 (pedido del usuario el 2026-11-30; antes de 8:00 a 18:00)
 const DAILY_LIMIT = 120;                      // mensajes por dia y condominio con UltraMsg
 const SCHEDULE = { hours: SEND_HOURS, dailyLimit: DAILY_LIMIT };
 const DAY_COL = 'recordatorios_dia';          // condominios/{c}/recordatorios_dia/{AAAA-MM-DD}: { count } (lo escribe el servidor)

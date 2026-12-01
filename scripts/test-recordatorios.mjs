@@ -819,10 +819,10 @@ console.log('\nEnviar la clave de acceso a un vecino (el servidor la lee y arma 
 console.log('\nEnvio cuidadoso: pausas largas, solo en horario y con tope por dia');
 {
     reset();
-    equal('el ritmo del servidor: pausas de 25 a 55 s, de 8:00 a 18:00 y hasta 120 por dia', [R.PAUSE_MIN_MS, R.PAUSE_MAX_MS, R.AVG_PAUSE_SECONDS, R.SEND_HOURS, R.DAILY_LIMIT], [25000, 55000, 40, { from: 8, to: 18 }, 120]);
+    equal('el ritmo del servidor: pausas de 25 a 55 s, de 6:00 a 21:00 y hasta 120 por dia', [R.PAUSE_MIN_MS, R.PAUSE_MAX_MS, R.AVG_PAUSE_SECONDS, R.SEND_HOURS, R.DAILY_LIMIT], [25000, 55000, 40, { from: 6, to: 21 }, 120]);
     const at = (iso) => Date.parse(iso);
     const iso = (ms) => (ms == null ? null : new Date(ms).toISOString());
-    equal('horario de Guatemala (UTC-6): a las 22:00 y a las 5:00 espera hasta las 8:00; a las 10:00 y a las 17:59 se manda', [iso(R.waitFor(at('2026-03-03T04:00:00Z'), R.SEND_HOURS)), iso(R.waitFor(at('2026-03-03T11:00:00Z'), R.SEND_HOURS)), R.waitFor(at('2026-03-03T16:00:00Z'), R.SEND_HOURS), R.waitFor(at('2026-03-03T23:59:00Z'), R.SEND_HOURS)], ['2026-03-03T14:00:00.000Z', '2026-03-03T14:00:00.000Z', null, null]);
+    equal('horario de Guatemala (UTC-6): a las 22:00 y a las 5:00 espera hasta las 6:00; a las 6:00, a las 10:00 y a las 20:59 se manda; a las 21:00 espera al dia siguiente', [iso(R.waitFor(at('2026-03-03T04:00:00Z'), R.SEND_HOURS)), iso(R.waitFor(at('2026-03-03T11:00:00Z'), R.SEND_HOURS)), R.waitFor(at('2026-03-03T12:00:00Z'), R.SEND_HOURS), R.waitFor(at('2026-03-03T16:00:00Z'), R.SEND_HOURS), R.waitFor(at('2026-03-04T02:59:00Z'), R.SEND_HOURS), iso(R.waitFor(at('2026-03-04T03:00:00Z'), R.SEND_HOURS))], ['2026-03-03T12:00:00.000Z', '2026-03-03T12:00:00.000Z', null, null, null, '2026-03-04T12:00:00.000Z']);
     equal('el dia es el de Guatemala (las 22:00 del 2 de marzo son 04:00 UTC del 3)', R.gtDay(at('2026-03-03T04:00:00Z')), '2026-03-02');
     for (const d of (await condoRef.collection('recordatorios_envios').where('status', 'in', ['running', 'paused']).get()).docs) await d.ref.update({ status: 'canceled' });
     for (const [id, phone] of [['k1', '5555-7001'], ['k2', '5555-7002'], ['k3', '5555-7003']]) await user(id, { phone });
@@ -831,12 +831,12 @@ console.log('\nEnvio cuidadoso: pausas largas, solo en horario y con tope por di
     const clock = (when) => () => at(when);
     await run({ schedule: sched, nowMs: clock('2026-03-03T04:00:00Z') });   // 22:00 del 2 de marzo
     let kc = await camp(k.id);
-    equal('fuera de horario no sale nada y el envio queda en espera hasta las 8:00', [sentLog.length, kc.status, kc.waitingReason, kc.waitingUntil, kc.pending, kc.lockUntil], [0, 'running', 'horario', '2026-03-03T14:00:00.000Z', 3, 0]);
-    await run({ schedule: sched, nowMs: clock('2026-03-03T13:00:00Z') });   // 7:00
+    equal('fuera de horario no sale nada y el envio queda en espera hasta las 6:00', [sentLog.length, kc.status, kc.waitingReason, kc.waitingUntil, kc.pending, kc.lockUntil], [0, 'running', 'horario', '2026-03-03T12:00:00.000Z', 3, 0]);
+    await run({ schedule: sched, nowMs: clock('2026-03-03T11:00:00Z') });   // 5:00
     equal('antes de su hora sigue en espera (ni toma el turno)', [sentLog.length, (await camp(k.id)).waitingReason, (await camp(k.id)).lockUntil], [0, 'horario', 0]);
     await run({ schedule: sched, nowMs: clock('2026-03-03T16:00:00Z') });   // 10:00
     kc = await camp(k.id);
-    equal('en horario salen hasta el tope del dia (2) y el resto espera al dia siguiente a las 8:00', [sentLog.length, kc.sent, kc.pending, kc.status, kc.waitingReason, kc.waitingUntil], [2, 2, 1, 'running', 'tope', '2026-03-04T14:00:00.000Z']);
+    equal('en horario salen hasta el tope del dia (2) y el resto espera al dia siguiente a las 6:00', [sentLog.length, kc.sent, kc.pending, kc.status, kc.waitingReason, kc.waitingUntil], [2, 2, 1, 'running', 'tope', '2026-03-04T12:00:00.000Z']);
     equal('lo que salio en el dia se lleva en recordatorios_dia (dia de Guatemala)', (await condoRef.collection('recordatorios_dia').doc('2026-03-03').get()).data().count, 2);
     await run({ schedule: sched, nowMs: clock('2026-03-03T20:00:00Z') });   // 14:00 del mismo dia
     equal('el mismo dia ya no sale nada mas', sentLog.length, 2);
@@ -847,7 +847,7 @@ console.log('\nEnvio cuidadoso: pausas largas, solo en horario y con tope por di
     // Un envio en espera se puede cancelar como siempre (y deja de estar en curso)
     sentLog.length = 0;
     const k2 = await create(['k1', 'k2']);
-    await run({ schedule: sched, nowMs: clock('2026-03-05T02:00:00Z') });   // 20:00 del 4 de marzo
+    await run({ schedule: sched, nowMs: clock('2026-03-05T04:00:00Z') });   // 22:00 del 4 de marzo
     equal('el envio nuevo de noche tambien espera', (await camp(k2.id)).waitingReason, 'horario');
     await R.controlCampaign({ db, condominioId: CONDO, data: { campaignId: k2.id, action: 'cancel' } });
     await run({ schedule: sched, nowMs: clock('2026-03-05T16:00:00Z') });   // 10:00 del 5 de marzo

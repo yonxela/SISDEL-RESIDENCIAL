@@ -453,6 +453,18 @@
             claves: without(policiaKeys, 'rondas.ver', 'rondas.patrullar', 'panico.activar')
         },
         {
+            // Pedido del usuario el 2026-11-30 ("agregame un guardia RONDIN, tendra boton de panico como parte de sus privilegios"; habia
+            // creado a GUARDIA 1 como operador sin privilegios y no podia entrar). Es la otra mitad del guardia de siempre: la PATRULLA
+            // en el telefono (RONDIN: iniciar y terminar turno y ronda, marcar los puntos, reportar incidentes, compartir su ubicacion)
+            // con su BOTON DE PANICO, que el guardia tiene dentro de RONDIN, y la alarma de RONDIN cuando un vecino u otro guardia
+            // presiona el suyo (panico.ver; atender = marcarla atendida). Sin la Central de Monitoreo (para eso, "Central de Monitoreo"),
+            // sin cerrar alertas (lo hace la central) ni los contactos de los familiares. Es de operador: un operador con "Patrullar"
+            // aparece en RONDIN como guardia (sisdel-api.js `inRondin`) y se le asignan rutas como a cualquiera
+            id: 'sys-guardia-rondin', name: 'Guardia RONDIN (rondas y botón de pánico)', role: 'operador', system: true,
+            description: 'El guardia que patrulla con el teléfono: entra directo a Rondas (RONDIN), inicia y termina su turno y su ronda, marca los puntos de control, reporta incidentes y comparte su ubicación. Tiene su BOTÓN DE PÁNICO en la pantalla del guardia y recibe en Rondas la alarma cuando un vecino u otro guardia presiona el suyo. Sin la Central de Monitoreo ni la administración.',
+            claves: ['usuarios.ver', 'mensajes.recibir', ...tree('rondas.patrullar'), ...tree('panico.activar'), 'panico.ver', 'panico.avisos', 'panico.atender']
+        },
+        {
             id: 'sys-consulta', name: 'Consulta (solo lectura)', role: 'operador', system: true,
             description: 'Ve usuarios, visitas, accesos, mensajes y los reportes de garita en el panel de administración, sin modificar nada.',
             claves: [

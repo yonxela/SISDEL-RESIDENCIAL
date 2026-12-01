@@ -338,6 +338,7 @@ const SisdelPrivilegiosUI = (() => {
         root.className = 'pv-editor';
         root.innerHTML = `
             <div class="pv-note ${readOnly ? 'warn' : ''}" data-ref="intro"></div>
+            <div class="pv-note warn pv-noentry" data-ref="noentry" role="status" hidden></div>
             <div class="pv-bar" data-ref="bar"></div>
             <div data-ref="matrix"></div>
             <div class="pv-foot">
@@ -367,7 +368,19 @@ const SisdelPrivilegiosUI = (() => {
             return n;
         }
 
+        // Sin ninguna pantalla (el operador recien creado "sin privilegios") el login no lo deja entrar: "Su usuario no tiene accesos
+        // asignados". Pedido del usuario el 2026-11-30: creo a GUARDIA 1 asi y no podia entrar; aqui se dice antes de que lo intente
+        function refreshEntry() {
+            const box = ref('noentry');
+            if (!box || role === 'vecino') return;
+            const pages = PRIV.pagesFor(role, PRIV.toOverrides(role, [...set]));
+            box.hidden = pages.length > 0;
+            if (!pages.length) box.textContent = `Con estos privilegios ${user.name || 'este usuario'} NO puede entrar al sistema: no tiene ninguna pantalla que abrir. `
+                + 'Elija una plantilla (por ejemplo «Guardia RONDIN» para un guardia que patrulla, con su botón de pánico, o «Garitero» para la garita) o marque lo que necesita, y guarde.';
+        }
+
         function refreshStatus(note) {
+            refreshEntry();
             const n = diffCount();
             status.innerHTML = `${set.size} de ${PRIV.KEYS.length} activos${n ? ` · <span class="dirty">${n} cambio${n === 1 ? '' : 's'} sin guardar</span>` : ''}${note ? ' · ' + esc(note) : ''}`;
             if (saveButton) saveButton.disabled = n === 0;

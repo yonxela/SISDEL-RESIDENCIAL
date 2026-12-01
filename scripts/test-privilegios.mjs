@@ -380,6 +380,30 @@ yes('la plantilla de vigilancia de consulta no administra ni patrulla', P.templa
     yes('Central de Monitoreo: conserva toda la garita y las alertas de panico', ['garita.operar', 'garita.lector', 'garita.configurar', 'garita.ingreso', 'garita.salida', 'garita.camara', 'garita.historial', 'visitas.ver', 'panico.ver', 'panico.avisos', 'panico.atender', 'panico.resolver'].every((k) => keys.includes(k)));
     yes('Central de Monitoreo: el guardia de siempre (sin plantilla) sigue con Rondas', P.pagesFor('policia', {}).some((p) => p.page === 'rondin/'));
 }
+// Guardia RONDIN (pedido del usuario el 2026-11-30: "agregame un guardia RONDIN, tendra boton de panico como parte de sus privilegios")
+{
+    const gr = P.templateById('sys-guardia-rondin');
+    const keys = P.templateKeys(gr, 'operador');
+    const ov = P.toOverrides('operador', keys);
+    const eff = P.effective('operador', ov);
+    yes('Guardia RONDIN: es una plantilla del sistema de operador (la pestana Plantillas la aplica a GUARDIA 1)', !!gr && gr.role === 'operador' && gr.system === true && /bot[oó]n de p[aá]nico/i.test(gr.name));
+    equal('Guardia RONDIN: entra directo a Rondas (RONDIN) y a nada mas', [P.pagesFor('operador', ov).map((p) => p.page), P.landing('operador', ov)], [['rondin/'], 'rondin/']);
+    yes('Guardia RONDIN: tiene su boton de panico (activar y cancelar el suyo)', eff['panico.activar'] === true && eff['panico.cancelar'] === true);
+    yes('Guardia RONDIN: patrulla completo (turno, ronda, puntos, incidentes y ubicacion)', ['rondas.patrullar', 'rondas.patrulla_iniciar', 'rondas.patrulla_terminar', 'rondas.patrulla_marcar', 'rondas.patrulla_rastrear', 'rondas.incidentes_reportar'].every((k) => eff[k] === true));
+    yes('Guardia RONDIN: recibe la alarma de panico en Rondas y puede marcarla atendida', eff['panico.ver'] === true && eff['panico.atender'] === true);
+    equal('Guardia RONDIN: sin la Central de Monitoreo, la administracion de rondas, cerrar alertas ni los contactos de los familiares', ['garita.operar', 'rondas.ver', 'rondas.gestionar', 'panico.resolver', 'panico.contactos', 'usuarios.panel', 'finanzas.usar', 'usuarios.contacto'].filter((k) => eff[k]), []);
+    yes('Guardia RONDIN: RONDIN lo trata como guardia (un operador con Patrullar aparece en la lista de guardias)', /const inRondin = \(u\) => u\.role !== 'operador' \|\| \['rondas\.ver', 'rondas\.gestionar', 'rondas\.patrullar'\]/.test(read('rondin/js/sisdel-api.js')));
+    yes('Guardia RONDIN: va justo despues de la Central de Monitoreo en la lista de plantillas', P.TEMPLATES.findIndex((t) => t.id === 'sys-guardia-rondin') === P.TEMPLATES.findIndex((t) => t.id === 'sys-central-monitoreo') + 1);
+}
+// Un usuario que no puede entrar (2026-11-30: GUARDIA 1 se creo como operador "sin privilegios" y el login lo rechazaba)
+{
+    const ui = read('privilegios-ui.js');
+    const adminHtml = read('admin.html');
+    yes('la pantalla de privilegios avisa cuando un usuario no puede entrar (sin ninguna pantalla)', /data-ref="noentry"/.test(ui) && /PRIV\.pagesFor\(role, PRIV\.toOverrides\(role, \[\.\.\.set\]\)\)/.test(ui) && /NO puede entrar al sistema/.test(ui) && /refreshEntry\(\);/.test(ui));
+    yes('el aviso sale con el nombre como texto (sin HTML) y sugiere la plantilla Guardia RONDIN', /box\.textContent = /.test(ui) && /«Guardia RONDIN»/.test(ui));
+    yes('al crear un operador sin plantilla se dice que no podra entrar', /Sin ninguno NO podrá entrar al sistema\./.test(adminHtml) && /«Guardia RONDIN»/.test(adminHtml));
+    yes('admin y master cargan privilegios-ui.js con la misma version', (adminHtml.match(/privilegios-ui\.js\?v=(\w+)/) || [])[1] === (read('master.html').match(/privilegios-ui\.js\?v=(\w+)/) || [])[1]);
+}
 yes('los ids de las plantillas no se repiten', new Set(P.TEMPLATES.map((t) => t.id)).size === P.TEMPLATES.length);
 yes('cada plantilla cumple sus dependencias (salvo las que la plantilla declara aparte en exceptRequires: PROGRAMA SEGURIDAD no da registrar vehiculos ni crear visitas)', P.TEMPLATES.every((t) => t.claves.every((k) => (P.itemOf(k).requires || []).every((r) => t.claves.includes(r) || (t.exceptRequires || []).includes(r)))));
 yes('toda plantilla de operador deja entrar a alguna pagina', P.TEMPLATES.filter((t) => t.role === 'operador').every((t) => P.landing('operador', P.toOverrides('operador', t.claves))));

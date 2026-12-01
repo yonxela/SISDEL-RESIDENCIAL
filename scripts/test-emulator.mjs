@@ -1028,6 +1028,19 @@ async function run() {
     await allowed('el garitero atiende la alerta', () => updateDoc(rref(gar, 'alertas_panico', 'pan-p'), { status: 'ATTENDED', attendedBy: 'u-gar', attendedByName: 'Garitero', attendedAt: ts() }));
     await denied('el garitero no administra rondas', () => setDoc(rref(gar, 'rondas_rutas', 'ruta-gar'), { ...rutaTest, id: 'ruta-gar' }));
 
+    // Guardia RONDIN (pedido del usuario el 2026-11-30): un operador con la plantilla patrulla en RONDIN y tiene su boton de panico
+    await allowed('admin crea al guardia RONDIN (operador con la plantilla)', () => createUserAs(admin, mkUser('u-grd', 'Guardia Rondin', 'operador', { privilegios: overridesOf('sys-guardia-rondin') }), 'PGR01'));
+    const grd = await loginAs('PGR01');
+    equal('el guardia RONDIN entra directo a Rondas', grd.login.redirect, 'rondin/');
+    await allowed('el guardia RONDIN inicia su turno de patrulla', () => setDoc(rref(grd, 'rondas_turnos', 'turno-grd'), { id: 'turno-grd', company_id: A, guard_id: 'u-grd', status: 'ACTIVE', scheduled_start: sqlTs() }));
+    await allowed('el guardia RONDIN presiona su boton de panico', () => setDoc(rref(grd, 'alertas_panico', 'pan-grd'), { ...panico('pan-grd'), source: 'guardia', userId: 'u-grd', userName: 'Guardia Rondin', casa: 'Ronda', phone: '' }));
+    await denied('el guardia RONDIN no manda una alerta como si fuera un vecino', () => setDoc(rref(grd, 'alertas_panico', 'pan-grd2'), { ...panico('pan-grd2'), userId: 'u-grd', userName: 'Guardia Rondin' }));
+    await allowed('el guardia RONDIN recibe las alertas de panico (la alarma de RONDIN)', () => getDocs(query(rcol(grd, 'alertas_panico'), where('status', 'in', ['ACTIVE', 'ATTENDED']))));
+    await allowed('el guardia RONDIN marca atendida la alerta de un vecino', () => updateDoc(rref(grd, 'alertas_panico', 'pan-p'), { status: 'ATTENDED', attendedBy: 'u-grd', attendedByName: 'Guardia Rondin', attendedAt: ts() }));
+    await denied('el guardia RONDIN no cierra alertas (eso lo hace la central)', () => updateDoc(rref(grd, 'alertas_panico', 'pan-p'), { status: 'RESOLVED', resolvedBy: 'u-grd', resolvedByName: 'Guardia Rondin', resolvedAt: ts(), notes: '' }));
+    await denied('el guardia RONDIN no opera la garita', () => setDoc(rref(grd, 'camera_logs', 'log-grd'), { id: 'log-grd', condominioId: A, plate: 'RESIDENTE', status: 'Authorized', reason: '', createdAt: ts() }));
+    await denied('el guardia RONDIN no administra rondas', () => setDoc(rref(grd, 'rondas_rutas', 'ruta-grd'), { ...rutaTest, id: 'ruta-grd' }));
+
     // Rondas: ver, administrar y patrullar son privilegios distintos
     await allowed('admin crea un operador que solo mira las rondas', () => createUserAs(admin, mkUser('u-rver', 'Mira rondas', 'operador', { privilegios: { 'rondas.ver': true } }), 'PR001'));
     await allowed('admin crea al jefe de seguridad', () => createUserAs(admin, mkUser('u-jefe', 'Jefe de seguridad', 'operador', { privilegios: overridesOf('sys-jefe-seguridad') }), 'PR002'));
@@ -1205,6 +1218,12 @@ async function run() {
         const batch = writeBatch(admin.db);
         batch.delete(doc(admin.db, 'codigos/PS001'));
         batch.delete(uref(admin, 'u-sec'));
+        return batch.commit();
+    });
+    await allowed('admin elimina al guardia RONDIN con su codigo', async () => {
+        const batch = writeBatch(admin.db);
+        batch.delete(doc(admin.db, 'codigos/PGR01'));
+        batch.delete(uref(admin, 'u-grd'));
         return batch.commit();
     });
     await allowed('admin elimina al garitero con su codigo', async () => {

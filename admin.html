@@ -388,11 +388,11 @@
     <script src="https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/12.19.0/firebase-functions-compat.js"></script>
     <script src="firebase-client.js?v=20260929"></script>
-    <script src="privilegios.js?v=20261130d"></script>
+    <script src="privilegios.js?v=20261130e"></script>
     <script src="accesos.js?v=20261123c"></script>
-    <script src="sisdel-core.js?v=20261130d"></script>
+    <script src="sisdel-core.js?v=20261130e"></script>
     <script src="sisdel-busqueda.js?v=20261115a"></script>
-    <script src="privilegios-ui.js?v=20261125m"></script>
+    <script src="privilegios-ui.js?v=20261130a"></script>
     <script src="reportes-export.js?v=20261115a"></script>
     <script src="panico-qr.js?v=20261122a"></script>
     <script src="reportes-ui.js?v=20261130a"></script>
@@ -751,7 +751,7 @@
                             `<option value="">${role === 'operador' ? 'Sin privilegios (los asigno enseguida)' : 'Los del rol ' + SISDEL.getRoleName(role)}</option>`);
                 }
                 document.getElementById('newUserTemplateHelp').textContent = role === 'operador'
-                    ? 'El operador empieza sin ningún privilegio: elija una plantilla o marque lo que necesita.'
+                    ? 'El operador empieza sin ningún privilegio: elija una plantilla (para un guardia que patrulla con su botón de pánico, «Guardia RONDIN») o marque lo que necesita. Sin ninguno NO podrá entrar al sistema.'
                     : 'Sin plantilla, el usuario recibe los privilegios de su rol. Una plantilla los reemplaza.';
             }
 

@@ -681,6 +681,71 @@
         };
     }
 
+    // ── Vecinos con pagos adelantados (pedido del usuario el 2026-12-01: "un reporte VECINOS CON PAGOS ADELANTADOS: nombre,
+    // telefono, lote y saldo a favor") ──
+    // Quien pago de mas o por adelantado tiene saldo a favor: se descuenta SOLO de las cuotas que se carguen despues. Una fila
+    // por vecino con saldo a favor: lote, nombre, telefono, fase, el saldo, la cuota de su lote, a que meses le alcanza
+    // (creditCoverage, la misma frase del Ingreso y del Estado de cuenta) y su ultimo pago. A un finiquitado ya no se le cargan
+    // cuotas: su saldo no se aplica solo (closed) y se cuenta aparte, para devolverlo o aplicarlo a mano.
+    // opts: { creditOf(r) -> saldo a favor (lo de Residentes; 0 o menos = no tiene), feeOf(r) -> cuota mensual de su lote,
+    // firstPeriodOf(r) -> 'AAAA-MM' primer mes al que llega, activeOf(r) -> false si esta finiquitado, lastPaymentOf(r) ->
+    // { date, amount } | null, phoneOf(r), fase ('' = todas, NO_FASE = sin fase, o una), order ('credit' = de mayor a menor
+    // saldo, por defecto; 'unit' = por lote o casa, natural; 'name' = alfabetico), money }.
+    // Devuelve { rows, totals: { count, credit, months (cuotas enteras que cubren entre todos), closed, closedCredit }, fases,
+    // withoutFase, residents (cuantos vecinos se miraron) }.
+    function advancedList(residents, opts) {
+        const options = opts || {};
+        const faseOf = (r) => String(r.fase || '').trim();
+        const wantFase = String(options.fase || '');
+        const all = (residents || []).filter((r) => r && r.id !== undefined && r.id !== null);
+        const fases = Array.from(new Set(all.map(faseOf).filter(Boolean))).sort(collator);
+        const withoutFase = all.filter((r) => !faseOf(r)).length;
+        const fn = (name, fallback) => (typeof options[name] === 'function' ? options[name] : fallback);
+        const creditOf = fn('creditOf', () => 0);
+        const feeOf = fn('feeOf', () => 0);
+        const firstPeriodOf = fn('firstPeriodOf', () => '');
+        const activeOf = fn('activeOf', () => true);
+        const lastPaymentOf = fn('lastPaymentOf', () => null);
+        const phoneOf = fn('phoneOf', (r) => r.contact || '');
+
+        const rows = [];
+        all.forEach((r) => {
+            if (wantFase === NO_FASE ? faseOf(r) : (wantFase && faseOf(r) !== wantFase)) return;
+            const c = cents(creditOf(r));
+            if (c <= 0) return;
+            const credit = fromCents(c);
+            const active = activeOf(r) !== false;
+            const fee = Math.max(0, cents(feeOf(r)));
+            const coverage = active
+                ? creditCoverage(credit, fromCents(fee), firstPeriodOf(r), { money: options.money })
+                : { closed: true, credit, monthlyFee: fromCents(fee), fullMonths: 0, partial: null, months: [], text: 'finiquitado: ya no se le cargan cuotas, el saldo no se aplica solo', until: 'finiquitado' };
+            const last = lastPaymentOf(r);
+            rows.push({
+                resident: r, unit: String(r.unit || r.lot || ''), name: String(r.name || ''), phone: String(phoneOf(r) || ''), fase: faseOf(r),
+                active, credit, fee: fromCents(fee), coverage, fullMonths: coverage.fullMonths || 0,
+                lastPayment: last && last.date ? { date: last.date, amount: fromCents(cents(last.amount)) } : null, cents: c
+            });
+        });
+
+        const byName = (a, b) => collator(a.name, b.name) || collator(a.unit, b.unit);
+        const byUnit = (a, b) => collator(a.unit, b.unit) || collator(a.name, b.name);
+        const order = options.order === 'unit' || options.order === 'name' ? options.order : 'credit';
+        rows.sort(order === 'unit' ? byUnit : order === 'name' ? byName : (a, b) => (b.cents - a.cents) || byName(a, b));
+
+        let sum = 0, months = 0, closed = 0, closedSum = 0;
+        rows.forEach((x) => {
+            sum += x.cents;
+            months += x.fullMonths;
+            if (!x.active) { closed++; closedSum += x.cents; }
+            delete x.cents;
+        });
+        return {
+            rows,
+            totals: { count: rows.length, credit: fromCents(sum), months, closed, closedCredit: fromCents(closedSum) },
+            fases, withoutFase, residents: all.length
+        };
+    }
+
     // ── Impresion de marbetes por fase (pedido del usuario el 2026-11-20) ──
     // Un marbete es la calcomania del vehiculo de un vecino (vehiculos/{id} de SISDEL: placa, marca, modelo, color y
     // marbeteCode, el codigo del QR con que la garita reconoce al vehiculo). Agrupa a los residentes por FASE (en orden
@@ -1010,5 +1075,5 @@
         return out;
     }
 
-    return { MAX_MONTHS, NO_FASE, monthBalance, cashMonths, periodSummary, paymentMap, moraList, ownersList, marbetesList, visitsReport, VISIT_STATUS, dayLabel, hourLabel, localStamp, stampLabel, stayLabel, periodLabel, accountDebt, pendingRows, withDueDates, pendingByYear, plain, moneyValue, slug, exportModel, addMonths, monthLong, creditCoverage, isOpeningCredit };
+    return { MAX_MONTHS, NO_FASE, monthBalance, cashMonths, periodSummary, paymentMap, moraList, ownersList, advancedList, marbetesList, visitsReport, VISIT_STATUS, dayLabel, hourLabel, localStamp, stampLabel, stayLabel, periodLabel, accountDebt, pendingRows, withDueDates, pendingByYear, plain, moneyValue, slug, exportModel, addMonths, monthLong, creditCoverage, isOpeningCredit };
 });

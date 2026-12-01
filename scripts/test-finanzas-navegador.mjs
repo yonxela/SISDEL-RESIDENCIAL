@@ -958,6 +958,61 @@ async function run() {
         await oikos(`(() => { closeModal('modal-estado-cuenta'); window.alert = window.__real.alert; window.confirm = window.__real.confirm; })()`);
         await idle();
 
+        console.log('\nReporte: vecinos con pagos adelantados (nombre, telefono, lote y saldo a favor)');
+        {
+            // Maria acaba de quedar con saldo a favor (seccion anterior): sale en el reporte con lo mismo que dicen Residentes y su pago
+            const adv = await oikos(`(() => {
+                navigate('reports'); selectReport('adelantados');
+                const d = currentReportData;
+                const maria = Store.get('residents').find((x) => x.id === 'u-maria');
+                const i = d.rowsMeta.findIndex((m) => m.residentId === 'u-maria');
+                const row = i >= 0 ? d.rows[i].map(stripCellHtml) : null;
+                const owing = Store.get('residents').filter((r) => residentShownBalance(r).shown < -0.004).map((r) => r.id);
+                const pay = Store.get('transactions').filter((t) => t && !t.deleted && t.type === 'income' && t.resiId === 'u-maria' && isCashTx(t)).sort((a, b) => String(b.date).localeCompare(String(a.date)))[0];
+                const cov = creditCoverageOf(maria, residentShownBalance(maria).shown);
+                return { title: document.getElementById('rep-current').textContent, headers: d.headers, row, status: i >= 0 ? d.cellStatus[i] : null,
+                    lastPay: pay ? formatMoney(pay.amount) + ' el ' + contactDayText(localDayKey(pay.date)) : 'Sin pagos registrados', cover: (cov.fullMonths ? cov.fullMonths + (cov.fullMonths === 1 ? ' cuota · ' : ' cuotas · ') : '') + cov.until,
+                    name: maria.name, unit: maria.unit, phone: maria.contact || '—', credit: formatMoney(residentShownBalance(maria).shown),
+                    owingListed: d.rowsMeta.some((m) => owing.includes(m.residentId)), allCredit: d.rowsMeta.every((m) => residentShownBalance(Store.get('residents').find((x) => x.id === m.residentId)).shown > 0.004),
+                    filters: document.getElementById('rep-adelantados-filters').style.display !== 'none', type: document.getElementById('rep-type-wrap').style.display !== 'none',
+                    period: document.getElementById('rep-period-wrap').style.display === 'none', high: d.highlights[0].value, n: d.rows.length, tab: document.querySelector('#rep-tab-adelantados span').textContent.trim() };
+            })()`);
+            equal('se abre con su nombre, sus filtros (sin fechas) y las columnas pedidas mas Alcanza para y Ultimo pago',
+                [adv.title, adv.headers, adv.filters, adv.type, adv.period, adv.tab], ['Vecinos con pagos adelantados', ['Nombre', 'Teléfono', 'Lote / Casa', 'Saldo a favor', 'Alcanza para', 'Último pago'], true, true, true, 'Vecinos con pagos adelantados']);
+            equal('la vecina que pago de mas sale con su telefono, su lote, el saldo a favor de Residentes, hasta donde le alcanza y su ultimo pago',
+                adv.row, [adv.name, adv.phone, adv.unit, adv.credit, adv.cover, adv.lastPay]);
+            record('le alcanza para dos cuotas (las que pago de mas en la seccion anterior)', adv.cover === over.until.replace('a favor · ', '2 cuotas · '), adv.cover);
+            equal('solo los que tienen saldo a favor (nadie que deba), en verde, y la cifra grande cuenta las filas', [adv.owingListed, adv.allCredit, adv.status, adv.high], [false, true, [null, null, null, 'paid', null, null], String(adv.n)]);
+            const outs = await oikos(`(() => {
+                const wa = SisdelReportExport.whatsappText(currentReportModel(false));
+                const x = currentReportModel(true);
+                return { wa: wa.includes('Vecinos con pagos adelantados') && wa.includes('Saldo a favor') && wa.includes(${JSON.stringify(adv.name)}), file: x.fileName, rows: x.tables[0].rows.length };
+            })()`);
+            record('WhatsApp y Excel llevan el reporte', outs.wa && /pagos-adelantados/i.test(outs.file) && outs.rows >= adv.n, JSON.stringify(outs));
+            const filt = await oikos(`(async () => {
+                const set = (id, v) => { const el = document.getElementById(id); el.value = v; };
+                const first = (${JSON.stringify(adv.name)}).split(' ')[0];
+                set('ad-search', first.normalize('NFD').replace(/[\\u0300-\\u036f]/g, '').toLowerCase()); advancedSearchChanged(); await new Promise((r) => setTimeout(r, 300));
+                const found = currentReportData.rowsMeta.map((m) => m.residentId).includes('u-maria') && /<mark/.test(currentReportData.rows[0][0]);
+                set('ad-search', 'zzzz-nadie'); advancedSearchChanged(); await new Promise((r) => setTimeout(r, 300));
+                const none = [currentReportData.rows.length, currentReportData.emptyText];
+                set('ad-search', ''); advancedSearchChanged(); await new Promise((r) => setTimeout(r, 300));
+                set('ad-show', 'closed'); advancedFiltersChanged();
+                const closedOnly = currentReportData.rowsMeta.every((m) => !isResidentActive(Store.get('residents').find((x) => x.id === m.residentId)));
+                set('ad-show', 'all'); set('ad-order', 'name'); advancedFiltersChanged();
+                const names = currentReportData.rowsMeta.map((m) => Store.get('residents').find((x) => x.id === m.residentId).name);
+                const sorted = names.slice().sort((a, b) => a.localeCompare(b, 'es', { sensitivity: 'base', numeric: true }));
+                const saved = localStorage.getItem('sisdel_adelantados_orden');
+                set('ad-order', 'credit'); advancedFiltersChanged();
+                return { found, none, closedOnly, alpha: JSON.stringify(names) === JSON.stringify(sorted), saved };
+            })()`);
+            equal('la busqueda (sin acentos) la encuentra y la resalta; sin coincidencias lo dice; Mostrar finiquitados; orden alfabetico que se recuerda',
+                [filt.found, filt.none, filt.closedOnly, filt.alpha, filt.saved], [true, [0, 'Ningún vecino con saldo a favor coincide con los filtros.'], true, true, 'name']);
+            const meta = await oikos(`(() => { const i = currentReportData.rowsMeta.findIndex((m) => m.residentId === 'u-maria'); return currentReportData.rowsMeta[i]; })()`);
+            equal('tocar una fila abre el estado de cuenta del vecino', meta, { kind: 'resident', residentId: 'u-maria' });
+            await oikos(`showReportCatalog()`);
+        }
+
         console.log('\nClave del residente bajo el nombre (solo con el privilegio de ver codigos)');
         const anaCode = (await db.collection('codigos').where('userId', '==', 'u-ana').get()).docs[0].id;
         await oikos(`(() => { navigate('residents'); const s = document.getElementById('res-search'); if (s) { s.value = ''; resSearchChanged(); } resTypeChanged(''); renderResidents(); })()`);

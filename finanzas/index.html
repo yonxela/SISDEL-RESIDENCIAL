@@ -21,7 +21,7 @@
     <script src="./sisdel-mora.js?v=20261120a"></script>
     <!-- SISDEL: calculos de los reportes (ingresos, egresos y saldo por mes) y su paso a Excel y WhatsApp con el modulo de
          reportes de SISDEL (reportes-export.js, el mismo del panel Reportes) -->
-    <script src="./sisdel-reportes.js?v=20261130a"></script>
+    <script src="./sisdel-reportes.js?v=20261201a"></script>
     <!-- SISDEL: bancos (que le toca a cada cuenta, libro y saldos) -->
     <script src="./sisdel-bancos.js?v=20261127a"></script>
     <script src="./sisdel-presupuesto.js?v=20261130a"></script>
@@ -870,14 +870,15 @@
                         <div class="rep-cat rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 overflow-hidden shadow-sm transition" data-cat="cobranza">
                             <button type="button" onclick="toggleReportCategory('cobranza')" class="rep-cat-head w-full flex items-center gap-3 px-4 py-3.5 bg-slate-50 dark:bg-slate-700/40 text-left hover:bg-slate-100 dark:hover:bg-slate-700/70 transition" aria-expanded="false">
                                 <i class="fas fa-hand-holding-dollar w-5 text-center text-lg text-slate-700 dark:text-slate-200"></i>
-                                <span class="flex-1 min-w-0"><span class="block font-bold text-slate-900 dark:text-white">Cobranza y morosidad</span><span class="block text-xs text-slate-500 dark:text-slate-400 truncate">Quién debe, cuánto y desde cuándo, y los descuentos de mora.</span></span>
-                                <span class="rep-cat-count inline-flex items-center justify-center min-w-[1.6rem] h-6 px-2 rounded-full text-xs font-bold border border-slate-300 dark:border-slate-600 text-slate-500 dark:text-slate-300">4</span>
+                                <span class="flex-1 min-w-0"><span class="block font-bold text-slate-900 dark:text-white">Cobranza y morosidad</span><span class="block text-xs text-slate-500 dark:text-slate-400 truncate">Quién debe, cuánto y desde cuándo, quién pagó por adelantado y los descuentos de mora.</span></span>
+                                <span class="rep-cat-count inline-flex items-center justify-center min-w-[1.6rem] h-6 px-2 rounded-full text-xs font-bold border border-slate-300 dark:border-slate-600 text-slate-500 dark:text-slate-300">5</span>
                                 <i class="fas fa-chevron-down rep-cat-chev text-slate-400 transition-transform"></i>
                             </button>
                             <ul class="rep-cat-items hidden p-1.5 border-t border-slate-200 dark:border-slate-700">
                                 <li><button type="button" onclick="selectReport('morosos')" id="rep-tab-morosos" class="rep-tab w-full flex items-center justify-between gap-3 px-3 py-2.5 rounded-lg text-left text-[15px] font-medium text-slate-800 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-400/10 hover:text-blue-600 dark:hover:text-blue-400 transition" title="Cada residente en mora con los meses que debe y el total."><span>Morosos y meses adeudados</span><span class="text-lg leading-none text-slate-400 dark:text-slate-500">&rsaquo;</span></button></li>
                                 <li><button type="button" onclick="selectReport('mora-list')" id="rep-tab-mora-list" class="rep-tab w-full flex items-center justify-between gap-3 px-3 py-2.5 rounded-lg text-left text-[15px] font-medium text-slate-800 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-400/10 hover:text-blue-600 dark:hover:text-blue-400 transition" title="Solo los vecinos con morosidad: número de lote, nombre, una columna por cada mes que deben (en rojo) y el total que adeudan."><span>Listado de vecinos con morosidad</span><span class="text-lg leading-none text-slate-400 dark:text-slate-500">&rsaquo;</span></button></li>
                                 <li><button type="button" onclick="selectReport('pay-map')" id="rep-tab-pay-map" class="rep-tab w-full flex items-center justify-between gap-3 px-3 py-2.5 rounded-lg text-left text-[15px] font-medium text-slate-800 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-400/10 hover:text-blue-600 dark:hover:text-blue-400 transition" title="Cada residente con sus años y meses: en rojo lo que debe, en verde lo que pagó. Arriba los que más tiempo llevan en mora; abajo los que están al día."><span>Tabla general</span><span class="text-lg leading-none text-slate-400 dark:text-slate-500">&rsaquo;</span></button></li>
+                                <li><button type="button" onclick="selectReport('adelantados')" id="rep-tab-adelantados" class="rep-tab w-full flex items-center justify-between gap-3 px-3 py-2.5 rounded-lg text-left text-[15px] font-medium text-slate-800 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-400/10 hover:text-blue-600 dark:hover:text-blue-400 transition" title="Los vecinos que pagaron de más o por adelantado: nombre, teléfono, lote, su saldo a favor, hasta qué mes les alcanza y su último pago."><span>Vecinos con pagos adelantados</span><span class="text-lg leading-none text-slate-400 dark:text-slate-500">&rsaquo;</span></button></li>
                                 <li><button type="button" onclick="selectReport('mora-discounts')" id="rep-tab-mora-discounts" class="rep-tab w-full flex items-center justify-between gap-3 px-3 py-2.5 rounded-lg text-left text-[15px] font-medium text-slate-800 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-400/10 hover:text-blue-600 dark:hover:text-blue-400 transition" title="Cada descuento de mora: fecha, residente, meses, mora descontada, saldo antes y después, motivo y quién lo hizo."><span>Descuentos de mora</span><span class="text-lg leading-none text-slate-400 dark:text-slate-500">&rsaquo;</span></button></li>
                             </ul>
                         </div>
@@ -1061,6 +1062,37 @@
                                     <select id="own-show" onchange="renderCurrentReport()" class="px-3 py-2 bg-slate-50 dark:bg-slate-700 dark:text-white border border-slate-200 dark:border-slate-600 rounded-lg outline-none text-sm">
                                         <option value="all">Todos los propietarios</option>
                                         <option value="debt">Solo los que deben</option>
+                                    </select>
+                                </div>
+                            </div>
+                            <!-- SISDEL: filtros de Vecinos con pagos adelantados (pedido del usuario el 2026-12-01): buscador inteligente, fase,
+                                 a quienes mostrar (vigentes, cuyo saldo se aplica solo, o finiquitados, cuyo saldo no) y el orden -->
+                            <div id="rep-adelantados-filters" class="flex flex-wrap items-end gap-3" style="display:none">
+                                <div class="min-w-[16rem] flex-1 max-w-md">
+                                    <label for="ad-search" class="block text-[11px] font-semibold uppercase text-slate-500 dark:text-slate-400 mb-1">Buscar vecino</label>
+                                    <div class="relative">
+                                        <i class="fas fa-search absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-sm pointer-events-none"></i>
+                                        <input type="search" id="ad-search" autocomplete="off" spellcheck="false" oninput="advancedSearchChanged()" placeholder="Nombre, lote o casa, fase, teléfono..." class="w-full pl-9 pr-3 py-2 bg-slate-50 dark:bg-slate-700 dark:text-white border border-slate-200 dark:border-slate-600 rounded-lg outline-none text-sm focus:ring-2 focus:ring-blue-500">
+                                    </div>
+                                </div>
+                                <div>
+                                    <label for="ad-fase" class="block text-[11px] font-semibold uppercase text-slate-500 dark:text-slate-400 mb-1">Fase</label>
+                                    <select id="ad-fase" onchange="advancedFiltersChanged()" class="px-3 py-2 bg-slate-50 dark:bg-slate-700 dark:text-white border border-slate-200 dark:border-slate-600 rounded-lg outline-none text-sm cursor-pointer"></select>
+                                </div>
+                                <div>
+                                    <label for="ad-show" class="block text-[11px] font-semibold uppercase text-slate-500 dark:text-slate-400 mb-1">Mostrar</label>
+                                    <select id="ad-show" onchange="advancedFiltersChanged()" class="px-3 py-2 bg-slate-50 dark:bg-slate-700 dark:text-white border border-slate-200 dark:border-slate-600 rounded-lg outline-none text-sm cursor-pointer">
+                                        <option value="all">Todos con saldo a favor</option>
+                                        <option value="active">Solo vigentes (se aplica solo)</option>
+                                        <option value="closed">Solo finiquitados (no se aplica solo)</option>
+                                    </select>
+                                </div>
+                                <div>
+                                    <label for="ad-order" class="block text-[11px] font-semibold uppercase text-slate-500 dark:text-slate-400 mb-1">Ordenar por</label>
+                                    <select id="ad-order" onchange="advancedFiltersChanged()" class="px-3 py-2 bg-slate-50 dark:bg-slate-700 dark:text-white border border-slate-200 dark:border-slate-600 rounded-lg outline-none text-sm cursor-pointer">
+                                        <option value="credit">Mayor saldo a favor primero</option>
+                                        <option value="unit">Número de lote o casa</option>
+                                        <option value="name">Nombre (alfabético)</option>
                                     </select>
                                 </div>
                             </div>
@@ -8606,6 +8638,7 @@
             'mora-list': 'Listado de vecinos con morosidad',
             'pay-map': 'Tabla general',
             owners: 'Listado general de propietarios',
+            adelantados: 'Vecinos con pagos adelantados',
             marbetes: 'Impresión de marbetes por fase',
             visitas: 'Visitas autorizadas por residente',
             'mora-discounts': 'Descuentos de mora',
@@ -8694,12 +8727,15 @@
             const marbetesWrap = document.getElementById('rep-marbetes-filters');
             if (marbetesWrap) marbetesWrap.style.display = key === 'marbetes' ? '' : 'none';
             if (key === 'marbetes') marbetesPrepareFilters();
+            const advancedWrap = document.getElementById('rep-adelantados-filters');
+            if (advancedWrap) advancedWrap.style.display = key === 'adelantados' ? '' : 'none';
+            if (key === 'adelantados') advancedPrepareFilters();
             const visitasWrap = document.getElementById('rep-visitas-filters');
             if (visitasWrap) visitasWrap.style.display = key === 'visitas' ? '' : 'none';
             if (key === 'visitas') visitsPrepareFilters();
             // SISDEL: lote o casa: el filtro va en los reportes por residente
             const typeWrap = document.getElementById('rep-type-wrap');
-            const byResident = key === 'morosos' || key === 'mora-list' || key === 'pay-map' || key === 'owners' || key === 'marbetes' || key === 'visitas';
+            const byResident = key === 'morosos' || key === 'mora-list' || key === 'pay-map' || key === 'owners' || key === 'adelantados' || key === 'marbetes' || key === 'visitas';
             if (typeWrap) typeWrap.style.display = byResident ? '' : 'none';
             if (byResident) unitTypeOptions(document.getElementById('rep-type'), unitTypeCounts(Store.get('residents') || []), repTypeFilter || '');
             renderCurrentReport();
@@ -8718,6 +8754,7 @@
             else if (currentReportKey === 'mora-list') currentReportData = buildMoraListReport();
             else if (currentReportKey === 'pay-map') currentReportData = buildPayMapReport();
             else if (currentReportKey === 'owners') currentReportData = buildOwnersReport();
+            else if (currentReportKey === 'adelantados') currentReportData = buildAdvancedReport();
             else if (currentReportKey === 'marbetes') currentReportData = buildMarbetesReport();
             else if (currentReportKey === 'visitas') currentReportData = buildVisitsReport();
             else if (currentReportKey === 'mora-discounts') currentReportData = buildMoraDiscountReport();
@@ -10300,6 +10337,153 @@
                     { label: 'Deuda por cuotas', data: top.map(x => x.pending), color: 'rgba(244,63,94,0.7)', border: '#E11D48' },
                     { label: 'Deuda por mora', data: top.map(x => x.mora), color: 'rgba(249,115,22,0.7)', border: '#EA580C' }
                 ]
+            };
+        }
+
+        // ─── SISDEL: Vecinos con pagos adelantados (pedido del usuario el 2026-12-01) ───
+        // "Mostrara columnas nombre, telefono, lote y saldo a favor". Una fila por vecino con saldo a favor (el mismo de la lista de
+        // Residentes: residentShownBalance, ya con la mora), mas lo que se agrego al analizarlo: a que meses le alcanza (la misma
+        // frase del Ingreso y del Estado de cuenta: creditCoverageOf) y su ultimo pago en dinero (sin el saldo a favor inicial ni
+        // una actualizacion de saldo, que no son dinero: isCashTx). Un finiquitado ya no recibe cuotas: su saldo no se aplica solo,
+        // se cuenta aparte y va en ambar (se devuelve o se corrige con Actualizacion de saldo). El calculo es advancedList de
+        // finanzas/sisdel-reportes.js. `var`: el reporte puede pintarse antes de que corra una variable de aqui.
+        var advancedFase = '';
+        var advancedShow = 'all';
+        var advancedSearch = '';
+        var advancedSearchTimer = null;
+        var advancedOrder = (() => { try { const v = localStorage.getItem('sisdel_adelantados_orden'); return v === 'unit' || v === 'name' ? v : 'credit'; } catch (e) { return 'credit'; } })();
+        function advancedSearchChanged() {
+            clearTimeout(advancedSearchTimer);
+            advancedSearchTimer = setTimeout(function () {
+                const el = document.getElementById('ad-search');
+                const next = el ? el.value.trim() : '';
+                if (next === advancedSearch) return;
+                advancedSearch = next;
+                renderCurrentReport();
+            }, 160);
+        }
+        // Las fases que existen entre los residentes (y "Sin fase" si unos la tienen y otros no); conserva la elegida
+        function advancedPrepareFilters() {
+            const searchBox = document.getElementById('ad-search');
+            if (searchBox) searchBox.value = advancedSearch;
+            const show = document.getElementById('ad-show');
+            if (show) show.value = advancedShow;
+            const order = document.getElementById('ad-order');
+            if (order) order.value = advancedOrder;
+            const select = document.getElementById('ad-fase');
+            if (!select) return;
+            const residents = Store.get('residents') || [];
+            const fases = faseValues(residents);
+            const withoutFase = residents.some(r => !String(r.fase || '').trim());
+            const opts = ['<option value="">Todas las fases</option>'].concat(fases.map(f => '<option value="' + SisdelBusqueda.escapeHtml(f) + '">' + SisdelBusqueda.escapeHtml(faseLabel(f)) + '</option>'));
+            if (fases.length && withoutFase) opts.push('<option value="' + SisdelReportesOikos.NO_FASE + '">Sin fase</option>');
+            select.innerHTML = opts.join('');
+            select.value = Array.from(select.options).some(o => o.value === advancedFase) ? advancedFase : '';
+            advancedFase = select.value;
+            select.disabled = !fases.length;
+            select.title = fases.length ? '' : 'Todavía no hay fases anotadas: se escriben en el formulario de cada residente';
+        }
+        function advancedFiltersChanged() {
+            const val = (id) => { const el = document.getElementById(id); return el ? el.value : ''; };
+            advancedFase = val('ad-fase');
+            advancedShow = ['active', 'closed'].includes(val('ad-show')) ? val('ad-show') : 'all';
+            advancedOrder = ['unit', 'name'].includes(val('ad-order')) ? val('ad-order') : 'credit';
+            try { localStorage.setItem('sisdel_adelantados_orden', advancedOrder); } catch (e) { /* solo se pierde la preferencia */ }
+            renderCurrentReport();
+        }
+        // El ultimo pago en dinero de cada residente: Map(id -> movimiento)
+        function lastCashPayments() {
+            const out = new Map();
+            (Store.get('transactions') || []).forEach(t => {
+                if (!t || t.deleted || t.type !== 'income' || t.resiId === undefined || t.resiId === null || !isCashTx(t)) return;
+                const k = String(t.resiId);
+                const cur = out.get(k);
+                if (!cur || String(t.date || '') > String(cur.date || '')) out.set(k, t);
+            });
+            return out;
+        }
+        // "2 cuotas · hasta Ene 2027", "parte de Dic 2026" o, de un finiquitado, que no se aplica solo
+        function advancedCoverLabel(x) {
+            const cov = x.coverage || {};
+            if (!x.active) return 'Finiquitado: no se aplica solo';
+            if (!cov.until) return 'Próximas cuotas y cargos';
+            return (x.fullMonths ? x.fullMonths + (x.fullMonths === 1 ? ' cuota · ' : ' cuotas · ') : '') + cov.until;
+        }
+
+        function buildAdvancedReport() {
+            const esc = (v) => String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+            const R = SisdelReportesOikos;
+            const settings = Store.get('settings') || {};
+            const today = contactDayText(localDayKey(new Date()));
+            let residents = reportResidents();
+            if (advancedShow === 'active') residents = residents.filter(isResidentActive);
+            else if (advancedShow === 'closed') residents = residents.filter(r => !isResidentActive(r));
+            if (advancedSearch) residents = SisdelBusqueda.filter(residents, advancedSearch, residentSearchFields);
+            const lastPay = lastCashPayments();
+            const list = R.advancedList(residents, {
+                creditOf: (r) => residentShownBalance(r).shown,
+                feeOf: (r) => SisdelCuotas.residentFee(settings, r),
+                firstPeriodOf: creditFirstPeriod,
+                activeOf: isResidentActive,
+                lastPaymentOf: (r) => { const t = lastPay.get(String(r.id)); return t ? { date: t.date, amount: t.amount } : null; },
+                phoneOf: (r) => r.contact,
+                fase: advancedFase, order: advancedOrder, money: formatMoney
+            });
+            const t = list.totals;
+            const active = t.count - t.closed;
+            const activeCredit = Math.round((t.credit - t.closedCredit) * 100) / 100;
+            // Con una busqueda, lo que coincide va resaltado (SisdelBusqueda.highlight escapa todo lo que viene de la base)
+            const show = (text) => (advancedSearch ? SisdelBusqueda.highlight(String(text || ''), advancedSearch) : esc(text));
+            const payText = (x) => (x.lastPayment ? formatMoney(x.lastPayment.amount) + ' el ' + contactDayText(localDayKey(x.lastPayment.date)) : 'Sin pagos registrados');
+            const orderText = advancedOrder === 'unit' ? 'por número de lote o casa' : advancedOrder === 'name' ? 'en orden alfabético' : 'de mayor a menor saldo a favor';
+            const filterText = (advancedFase ? ' · ' + (advancedFase === R.NO_FASE ? 'sin fase' : faseLabel(advancedFase)) : '') + (advancedShow === 'active' ? ' · solo vigentes' : advancedShow === 'closed' ? ' · solo finiquitados' : '') + (advancedSearch ? ' · búsqueda: «' + advancedSearch + '»' : '') + (repTypeFilter ? ' · ' + unitTypeFilterText(repTypeFilter) : '');
+            const top = list.rows.slice().sort((a, b) => (b.credit - a.credit) || String(a.name).localeCompare(String(b.name), 'es')).slice(0, 30);
+            const filtered = !!(advancedFase || advancedSearch || advancedShow !== 'all' || repTypeFilter);
+            // Sin cuota en ningun lote no hay meses que contar (se aplica a sus proximos cargos): no se habla de cuotas cubiertas
+            const withFee = list.rows.some(x => x.active && x.fee > 0);
+            return {
+                title: 'Vecinos con pagos adelantados',
+                summary: t.count + (t.count === 1 ? ' vecino' : ' vecinos') + ' con saldo a favor · ' + formatMoney(t.credit) + ' · al ' + today + ' · ' + orderText + filterText,
+                hideSummary: true,
+                kpisFromTotals: false,
+                highlights: [
+                    { tone: 'paid', value: String(t.count), label: t.count === 1 ? 'vecino con saldo a favor' : 'vecinos con saldo a favor' },
+                    { tone: 'paid', value: formatMoney(t.credit), label: 'saldo a favor en total' }
+                ].concat(withFee ? [{ tone: 'none', value: String(t.months), label: t.months === 1 ? 'cuota completa que ya está cubierta' : 'cuotas completas que ya están cubiertas' }] : [], t.closed ? [{ tone: 'warn', value: formatMoney(t.closedCredit), label: t.closed + (t.closed === 1 ? ' finiquitado: no se aplica solo' : ' finiquitados: no se aplica solo') }] : []),
+                highlightsNote: (settings.name ? settings.name + ' · ' : '') + 'Al ' + today + ' · ' + orderText + filterText + (t.closed ? ' · ' + active + (active === 1 ? ' vigente con ' : ' vigentes con ') + formatMoney(activeCredit) : ''),
+                legend: [
+                    { tone: 'paid', text: 'Verde: saldo a favor que se descuenta solo de sus próximas cuotas (no hay que hacer nada)' }
+                ].concat(t.closed ? [{ tone: 'warn', text: 'Ámbar: finiquitado, ya no se le cargan cuotas: el saldo se devuelve o se corrige con Actualización de saldo' }] : []),
+                hint: 'Toque un vecino para ver su estado de cuenta',
+                notice: t.closed ? (t.closed === 1 ? 'Un vecino finiquitado tiene ' + formatMoney(t.closedCredit) + ' a favor: ya no se le cargan cuotas' : t.closed + ' vecinos finiquitados tienen ' + formatMoney(t.closedCredit) + ' a favor: ya no se les cargan cuotas') + ', así que ese saldo no se aplica solo (se devuelve o se corrige con Actualización de saldo).' : '',
+                emptyText: filtered ? 'Ningún vecino con saldo a favor coincide con los filtros.' : 'Ningún vecino tiene saldo a favor: nadie ha pagado por adelantado.',
+                headers: ['Nombre', 'Teléfono', 'Lote / Casa', 'Saldo a favor', 'Alcanza para', 'Último pago'],
+                leftCols: [1, 2, 4, 5],
+                pinCols: 1,
+                nowrapCols: [0, 3],
+                emphasisCols: [0],
+                rows: list.rows.map(x => [
+                    show(x.name) + (x.active ? '' : ' (finiquitado)'), show(x.phone || '—'), show(x.unit || '—'),
+                    formatMoney(x.credit), esc(advancedCoverLabel(x)), esc(payText(x))
+                ]),
+                rowsMeta: list.rows.map(x => ({ kind: 'resident', residentId: x.resident.id })),
+                cellStatus: list.rows.map(x => [null, null, null, x.active ? 'paid' : 'warn', null, null]),
+                statusText: { paid: 'Se descuenta solo de sus próximas cuotas', warn: 'Finiquitado: no se aplica solo' },
+                totals: ['TOTAL: ' + t.count + (t.count === 1 ? ' vecino' : ' vecinos'), '', '', formatMoney(t.credit), withFee ? t.months + (t.months === 1 ? ' cuota completa' : ' cuotas completas') : '', ''],
+                numericCols: [3],
+                // WhatsApp: lote, nombre, saldo a favor y hasta cuando le alcanza
+                compact: {
+                    headers: ['Lote', 'Nombre', 'Saldo a favor', 'Alcanza para'],
+                    rows: list.rows.map(x => [esc(x.unit || '—'), esc(x.name + (x.active ? '' : ' (finiquitado)')), formatMoney(x.credit), esc(advancedCoverLabel(x))]),
+                    totals: ['TOTAL', t.count + (t.count === 1 ? ' vecino' : ' vecinos'), formatMoney(t.credit), ''],
+                    numericCols: [2]
+                },
+                chartType: 'bar',
+                chartLabels: top.map(x => (x.unit ? x.unit + ' · ' : '') + x.name),
+                chartValues: top.map(x => x.credit),
+                chartLabel: 'Saldo a favor (los 30 mayores)',
+                chartColors: 'rgba(16,185,129,0.7)',
+                chartColorsBorder: '#059669'
             };
         }
 

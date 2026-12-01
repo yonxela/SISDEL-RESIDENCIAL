@@ -133,8 +133,8 @@
     <script src="privilegios.js?v=20261201b"></script>
     <script src="sisdel-core.js?v=20261201b"></script>
     <script src="finanzas-datos.js?v=20261112a"></script>
-    <script src="finanzas-sync.js?v=20261130e"></script>
-    <script src="finanzas-bloqueo.js?v=20261130e"></script>
+    <script src="finanzas-sync.js?v=20261201a"></script>
+    <script src="finanzas-bloqueo.js?v=20261201a"></script>
     <script src="finanzas-bancos.js?v=20261116a"></script>
     <script src="finanzas/sisdel-presupuesto.js?v=20261130a"></script>
     <script src="finanzas-presupuesto.js?v=20261130a"></script>
@@ -302,7 +302,7 @@
                 const prepare = () => {
                     if (!ready) {
                         ready = (async () => {
-                            for (const src of ['sisdel-busqueda.js?v=20261115a', 'reportes-export.js?v=20261115a', 'panico-qr.js?v=20261122a', 'rondas-core.js?v=20261125a', 'reportes-ui.js?v=20261130a']) await loadScript(src);
+                            for (const src of ['sisdel-busqueda.js?v=20261115a', 'reportes-export.js?v=20261115a', 'panico-qr.js?v=20261122a', 'rondas-core.js?v=20261125a', 'reportes-ui.js?v=20261201a']) await loadScript(src);
                             if (typeof SisdelRondas !== 'undefined' && SisdelRondas.init) SisdelRondas.init(session);
                             users = await SISDEL.getUsers(condoId);
                         })().catch((error) => { ready = null; throw error; });
@@ -353,7 +353,7 @@
             function openReportFromHash(win) {
                 if (deepLinkDone) return;
                 deepLinkDone = true;
-                const match = /^#reportes\/(income|expense-cat|budget|month-balance|morosos|mora-list|pay-map|owners|marbetes|visitas|mora-discounts|account-statement|resumen)$/.exec(window.location.hash);
+                const match = /^#reportes\/(income|expense-cat|budget|month-balance|morosos|mora-list|pay-map|adelantados|owners|marbetes|visitas|mora-discounts|account-statement|resumen)$/.exec(window.location.hash);
                 if (!match) return;
                 try {
                     if (match[1] === 'resumen') {

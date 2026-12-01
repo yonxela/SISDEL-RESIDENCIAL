@@ -414,6 +414,40 @@ equal('por periodo y por fase, de mayor a menor deuda', view({ from: '2026-02', 
 equal('los centavos se suman sin errores de redondeo', R.ownersList([{ id: 'z', name: 'Zeta', unit: 'C1' }], [], { owedOf: () => ({ pending: 0.1, mora: 0.2, total: 0.3 }) }).totals, { count: 1, owing: 1, pending: 0.1, mora: 0.2, total: 0.3 });
 equal('sin residentes o sin datos de deuda, el listado sale vacio o en cero', [R.ownersList([], [], {}).rows, R.ownersList([{ id: 'q', name: 'Q', unit: 'C9' }], [], {}).rows.map((x) => x.total)], [[], [0]]);
 
+// ───────── Vecinos con pagos adelantados (pedido del usuario el 2026-12-01) ─────────
+console.log('\nVecinos con pagos adelantados');
+{
+    const adv = [
+        { id: 'a', name: 'Ana Pérez', unit: 'A10', fase: '1', contact: '5555-1111' },
+        { id: 'b', name: 'Beto Ruiz', unit: 'A2', fase: '2' },
+        { id: 'c', name: 'Carla Díaz', unit: 'B1' },
+        { id: 'd', name: 'Dora Gil', unit: 'C3', fase: '1' },
+        { id: 'e', name: 'álvaro Soto', unit: 'A9', fase: '2', contact: '4444-2222' }
+    ];
+    const credit = { a: 700, b: 120, c: -350, d: 350, e: 0.1 };
+    const base = {
+        creditOf: (r) => credit[r.id], feeOf: () => 350, firstPeriodOf: () => '2026-12', activeOf: (r) => r.id !== 'd',
+        lastPaymentOf: (r) => (r.id === 'a' ? { date: '2026-11-15T18:00:00Z', amount: 1050 } : null)
+    };
+    const view = (o) => R.advancedList(adv, { ...base, ...o });
+    const all = view({});
+    equal('solo salen los que tienen saldo a favor (quien debe o esta en cero no), del mayor al menor', all.rows.map((x) => [x.name, x.credit]), [['Ana Pérez', 700], ['Dora Gil', 350], ['Beto Ruiz', 120], ['álvaro Soto', 0.1]]);
+    equal('cada fila trae lote, telefono y fase', all.rows.map((x) => [x.unit, x.phone, x.fase]), [['A10', '5555-1111', '1'], ['C3', '', '1'], ['A2', '', '2'], ['A9', '4444-2222', '2']]);
+    equal('dice hasta donde alcanza con la cuota de su lote (la misma frase de creditCoverage)', all.rows.map((x) => [x.fullMonths, x.coverage.until]), [[2, 'hasta Ene 2027'], [0, 'finiquitado'], [0, 'parte de Dic 2026'], [0, 'parte de Dic 2026']]);
+    yes('el texto completo es el del Ingreso y del Estado de cuenta', all.rows[0].coverage.text === R.creditCoverage(700, 350, '2026-12').text);
+    equal('un finiquitado ya no recibe cuotas: su saldo no se aplica solo (closed) y se cuenta aparte', [all.rows[1].active, all.rows[1].coverage.closed, all.totals.closed, all.totals.closedCredit], [false, true, 1, 350]);
+    equal('los totales: cuantos, cuanto y cuantas cuotas completas cubren entre todos (en centavos, sin errores)', all.totals, { count: 4, credit: 1170.1, months: 2, closed: 1, closedCredit: 350 });
+    equal('el ultimo pago llega tal cual (o null)', all.rows.map((x) => x.lastPayment), [{ date: '2026-11-15T18:00:00Z', amount: 1050 }, null, null, null]);
+    equal('por lote o casa en orden natural (A2 antes que A10)', view({ order: 'unit' }).rows.map((x) => x.unit), ['A2', 'A9', 'A10', 'C3']);
+    equal('alfabetico sin importar acentos ni mayusculas', view({ order: 'name' }).rows.map((x) => x.name), ['álvaro Soto', 'Ana Pérez', 'Beto Ruiz', 'Dora Gil']);
+    equal('por fase', view({ fase: '1' }).rows.map((x) => x.name), ['Ana Pérez', 'Dora Gil']);
+    equal('sin fase (solo quien no la tiene) y las fases que existen', [view({ fase: R.NO_FASE }).rows.map((x) => x.name), all.fases, all.withoutFase, all.residents], [[], ['1', '2'], 1, 5]);
+    equal('a igual saldo, por nombre', R.advancedList([{ id: 'x', name: 'Zoe', unit: 'Z1' }, { id: 'y', name: 'Abel', unit: 'Z2' }], { creditOf: () => 50 }).rows.map((x) => x.name), ['Abel', 'Zoe']);
+    equal('sin cuota en el lote o sin primer mes: se aplica a sus proximas cuotas (sin meses)', R.advancedList([{ id: 'x', name: 'X', unit: '1' }], { creditOf: () => 80, feeOf: () => 0, firstPeriodOf: () => '2026-12' }).rows.map((x) => [x.fullMonths, x.coverage.until, x.coverage.text]), [[0, '', 'se aplica solo a sus próximas cuotas y cargos']]);
+    equal('sin residentes, sin datos o con montos raros, el listado sale vacio', [R.advancedList([], {}).rows, R.advancedList([{ id: 'q', name: 'Q' }], {}).rows, R.advancedList([{ id: 'q', name: 'Q' }], { creditOf: () => 'x' }).rows, R.advancedList(null).totals], [[], [], [], { count: 0, credit: 0, months: 0, closed: 0, closedCredit: 0 }]);
+    equal('medio centavo no es saldo a favor', R.advancedList([{ id: 'q', name: 'Q' }], { creditOf: () => 0.004 }).rows.length, 0);
+}
+
 // ───────── Listado de vecinos con morosidad (pedido del usuario el 2026-11-20) ─────────
 console.log('\nListado de vecinos con morosidad');
 const Cuotas = require('../finanzas/sisdel-cuotas.js');

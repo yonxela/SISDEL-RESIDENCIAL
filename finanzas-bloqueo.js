@@ -49,8 +49,8 @@
     };
     const VIEW_ORDER = ['dashboard', 'residents', 'chats', 'accounting', 'banks', 'budget', 'reports', 'settings'];
 
-    const REPORT_TABS = { income: 'reportes_ingresos', morosos: 'reportes_morosos', 'expense-cat': 'reportes_gastos', budget: 'reportes_presupuesto', 'account-statement': 'reportes_libro', 'month-balance': 'reportes_resumen', 'mora-list': 'reportes_morosos', 'pay-map': 'reportes_morosos', owners: 'reportes_morosos', marbetes: 'reportes_marbetes', visitas: 'reportes_visitas', 'mora-discounts': 'reportes_descuentos' };
-    const REPORT_TAB_ORDER = ['income', 'expense-cat', 'budget', 'month-balance', 'morosos', 'mora-list', 'pay-map', 'owners', 'marbetes', 'visitas', 'mora-discounts', 'account-statement'];
+    const REPORT_TABS = { income: 'reportes_ingresos', morosos: 'reportes_morosos', 'expense-cat': 'reportes_gastos', budget: 'reportes_presupuesto', 'account-statement': 'reportes_libro', 'month-balance': 'reportes_resumen', 'mora-list': 'reportes_morosos', 'pay-map': 'reportes_morosos', adelantados: 'reportes_morosos', owners: 'reportes_morosos', marbetes: 'reportes_marbetes', visitas: 'reportes_visitas', 'mora-discounts': 'reportes_descuentos' };
+    const REPORT_TAB_ORDER = ['income', 'expense-cat', 'budget', 'month-balance', 'morosos', 'mora-list', 'pay-map', 'adelantados', 'owners', 'marbetes', 'visitas', 'mora-discounts', 'account-statement'];
 
     // Atributo onclick / onsubmit (cada sentencia) -> privilegios de los que basta UNO.
     const ACTIONS = [
@@ -97,6 +97,7 @@
         [/^selectReport\('morosos'\)/, ['reportes_morosos']],
         [/^selectReport\('mora-list'\)/, ['reportes_morosos']],
         [/^selectReport\('pay-map'\)/, ['reportes_morosos']],
+        [/^selectReport\('adelantados'\)/, ['reportes_morosos']],
         [/^selectReport\('owners'\)/, ['reportes_morosos']],
         [/^selectReport\('expense-cat'\)/, ['reportes_gastos']],
         // Presupuesto anual y mensual (2026-11-30): ver el presupuesto, cambiarlo (las reglas piden presupuesto_editar) y su reporte
@@ -210,7 +211,7 @@
         ]],
         [['reportes_ingresos'], ['#rep-tab-income']],
         [['reportes_morosos'], [
-            '#rep-tab-morosos', '#rep-tab-mora-list', '#rep-tab-pay-map', '#rep-tab-owners', '#view-residents button[onclick="openResidentStatusReport(\'aldia\')"]',
+            '#rep-tab-morosos', '#rep-tab-mora-list', '#rep-tab-pay-map', '#rep-tab-adelantados', '#rep-tab-owners', '#view-residents button[onclick="openResidentStatusReport(\'aldia\')"]',
             '#view-residents button[onclick="openResidentStatusReport(\'morosos\')"]', '#modal-res-status'
         ]],
         [['reportes_gastos'], ['#rep-tab-expense-cat']],

@@ -23,7 +23,7 @@
          reportes de SISDEL (reportes-export.js, el mismo del panel Reportes) -->
     <script src="./sisdel-reportes.js?v=20261201a"></script>
     <!-- SISDEL: bancos (que le toca a cada cuenta, libro y saldos) -->
-    <script src="./sisdel-bancos.js?v=20261127a"></script>
+    <script src="./sisdel-bancos.js?v=20261202a"></script>
     <script src="./sisdel-presupuesto.js?v=20261130a"></script>
     <script src="../reportes-export.js?v=20261115a"></script>
     <!-- SISDEL: el QR del boton de panico de cada vecino (el mismo modulo de Reportes > QR de panico y de panico.html) -->
@@ -779,12 +779,13 @@
                             <div class="flex flex-wrap items-start justify-between gap-3">
                                 <div class="flex items-start gap-3">
                                     <button type="button" onclick="showBankList()" class="px-3 py-2 rounded-lg text-sm font-semibold bg-slate-100 dark:bg-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-600 border border-slate-200 dark:border-slate-600 transition"><i class="fas fa-arrow-left mr-1.5"></i>Volver a las cuentas</button>
-                                    <div><h3 id="bank-detail-title" class="text-lg font-bold dark:text-white"></h3><p id="bank-detail-sub" class="text-xs text-slate-500 dark:text-slate-400"></p></div>
+                                    <div><h3 id="bank-detail-title" class="text-lg font-bold dark:text-white"></h3><p id="bank-detail-sub" class="text-xs text-slate-500 dark:text-slate-400"></p><p id="bank-detail-opening" class="text-xs mt-1 text-slate-600 dark:text-slate-300"></p></div>
                                 </div>
                                 <div class="text-right"><p class="text-xs uppercase font-semibold text-slate-500 dark:text-slate-400">Saldo actual</p><p id="bank-detail-balance" class="text-2xl font-black font-mono"></p></div>
                             </div>
                             <div class="flex flex-wrap gap-2">
                                 <button type="button" onclick="openBankMovement()" id="btn-bank-move" class="px-4 py-2 rounded-lg text-sm font-semibold bg-blue-600 hover:bg-blue-700 text-white transition"><i class="fas fa-plus mr-1.5"></i>Registrar movimiento</button>
+                                <button type="button" onclick="openBankOpening()" id="btn-bank-opening" class="px-4 py-2 rounded-lg text-sm font-semibold border border-emerald-300 dark:border-emerald-700 bg-emerald-50 dark:bg-emerald-900/30 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 transition"><i class="fas fa-flag-checkered mr-1.5"></i>Saldo de inicio</button>
                                 <button type="button" onclick="openBankAccountForm(bankCurrentId)" id="btn-bank-edit" class="px-4 py-2 rounded-lg text-sm font-semibold border border-slate-200 dark:border-slate-600 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 transition"><i class="fas fa-edit mr-1.5"></i>Editar cuenta</button>
                             </div>
                             <div class="flex flex-wrap items-end gap-3 border-t border-slate-100 dark:border-slate-700 pt-4">
@@ -1472,11 +1473,32 @@
                     <div><label class="block text-xs font-bold uppercase text-slate-500 dark:text-slate-400 mb-1" for="bank-acc-currency">Moneda</label><select id="bank-acc-currency" class="w-full px-3 py-2 bg-slate-50 dark:bg-slate-700 dark:text-white border border-slate-200 dark:border-slate-600 rounded-lg outline-none text-sm focus:ring-2 focus:ring-blue-500"><option value="GTQ">Quetzales (Q)</option><option value="USD">Dólares (US$)</option><option value="MXN">Pesos mexicanos</option><option value="EUR">Euros</option></select></div>
                 </div>
                 <div id="bank-acc-custom-wrap" class="hidden"><label class="block text-xs font-bold uppercase text-slate-500 dark:text-slate-400 mb-1" for="bank-acc-custom">Nombre del tipo</label><input id="bank-acc-custom" maxlength="40" class="w-full px-3 py-2 bg-slate-50 dark:bg-slate-700 dark:text-white border border-slate-200 dark:border-slate-600 rounded-lg outline-none text-sm focus:ring-2 focus:ring-blue-500"></div>
-                <div id="bank-acc-opening-wrap"><label class="block text-xs font-bold uppercase text-slate-500 dark:text-slate-400 mb-1" for="bank-acc-opening">Saldo de apertura (el que tiene hoy en el banco)</label><input id="bank-acc-opening" type="number" step="0.01" class="w-full px-3 py-2 bg-slate-50 dark:bg-slate-700 dark:text-white border border-slate-200 dark:border-slate-600 rounded-lg outline-none text-sm focus:ring-2 focus:ring-blue-500" value="0"></div>
+                <div id="bank-acc-opening-wrap"><label class="block text-xs font-bold uppercase text-slate-500 dark:text-slate-400 mb-1" for="bank-acc-opening">Saldo de inicio (el que tiene hoy el banco)</label><input id="bank-acc-opening" type="number" step="0.01" class="w-full px-3 py-2 bg-slate-50 dark:bg-slate-700 dark:text-white border border-slate-200 dark:border-slate-600 rounded-lg outline-none text-sm focus:ring-2 focus:ring-blue-500" value="0"></div>
                 <div><label class="block text-xs font-bold uppercase text-slate-500 dark:text-slate-400 mb-1" for="bank-acc-notes">Observaciones</label><input id="bank-acc-notes" maxlength="300" class="w-full px-3 py-2 bg-slate-50 dark:bg-slate-700 dark:text-white border border-slate-200 dark:border-slate-600 rounded-lg outline-none text-sm focus:ring-2 focus:ring-blue-500"></div>
                 <label id="bank-acc-active-wrap" class="hidden flex items-center gap-2 text-sm text-slate-700 dark:text-slate-200"><input type="checkbox" id="bank-acc-active"> Cuenta activa (una cuenta desactivada no recibe movimientos)</label>
                 <p id="bank-acc-help" class="text-xs text-slate-500 dark:text-slate-400"></p>
                 <div class="flex justify-end gap-2 pt-2"><button type="button" onclick="closeModal('modal-bank-account')" class="px-4 py-2 rounded-lg text-sm bg-slate-100 dark:bg-slate-700 text-slate-700 dark:text-white">Cancelar</button><button type="submit" id="bank-acc-save" class="px-4 py-2 rounded-lg text-sm font-semibold bg-blue-600 hover:bg-blue-700 text-white">Guardar</button></div>
+            </form>
+        </div>
+    </div>
+    <!-- SISDEL: saldo de inicio de una cuenta (pedido del usuario el 2026-12-02: "necesito colocar el saldo de inicio y que se
+         actualice con los ingresos y gastos"). Se escribe el saldo que tiene HOY el banco (el sistema calcula el de inicio) o el
+         que tenia el dia que se abrio la cuenta en el sistema; con su motivo. Lo de antes queda en la bitacora. -->
+    <div id="modal-bank-opening" class="fixed inset-0 z-50 flex items-center justify-center glass-overlay hidden-section opacity-0">
+        <div class="bg-white dark:bg-slate-800 rounded-2xl shadow-xl w-full max-w-lg p-8 max-h-[90vh] overflow-y-auto border-t-4 border-emerald-500">
+            <div class="flex items-start mb-4"><h3 class="text-xl font-bold dark:text-white"><i class="fas fa-flag-checkered text-emerald-500 mr-2"></i>Saldo de inicio</h3><button type="button" onclick="closeModal('modal-bank-opening')" class="ml-auto -mr-2 -mt-1 shrink-0 text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 p-2 rounded-lg transition" title="Cerrar" aria-label="Cerrar"><i class="fas fa-times sisdel-x-lg"></i></button></div>
+            <form onsubmit="saveBankOpening(event)" class="space-y-3">
+                <div id="bank-op-info" class="text-sm text-slate-600 dark:text-slate-300 space-y-1"></div>
+                <fieldset class="space-y-2">
+                    <legend class="block text-xs font-bold uppercase text-slate-500 dark:text-slate-400 mb-1">¿Qué saldo va a escribir?</legend>
+                    <label class="flex items-start gap-2 p-3 rounded-lg border border-slate-200 dark:border-slate-600 cursor-pointer text-sm text-slate-700 dark:text-slate-200"><input type="radio" name="bank-op-mode" id="bank-op-mode-today" value="today" checked onchange="bankOpeningPreview()" class="mt-1"><span><b>El que tiene hoy el banco</b><br><span class="text-xs text-slate-500 dark:text-slate-400">El sistema calcula el saldo de inicio quitándole lo que ya entró y salió desde que se abrió la cuenta.</span></span></label>
+                    <label class="flex items-start gap-2 p-3 rounded-lg border border-slate-200 dark:border-slate-600 cursor-pointer text-sm text-slate-700 dark:text-slate-200"><input type="radio" name="bank-op-mode" id="bank-op-mode-opening" value="opening" onchange="bankOpeningPreview()" class="mt-1"><span><b id="bank-op-opening-label">El que tenía el día que se abrió la cuenta</b><br><span class="text-xs text-slate-500 dark:text-slate-400">Se guarda tal cual como saldo de inicio.</span></span></label>
+                </fieldset>
+                <div><label class="block text-xs font-bold uppercase text-slate-500 dark:text-slate-400 mb-1" for="bank-op-amount" id="bank-op-amount-label">Saldo de hoy en el banco</label><input id="bank-op-amount" type="number" step="0.01" required oninput="bankOpeningPreview()" class="w-full px-3 py-2 bg-slate-50 dark:bg-slate-700 dark:text-white border border-slate-200 dark:border-slate-600 rounded-lg outline-none text-sm focus:ring-2 focus:ring-blue-500" placeholder="Ej. 125000.00"></div>
+                <div id="bank-op-preview" class="hidden text-sm p-3 rounded-lg border border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-700/50 dark:bg-emerald-900/20 dark:text-emerald-300"></div>
+                <div><label class="block text-xs font-bold uppercase text-slate-500 dark:text-slate-400 mb-1" for="bank-op-reason">Motivo</label><input id="bank-op-reason" required minlength="3" maxlength="200" class="w-full px-3 py-2 bg-slate-50 dark:bg-slate-700 dark:text-white border border-slate-200 dark:border-slate-600 rounded-lg outline-none text-sm focus:ring-2 focus:ring-blue-500" placeholder="Ej. Saldo del estado de cuenta del banco al 01/12/2026"></div>
+                <p class="text-xs text-slate-500 dark:text-slate-400">Desde aquí el saldo se sigue actualizando solo con los pagos y gastos que se registren. El saldo anterior, quién lo cambió y cuándo quedan guardados.</p>
+                <div class="flex justify-end gap-2 pt-2"><button type="button" onclick="closeModal('modal-bank-opening')" class="px-4 py-2 rounded-lg text-sm bg-slate-100 dark:bg-slate-700 text-slate-700 dark:text-white">Cancelar</button><button type="submit" id="bank-op-save" class="px-4 py-2 rounded-lg text-sm font-semibold bg-emerald-600 hover:bg-emerald-700 text-white">Guardar saldo de inicio</button></div>
             </form>
         </div>
     </div>
@@ -4449,6 +4471,8 @@
                     <div class="flex items-start justify-between gap-2"><div class="min-w-0"><p class="font-bold text-slate-900 dark:text-white truncate">${bankEsc(a.bankName)}</p><p class="text-xs text-slate-500 dark:text-slate-400 truncate">${bankEsc([a.accountName, a.accountNumber].filter(Boolean).join(' · '))}</p></div>${fav ? '<span class="shrink-0 text-xs font-bold px-2 py-0.5 rounded bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300"><i class="fas fa-star mr-1"></i>Favorita</span>' : ''}${a.active === false ? '<span class="shrink-0 text-xs font-bold px-2 py-0.5 rounded bg-slate-200 text-slate-600 dark:bg-slate-700 dark:text-slate-300">Inactiva</span>' : ''}</div>
                     <p class="text-xs text-slate-500 dark:text-slate-400 mt-2">${bankEsc(SisdelBancos.accountTypeLabel(a.accountType, a.accountTypeCustom))} · ${bankEsc(a.currency)}</p>
                     <p class="text-2xl font-black font-mono mt-3 ${bal < 0 ? 'text-rose-600 dark:text-rose-400' : 'text-emerald-600 dark:text-emerald-400'}">${bankEsc(bankMoney(bal, a.currency))}</p>
+                    ${!a.openingChangedAt && !(Math.abs(parseFloat(a.openingBalance) || 0) > 0.004) ? '<p class="bank-no-opening text-xs font-semibold text-amber-600 dark:text-amber-400 mt-2"><i class="fas fa-flag-checkered mr-1"></i>Falta el saldo de inicio</p>' : ''}
+                    <p class="text-xs font-semibold text-blue-600 dark:text-blue-400 mt-2">Ver movimientos, ingresos y egresos &rsaquo;</p>
                 </button>`;
             }).join('');
         }
@@ -4482,6 +4506,10 @@
             const cur = account.currency;
             document.getElementById('bank-detail-title').innerHTML = `${bankEsc(account.bankName)}${now.favorite ? ' <span class="text-xs font-bold px-2 py-0.5 rounded bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300 align-middle"><i class="fas fa-star mr-1"></i>Favorita</span>' : ''}${account.active === false ? ' <span class="text-xs font-bold px-2 py-0.5 rounded bg-slate-200 text-slate-600 dark:bg-slate-700 dark:text-slate-300 align-middle">Inactiva</span>' : ''}`;
             document.getElementById('bank-detail-sub').textContent = [account.accountName, account.accountNumber ? 'Cuenta ' + account.accountNumber : '', SisdelBancos.accountTypeLabel(account.accountType, account.accountTypeCustom), cur, 'abierta el ' + new Date(account.openedAt).toLocaleDateString('es-GT')].filter(Boolean).join(' · ');
+            // SISDEL: el saldo de inicio y, si se corrigio, cuando, quien y por que (todo con textContent)
+            const opEl = document.getElementById('bank-detail-opening');
+            if (opEl) opEl.textContent = 'Saldo de inicio: ' + bankMoney(account.openingBalance, cur) + ' al ' + new Date(account.openedAt).toLocaleDateString('es-GT')
+                + (account.openingChangedAt ? ' · corregido el ' + new Date(account.openingChangedAt).toLocaleDateString('es-GT') + (account.openingChangedByName ? ' por ' + account.openingChangedByName : '') + (account.openingReason ? ': «' + account.openingReason + '»' : '') : '');
             const balEl = document.getElementById('bank-detail-balance');
             balEl.textContent = bankMoney(book.balance, cur);
             balEl.className = 'text-2xl font-black font-mono ' + (book.balance < 0 ? 'text-rose-600 dark:text-rose-400' : 'text-emerald-600 dark:text-emerald-400');
@@ -4597,7 +4625,7 @@
             document.getElementById('bank-acc-active-wrap').classList.toggle('hidden', !account);
             document.getElementById('bank-acc-active').checked = !account || account.active !== false;
             document.getElementById('bank-acc-help').textContent = account
-                ? 'El saldo de apertura y la fecha en que se abrió no se cambian.'
+                ? 'La fecha en que se abrió no se cambia. El saldo de inicio se corrige con el botón "Saldo de inicio" de la cuenta (con su motivo).'
                 : (d.accounts.length ? 'Los pagos y gastos siguen entrando a la cuenta favorita. Esta cuenta solo tendrá lo que se registre a mano (o lo que entre si el administrador la hace favorita).' : 'Es la primera cuenta: será la favorita. Desde que la abra, los pagos y gastos que se registren entran solos a ella.');
             openModal('modal-bank-account');
         }
@@ -4629,6 +4657,83 @@
             const msg = String((error && error.message) || error || '');
             if (/permission|insufficient/i.test(msg)) return 'Su usuario no tiene el privilegio para hacer esto.';
             return msg || 'No se pudo guardar. Revise su conexión e intente de nuevo.';
+        }
+        // ── SISDEL: saldo de inicio de la cuenta abierta (pedido del usuario el 2026-12-02) ──
+        // Se escribe el saldo que tiene HOY el banco (el de inicio se calcula: SisdelBancos.openingFromToday) o el que tenia el dia
+        // que se abrio la cuenta en el sistema. Desde ahi el saldo se sigue actualizando solo con los pagos y gastos.
+        function bankOpeningData() {
+            const d = bankData();
+            const account = d.accounts.find(a => a.id === bankCurrentId);
+            if (!account) return null;
+            const data = { accounts: d.accounts, favorites: d.favorites, txs: d.txs, manual: d.manual };
+            return { d, account, data, book: SisdelBancos.ledger(account, data) };
+        }
+        function openBankOpening() {
+            const x = bankOpeningData();
+            if (!x) return;
+            const { account, book } = x;
+            const cur = account.currency;
+            const opened = new Date(account.openedAt).toLocaleDateString('es-GT');
+            let inSum = 0, outSum = 0;
+            book.rows.forEach(r => { inSum += Math.round(r.in * 100); outSum += Math.round(r.out * 100); });
+            const line = (html) => '<p>' + html + '</p>';
+            document.getElementById('bank-op-info').innerHTML = line('<b>' + bankEsc([account.bankName, account.accountNumber].filter(Boolean).join(' · ')) + '</b>')
+                + line('Abierta en el sistema el <b>' + bankEsc(opened) + '</b>. Saldo de inicio de ahora: <b class="font-mono">' + bankEsc(bankMoney(account.openingBalance, cur)) + '</b>.')
+                + line('Desde entonces entró <b class="font-mono text-emerald-600 dark:text-emerald-400">' + bankEsc(bankMoney(inSum / 100, cur)) + '</b> y salió <b class="font-mono text-rose-600 dark:text-rose-400">' + bankEsc(bankMoney(outSum / 100, cur)) + '</b> (pagos, gastos y movimientos registrados). Saldo de hoy en el sistema: <b class="font-mono">' + bankEsc(bankMoney(book.balance, cur)) + '</b>.')
+                + (account.openingChangedAt ? '<p class="text-xs text-slate-500 dark:text-slate-400">Último cambio: ' + bankEsc(new Date(account.openingChangedAt).toLocaleDateString('es-GT')) + (account.openingChangedByName ? ' por ' + bankEsc(account.openingChangedByName) : '') + (account.openingReason ? ': «' + bankEsc(account.openingReason) + '»' : '') + '</p>' : '');
+            document.getElementById('bank-op-opening-label').textContent = 'El que tenía el banco el ' + opened + ' (cuando se abrió la cuenta)';
+            document.getElementById('bank-op-mode-today').checked = true;
+            document.getElementById('bank-op-amount').value = '';
+            document.getElementById('bank-op-reason').value = '';
+            bankOpeningPreview();
+            openModal('modal-bank-opening');
+        }
+        // Lo que se guardaria: { opening, today } a partir de lo escrito (null si no hay un monto)
+        function bankOpeningComputed() {
+            const x = bankOpeningData();
+            if (!x) return null;
+            const raw = document.getElementById('bank-op-amount').value;
+            const value = parseFloat(raw);
+            if (raw === '' || !Number.isFinite(value)) return null;
+            const amount = Math.round(value * 100) / 100;
+            const mode = document.getElementById('bank-op-mode-opening').checked ? 'opening' : 'today';
+            const moved = Math.round(x.book.balance * 100) - Math.round((parseFloat(x.account.openingBalance) || 0) * 100);
+            const opening = mode === 'today' ? SisdelBancos.openingFromToday(amount, x.account, x.data) : amount;
+            const today = mode === 'today' ? amount : (Math.round(amount * 100) + moved) / 100;
+            return { x, mode, opening, today };
+        }
+        function bankOpeningPreview() {
+            const x = bankOpeningData();
+            const mode = document.getElementById('bank-op-mode-opening').checked ? 'opening' : 'today';
+            document.getElementById('bank-op-amount-label').textContent = mode === 'today' ? 'Saldo de hoy en el banco' : 'Saldo que tenía el banco el ' + (x ? new Date(x.account.openedAt).toLocaleDateString('es-GT') : '');
+            const box = document.getElementById('bank-op-preview');
+            const c = bankOpeningComputed();
+            if (!c) { box.classList.add('hidden'); box.textContent = ''; return; }
+            const cur = c.x.account.currency;
+            box.classList.remove('hidden');
+            box.innerHTML = 'Saldo de inicio: <b class="font-mono">' + bankEsc(bankMoney(c.opening, cur)) + '</b> (ahora ' + bankEsc(bankMoney(c.x.account.openingBalance, cur)) + ')<br>Saldo de hoy de la cuenta: <b class="font-mono">' + bankEsc(bankMoney(c.today, cur)) + '</b>';
+        }
+        async function saveBankOpening(event) {
+            event.preventDefault();
+            const api = sisdelBanks();
+            if (!api || typeof api.setOpening !== 'function') return alert('No se pudo guardar: recargue la página e intente de nuevo.');
+            const c = bankOpeningComputed();
+            if (!c) return alert('Escriba el saldo.');
+            const reason = document.getElementById('bank-op-reason').value.trim();
+            if (reason.length < 3) return alert('Escriba el motivo (por ejemplo: saldo del estado de cuenta del banco).');
+            const cur = c.x.account.currency;
+            if (!confirm('¿Guardar ' + bankMoney(c.opening, cur) + ' como saldo de inicio de ' + c.x.account.bankName + '?\nEl saldo de hoy de la cuenta quedará en ' + bankMoney(c.today, cur) + '.')) return;
+            const button = document.getElementById('bank-op-save');
+            button.disabled = true;
+            try {
+                await api.setOpening(c.x.account.id, { amount: c.opening, reason });
+                closeModal('modal-bank-opening');
+                showToast('Saldo de inicio guardado.');
+            } catch (error) {
+                alert(bankErrorText(error));
+            } finally {
+                button.disabled = false;
+            }
         }
         function openBankMovement() {
             const d = bankData();

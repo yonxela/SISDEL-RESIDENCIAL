@@ -212,10 +212,10 @@
                 { key: 'finanzas.reportes_visitas', sub: 'Reportes', parent: 'finanzas.usar', label: 'Reporte de visitas autorizadas por residente', description: 'Los pases de visita que autorizó cada vecino: fecha, hora, visitante, placa, tiempo autorizado, cuándo ingresó y cuándo salió del condominio; por vecino, fecha o visitante, con búsqueda por nombre o placa e Imprimir, PDF, Excel y WhatsApp.', requires: ['finanzas.ver', 'visitas.ver'], sensitive: true, enforce: 'pantalla' },
                 { key: 'finanzas.reportes_exportar', sub: 'Reportes', parent: 'finanzas.usar', label: 'Exportar e imprimir', description: 'Descargar o imprimir reportes, estados de cuenta y listas en PDF o Excel: saca datos del sistema.', requires: ['finanzas.ver'], sensitive: true, enforce: 'pantalla' },
 
-                { key: 'finanzas.bancos_ver', sub: 'Bancos', parent: 'finanzas.usar', label: 'Ver bancos', description: 'Las cuentas bancarias con su saldo y sus movimientos. Los pagos y gastos que se registran entran solos a la cuenta favorita.', requires: ['finanzas.ver'], enforce: 'pantalla' },
-                { key: 'finanzas.bancos_cuentas', sub: 'Bancos', parent: 'finanzas.usar', label: 'Abrir y editar cuentas bancarias', description: 'Abrir una cuenta (banco, número, tipo, moneda y saldo de apertura) y cambiar sus datos. La cuenta favorita solo la cambia el administrador con su código.', requires: ['finanzas.bancos_ver'], sensitive: true, enforce: 'reglas' },
-                { key: 'finanzas.bancos_movimientos', sub: 'Bancos', parent: 'finanzas.usar', label: 'Registrar movimientos bancarios', description: 'Depósitos, retiros, transferencias entre cuentas, cheques, comisiones, intereses y ajustes.', requires: ['finanzas.bancos_ver'], enforce: 'reglas' },
-                { key: 'finanzas.bancos_anular', sub: 'Bancos', parent: 'finanzas.usar', label: 'Anular movimientos bancarios', description: 'Anular un movimiento registrado a mano (queda con su motivo; nunca se borra).', requires: ['finanzas.bancos_ver'], sensitive: true, enforce: 'reglas' },
+                { key: 'finanzas.bancos_ver', sub: 'Bancos', parent: 'finanzas.usar', label: 'Ver bancos', description: 'Las cuentas bancarias con su saldo y sus movimientos (el menú Bancos y el saldo en bancos del tablero). Los pagos y gastos que se registran entran solos a la cuenta favorita. Solo lo trae el administrador: a cualquier otro usuario hay que marcárselo.', requires: ['finanzas.ver'], autoRoles: ['admin'], enforce: 'pantalla' },
+                { key: 'finanzas.bancos_cuentas', sub: 'Bancos', parent: 'finanzas.usar', label: 'Abrir y editar cuentas bancarias', description: 'Abrir una cuenta (banco, número, tipo, moneda y saldo de inicio), cambiar sus datos y corregir su saldo de inicio (con su motivo; queda en la bitácora). La cuenta favorita solo la cambia el administrador con su código.', requires: ['finanzas.bancos_ver'], autoRoles: ['admin'], sensitive: true, enforce: 'reglas' },
+                { key: 'finanzas.bancos_movimientos', sub: 'Bancos', parent: 'finanzas.usar', label: 'Registrar movimientos bancarios', description: 'Depósitos, retiros, transferencias entre cuentas, cheques, comisiones, intereses y ajustes.', requires: ['finanzas.bancos_ver'], autoRoles: ['admin'], enforce: 'reglas' },
+                { key: 'finanzas.bancos_anular', sub: 'Bancos', parent: 'finanzas.usar', label: 'Anular movimientos bancarios', description: 'Anular un movimiento registrado a mano (queda con su motivo; nunca se borra).', requires: ['finanzas.bancos_ver'], autoRoles: ['admin'], sensitive: true, enforce: 'reglas' },
 
                 { key: 'finanzas.presupuesto_ver', sub: 'Presupuesto', parent: 'finanzas.usar', label: 'Ver el presupuesto', description: 'El presupuesto anual y el de cada mes por categoría de gasto, comparado con lo gastado y con su semáforo (verde, amarillo y rojo), y su tarjeta en el tablero.', requires: ['finanzas.ver'], enforce: 'pantalla' },
                 { key: 'finanzas.presupuesto_editar', sub: 'Presupuesto', parent: 'finanzas.usar', label: 'Definir y cambiar el presupuesto', description: 'Escribir el presupuesto del año y el de cada mes por categoría, agregar líneas y copiar el año anterior. Cada cambio queda en la bitácora y nada se borra. Solo lo trae el administrador: a cualquier otro hay que marcárselo.', requires: ['finanzas.presupuesto_ver'], sensitive: true, enforce: 'reglas', autoRoles: ['admin'] },
@@ -498,7 +498,7 @@
             claves: [
                 'usuarios.ver', 'mensajes.recibir', 'finanzas.ver', 'finanzas.usar', 'finanzas.tablero_ver', 'finanzas.residentes_ver', 'finanzas.residentes_datos',
                 'finanzas.residentes_estado', 'finanzas.contabilidad_ver', 'finanzas.comprobantes', 'finanzas.reportes_ingresos', 'finanzas.reportes_morosos',
-                'finanzas.reportes_gastos', 'finanzas.reportes_libro', 'finanzas.reportes_resumen', 'finanzas.reportes_exportar', 'finanzas.bancos_ver', 'finanzas.presupuesto_ver',
+                'finanzas.reportes_gastos', 'finanzas.reportes_libro', 'finanzas.reportes_resumen', 'finanzas.reportes_exportar', 'finanzas.presupuesto_ver',
                 'finanzas.reportes_presupuesto', 'finanzas.config_ver'
             ]
         },
@@ -516,7 +516,7 @@
                 ...tree('auditoria.ver'), 'auditoria.exportar', 'auditoria.exportar_accesos', 'auditoria.exportar_visitas',
                 'finanzas.ver', 'finanzas.usar', 'finanzas.tablero_ver', 'finanzas.residentes_ver', 'finanzas.residentes_estado', 'finanzas.contabilidad_ver',
                 'finanzas.comprobantes', 'finanzas.reportes_ingresos', 'finanzas.reportes_morosos', 'finanzas.reportes_gastos', 'finanzas.reportes_libro',
-                'finanzas.reportes_resumen', 'finanzas.reportes_exportar', 'finanzas.bancos_ver', 'finanzas.presupuesto_ver', 'finanzas.reportes_presupuesto', 'finanzas.config_ver'
+                'finanzas.reportes_resumen', 'finanzas.reportes_exportar', 'finanzas.presupuesto_ver', 'finanzas.reportes_presupuesto', 'finanzas.config_ver'
             ]
         },
         {

@@ -441,7 +441,17 @@ async function run() {
     await denied('una cuenta no trae campos de mas (p. ej. un saldo guardado)', () => setDoc(finRef('finanzas_bancos', 'banco-saldo')(admin), accA('banco-saldo', { balance: 99999 })));
     await allowed('admin abre una segunda cuenta', () => setDoc(finRef('finanzas_bancos', 'banco-2')(admin), accA('banco-2', { bankName: 'Banrural', accountNumber: '999' })));
     await allowed('admin cambia el nombre de la cuenta', () => updateDoc(finRef('finanzas_bancos', 'banco-1')(admin), { accountName: 'Cuotas', updated_at: nowIso() }));
-    await denied('el saldo de apertura no se cambia', () => updateDoc(finRef('finanzas_bancos', 'banco-1')(admin), { openingBalance: 999999, updated_at: nowIso() }));
+    // Saldo de inicio (2026-12-02): se corrige, pero solo con su motivo, quien y cuando
+    const opening = (extra) => ({ openingBalance: 10000, openingReason: 'Saldo del estado de cuenta del banco', openingChangedAt: nowIso(), openingChangedBy: adminUid, openingChangedByName: 'Admin', updated_at: nowIso(), ...(extra || {}) });
+    await denied('el saldo de inicio no se cambia sin motivo, quien y cuando', () => updateDoc(finRef('finanzas_bancos', 'banco-1')(admin), { openingBalance: 999999, updated_at: nowIso() }));
+    await denied('el saldo de inicio no se cambia con un motivo de menos de 3 letras', () => updateDoc(finRef('finanzas_bancos', 'banco-1')(admin), opening({ openingReason: 'x' })));
+    await denied('el saldo de inicio no queda a nombre de otra persona', () => updateDoc(finRef('finanzas_bancos', 'banco-1')(admin), opening({ openingChangedBy: 'u-otro' })));
+    await denied('el saldo de inicio no se cambia con una fecha de antes', () => updateDoc(finRef('finanzas_bancos', 'banco-1')(admin), opening({ openingChangedAt: '2026-01-01T00:00:00.000Z' })));
+    await denied('el saldo de inicio no es texto', () => updateDoc(finRef('finanzas_bancos', 'banco-1')(admin), opening({ openingBalance: '10000' })));
+    await allowed('admin corrige el saldo de inicio con su motivo', () => updateDoc(finRef('finanzas_bancos', 'banco-1')(admin), opening()));
+    await allowed('admin lo vuelve a corregir (otro motivo, otra hora)', () => updateDoc(finRef('finanzas_bancos', 'banco-1')(admin), opening({ openingBalance: 12500.5, openingReason: 'Faltaba un deposito' })));
+    await denied('cambiar solo el motivo sin registrar la hora del cambio', () => updateDoc(finRef('finanzas_bancos', 'banco-1')(admin), { openingReason: 'Otro motivo', updated_at: nowIso() }));
+    equal('el saldo de inicio queda con su motivo y quien lo cambio', await getDoc(finRef('finanzas_bancos', 'banco-1')(admin)).then((d) => [d.data().openingBalance, d.data().openingReason, d.data().openingChangedBy === adminUid]), [12500.5, 'Faltaba un deposito', true]);
     await denied('la fecha de apertura no se cambia', () => updateDoc(finRef('finanzas_bancos', 'banco-1')(admin), { openedAt: '2020-01-01T00:00:00.000Z', updated_at: nowIso() }));
     await denied('una cuenta no se borra', () => deleteDoc(finRef('finanzas_bancos', 'banco-2')(admin)));
     await allowed('auditor lee las cuentas', () => getDocs(collection(auditor.db, `condominios/${A}/finanzas_bancos`)));
@@ -1005,6 +1015,13 @@ async function run() {
     const contPeriod = periodMonthsAgo(-1);
     await allowed('el contador escribe en las finanzas', () => setDoc(rref(cont, 'finanzas_movimientos', `fee_u-ana_${contPeriod}`), { ...finTx, id: `fee_u-ana_${contPeriod}`, period: contPeriod, concept: 'Cuota de prueba del contador' }));
     await allowed('el contador edita la configuracion financiera', () => setDoc(rref(cont, 'finanzas_config', 'oikos_settings'), { id: 'oikos_settings', currency: 'GTQ' }, { merge: true }));
+    // Bancos solo para quien se le habilite (2026-12-02): el contador tiene todo Finanzas pero Bancos no, hasta que se le marque
+    await denied('el contador no abre cuentas de banco sin que se le marque Bancos', () => setDoc(rref(cont, 'finanzas_bancos', 'banco-cont'), bankAcc('banco-cont', { created_by: cont.auth.currentUser.uid })));
+    await denied('ni registra movimientos bancarios', () => setDoc(rref(cont, 'finanzas_bancos_movs', 'mov-cont'), bankMov('mov-cont', { created_by: cont.auth.currentUser.uid })));
+    await allowed('admin le marca Bancos al contador', () => setPriv(admin, 'u-cont', { ...overridesOf('sys-contador'), 'finanzas.bancos_ver': true, 'finanzas.bancos_movimientos': true }));
+    await allowed('con Bancos marcado, el contador registra un deposito', () => setDoc(rref(cont, 'finanzas_bancos_movs', 'mov-cont'), bankMov('mov-cont', { created_by: cont.auth.currentUser.uid })));
+    await denied('pero no abre cuentas (eso es otro privilegio)', () => setDoc(rref(cont, 'finanzas_bancos', 'banco-cont'), bankAcc('banco-cont', { created_by: cont.auth.currentUser.uid })));
+    await allowed('admin le quita Bancos', () => setPriv(admin, 'u-cont', overridesOf('sys-contador')));
     await denied('el contador no envia mensajes', () => setDoc(rref(cont, 'mensajes', 'msg-cont'), { id: 'msg-cont', condominioId: A, fromName: 'Contador', toRole: 'all', subject: 'x', body: 'x', read: false, createdAt: ts() }));
     await denied('el contador no elimina usuarios', () => deleteDoc(uref(cont, 'u-maria')));
     await denied('el contador no ve codigos', () => getDocs(query(collection(cont.db, 'codigos'), where('condominioId', '==', A))));

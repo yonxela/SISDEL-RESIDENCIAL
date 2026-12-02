@@ -77,6 +77,18 @@ equal('el nombre de un tipo de cuenta (y el personalizado)', [B.accountTypeLabel
 console.log('\nServidor y navegador');
 const server = require('../functions/src/bancos.js');
 equal('el servidor decide la favorita igual que la pantalla', [server.currentFavorite([C, A], []), server.currentFavorite([A, C], history)], [B.currentFavorite([C, A], []), B.currentFavorite([A, C], history)]);
+console.log('\nSaldo de inicio a partir del saldo de hoy (2026-12-02)');
+{
+    // Cuenta abierta en cero: despues entraron 300 y 200 y salio 120 (neto +380). Si hoy el banco tiene 10,380, el de inicio era 10,000
+    const Z = acc('Z', '2026-11-16T04:00:00.000Z', 0);
+    const zData = { accounts: [Z], favorites: [], txs: [pay('z1', '2026-11-20T15:00:00.000Z', 300), exp('z2', '2026-11-21T15:00:00.000Z', 120)], manual: [{ id: 'zm', accountId: 'Z', direction: 'in', amount: 200, type: 'deposito', concept: 'Deposito', date: '2026-11-22T15:00:00.000Z', created_at: '2026-11-22T15:00:00.000Z' }] };
+    equal('el de inicio es el de hoy menos lo que ya entro y salio', B.openingFromToday(10380, Z, zData), 10000);
+    const fixed = { ...Z, openingBalance: B.openingFromToday(10380, Z, zData) };
+    equal('con ese saldo de inicio, el saldo de hoy de la cuenta es el que dijo el banco', B.ledger(fixed, zData).balance, 10380);
+    equal('si ya tenia un saldo de inicio, se reemplaza (no se suma)', B.openingFromToday(10380, { ...Z, openingBalance: 5000 }, zData), 10000);
+    equal('centavos sin errores de redondeo y saldos negativos', [B.openingFromToday(0.3, { ...Z, openingBalance: 0.1 }, { accounts: [Z], favorites: [], txs: [], manual: [] }), B.openingFromToday(-50, Z, zData)], [0.3, -430]);
+}
+
 const sandbox = { self: {} };
 vm.createContext(sandbox);
 vm.runInContext(read('finanzas/sisdel-bancos.js'), sandbox);

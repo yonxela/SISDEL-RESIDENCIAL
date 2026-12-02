@@ -157,8 +157,16 @@
         return out;
     }
 
+    // Saldo de inicio a partir del saldo que tiene HOY el banco (pedido del usuario el 2026-12-02): lo que entro y salio desde que
+    // se abrio la cuenta (pagos y gastos automaticos y movimientos a mano) ya esta en el libro, asi que el de inicio es el de hoy
+    // menos eso: inicio = hoy - (saldo actual del libro - inicio actual). En centavos, para no arrastrar errores de redondeo.
+    function openingFromToday(todayBalance, account, data) {
+        const book = ledger(account, data || {});
+        return fromCents(cents(todayBalance) - (cents(book.balance) - cents(account.openingBalance)));
+    }
+
     return {
         ACCOUNT_TYPES, MOVEMENT_TYPES, accountTypeLabel, movementTypeLabel, directionOf,
-        byOpening, favoriteTimeline, favoriteAt, currentFavorite, automaticByAccount, ledger, balances
+        byOpening, favoriteTimeline, favoriteAt, currentFavorite, automaticByAccount, ledger, balances, openingFromToday
     };
 });

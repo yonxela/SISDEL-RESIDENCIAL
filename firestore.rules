@@ -142,9 +142,9 @@ service cloud.firestore {
     function pFinanzasCuotasMes(c) { return pFinanzasUsar(c) && childOk(c, 'finanzas.cuotas_mes'); }
     function pFinanzasPagosRegistrar(c) { return pFinanzasUsar(c) && childOk(c, 'finanzas.pagos_registrar'); }
     function pFinanzasEgresosRegistrar(c) { return pFinanzasUsar(c) && childOk(c, 'finanzas.egresos_registrar'); }
-    function pFinanzasBancosCuentas(c) { return pFinanzasUsar(c) && childOk(c, 'finanzas.bancos_cuentas'); }
-    function pFinanzasBancosMovimientos(c) { return pFinanzasUsar(c) && childOk(c, 'finanzas.bancos_movimientos'); }
-    function pFinanzasBancosAnular(c) { return pFinanzasUsar(c) && childOk(c, 'finanzas.bancos_anular'); }
+    function pFinanzasBancosCuentas(c) { return pFinanzasUsar(c) && childAuto(c, 'finanzas.bancos_cuentas', ['admin']); }
+    function pFinanzasBancosMovimientos(c) { return pFinanzasUsar(c) && childAuto(c, 'finanzas.bancos_movimientos', ['admin']); }
+    function pFinanzasBancosAnular(c) { return pFinanzasUsar(c) && childAuto(c, 'finanzas.bancos_anular', ['admin']); }
     function pFinanzasPresupuestoEditar(c) { return pFinanzasUsar(c) && childAuto(c, 'finanzas.presupuesto_editar', ['admin']); }
     function pFinanzasConfigGeneral(c) { return pFinanzasUsar(c) && childOk(c, 'finanzas.config_general'); }
     function pFinanzasConfigCuota(c) { return pFinanzasUsar(c) && childOk(c, 'finanzas.config_cuota'); }
@@ -1044,13 +1044,21 @@ service cloud.firestore {
       // ── Bancos del Sistema Financiero (finanzas-bancos.js, finanzas/sisdel-bancos.js) ──
       // El saldo de una cuenta no se guarda: se calcula (apertura + ingresos - egresos). Los pagos y gastos de OIKOS que se
       // registran despues de abrir la cuenta entran solos a la cuenta favorita; por eso la fecha de apertura es la de ahora y
-      // no se cambia, igual que el saldo de apertura. Una cuenta no se borra (se desactiva). La favorita la decide solo el
-      // servidor (finanzas_config/bancos, funcion setFavoriteBank con el codigo del administrador): aqui no se escribe.
+      // no se cambia. El saldo de inicio (openingBalance) si se corrige (pedido del usuario el 2026-12-02: La Perla abrio su
+      // cuenta en cero y necesitaba poner el saldo que tenia el banco), pero solo con su motivo, quien y cuando (bankOpeningOk;
+      // el valor de antes queda en la bitacora, auditBankAccounts). Una cuenta no se borra (se desactiva). La favorita la decide
+      // solo el servidor (finanzas_config/bancos, funcion setFavoriteBank con el codigo del administrador): aqui no se escribe.
       function nearNow(value) {
         return value is string && timestamp.value(value) > request.time - duration.value(10, 'm')
           && timestamp.value(value) < request.time + duration.value(10, 'm');
       }
       function shortText(d, field, max) { return d.get(field, '') is string && d.get(field, '').size() <= max; }
+      function bankOpeningOk(d) {
+        return d.openingBalance is number && d.openingBalance > -1000000000 && d.openingBalance < 1000000000
+          && d.get('openingReason', '') is string && d.get('openingReason', '').size() >= 3 && d.get('openingReason', '').size() <= 200
+          && nearNow(d.get('openingChangedAt', '')) && finChanged().hasAny(['openingChangedAt'])
+          && d.get('openingChangedBy', '') == request.auth.uid && shortText(d, 'openingChangedByName', 80);
+      }
       function bankAccountOk(d) {
         return d.id is string && d.bankName is string && d.bankName.size() > 0 && d.bankName.size() <= 80
           && d.accountNumber is string && d.accountNumber.size() <= 40 && shortText(d, 'accountName', 80)
@@ -1065,7 +1073,10 @@ service cloud.firestore {
                                                     'openingBalance', 'openedAt', 'active', 'notes', 'created_at', 'updated_at', 'created_by', 'created_by_name'])
           && nearNow(request.resource.data.openedAt) && request.resource.data.get('created_by', '') == request.auth.uid;
         allow update: if pFinanzasBancosCuentas(condoId) && bankAccountOk(request.resource.data)
-          && finChanged().hasOnly(['bankName', 'accountName', 'accountNumber', 'accountType', 'accountTypeCustom', 'currency', 'active', 'notes', 'updated_at']);
+          && finChanged().hasOnly(['bankName', 'accountName', 'accountNumber', 'accountType', 'accountTypeCustom', 'currency', 'active', 'notes', 'updated_at',
+                                   'openingBalance', 'openingReason', 'openingChangedAt', 'openingChangedBy', 'openingChangedByName'])
+          && (!finChanged().hasAny(['openingBalance', 'openingReason', 'openingChangedAt', 'openingChangedBy', 'openingChangedByName'])
+              || bankOpeningOk(request.resource.data));
         allow delete: if false;
       }
       // Movimientos hechos a mano (depositos, retiros, transferencias, cheques, comisiones, intereses, ajustes). Los pagos y

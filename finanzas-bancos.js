@@ -5,7 +5,8 @@
    Escucha en tiempo real las cuentas (finanzas_bancos), los movimientos hechos a mano (finanzas_bancos_movs) y el
    historial de la cuenta favorita (finanzas_config/bancos), y escribe lo que las reglas permiten:
    - abrir una cuenta (la fecha de apertura es la de ahora: desde ahi entran los pagos y gastos a la favorita),
-   - cambiar sus datos (nunca su saldo ni su fecha de apertura) o desactivarla,
+   - cambiar sus datos (nunca su fecha de apertura) o desactivarla,
+   - corregir su saldo de inicio, con su motivo, quien y cuando (setOpening; lo de antes queda en la bitacora),
    - registrar un movimiento o una transferencia entre cuentas (dos movimientos con el mismo transferId),
    - anular un movimiento con su motivo (una transferencia se anula entera).
    Nada se borra. La cuenta favorita solo la cambia el servidor (setFavoriteBank) con el codigo del administrador.
@@ -100,6 +101,20 @@ const SisdelFinanzasBancos = (() => {
             await col.accounts.doc(String(id)).update(patch);
         }
 
+        // Saldo de inicio (pedido del usuario el 2026-12-02): el que tenia el banco el dia que se abrio la cuenta en el sistema.
+        // Con su motivo, quien y cuando (las reglas lo exigen); el valor de antes queda en la bitacora.
+        async function setOpening(id, data) {
+            const amount = Math.round((parseFloat(data && data.amount)) * 100) / 100;
+            if (!Number.isFinite(amount) || Math.abs(amount) >= 1000000000) throw new Error('Escriba un saldo de inicio válido.');
+            const reason = text(data && data.reason, 200);
+            if (reason.length < 3) throw new Error('Escriba el motivo (por ejemplo: saldo del estado de cuenta del banco).');
+            const now = new Date().toISOString();
+            await col.accounts.doc(String(id)).update({
+                openingBalance: amount, openingReason: reason, openingChangedAt: now, openingChangedBy: who.uid,
+                openingChangedByName: text(who.name, 80), updated_at: now
+            });
+        }
+
         async function addMovement(data) {
             const now = new Date().toISOString();
             const doc = movementDoc(data, col.movements.doc().id, who, now);
@@ -152,7 +167,7 @@ const SisdelFinanzasBancos = (() => {
             state,
             isAdmin: opts.role === 'admin',
             subscribe(cb) { listeners.add(cb); cb(state); return () => listeners.delete(cb); },
-            createAccount, updateAccount, addMovement, addTransfer, annulMovement, setFavorite,
+            createAccount, updateAccount, setOpening, addMovement, addTransfer, annulMovement, setFavorite,
             stop() { stops.forEach((s) => { try { s(); } catch (e) { /* ya detenido */ } }); listeners.clear(); }
         };
     }

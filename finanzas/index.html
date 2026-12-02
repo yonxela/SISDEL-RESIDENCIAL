@@ -13583,10 +13583,10 @@
             const { debt, list } = ecRowsOf(ms, true);
             return { r, ms, debt, list, withMora, showMora: withMora || list.mora > 0, today };
         }
-        // La fila de una cuota en "Cuotas pendientes": "Pendiente pago mes de noviembre de 2026" (pedido del usuario el 2026-11-23:
-        // que el residente vea claro que meses debe; la columna Vence se quito). ecRowMonth da "Noviembre 2026" para los textos
-        // que nombran el mes solo (desde cuando debe)
-        function ecMonthOwedLabel(period) { const { y, m } = feePeriodParts(period); return `Pendiente pago mes de ${String(FEE_MONTHS_ES[m] || '?').toLowerCase()} de ${y}`; }
+        // La fila de una cuota en "Cuotas pendientes": "Pendiente de pago septiembre 2026" (pedido del usuario el 2026-11-23: que el
+        // residente vea claro que meses debe, la columna Vence se quito; con estas palabras desde el 2026-12-02, al elegir el diseno
+        // del estado de cuenta). ecRowMonth da "Noviembre 2026" para los textos que nombran el mes solo (desde cuando debe)
+        function ecMonthOwedLabel(period) { const { y, m } = feePeriodParts(period); return `Pendiente de pago ${String(FEE_MONTHS_ES[m] || '?').toLowerCase()} ${y}`; }
         function ecRowMonth(row) { return row && row.kind === 'fee' && row.period ? feePeriodLongLabel(row.period) : (row ? row.label : ''); }
         // "abonado Q100.00 de Q350.00" si ya se pago una parte de la cuota; '' si no
         // (una cuota ya pagada a la que solo le queda la mora dice eso)
@@ -13708,43 +13708,138 @@
                 fileName: 'Estado_Cuenta_' + String(r.unit || '').trim().replace(/[^\w-]+/g, '_') + '_' + String(r.name || '').trim().replace(/[^\wÀ-ÿ-]+/g, '_')
             };
         }
-        // Imprimir la vista: encabezado, las cifras grandes, el saldo a favor, la tabla y la nota. Lo que escriben los
-        // usuarios (nombre, casa, condominio, concepto de un cargo) se escapa: se escribe en una ventana nueva del mismo origen
+        // ─── SISDEL: el documento del estado de cuenta (impresion y PDF de "Cuotas pendientes") ────────────────────────────────
+        // Diseno C elegido por el usuario el 2026-12-02 entre tres propuestas ("me parece ese diseno"), en AZUL en lugar del verde
+        // ("usa color azul en vez o celeste del verde"): el condominio y el recuadro ESTADO DE CUENTA (corte, referencia y "pagar
+        // antes de"), los datos del residente y el resumen de su cuenta, la tabla de lo pendiente ("Pendiente de pago septiembre
+        // 2026" con su estado), el pedido de pagar a tiempo, la cuenta del banco y, si debe, el TALON DE PAGO para cortar y
+        // entregar con el pago. Lo mismo en la impresion y en el PDF (que tambien sale por WhatsApp desde Mensajes).
+        function ecDayText(key) { const p = String(key || '').split('-'); return p.length === 3 ? `${p[2]}/${p[1]}/${p[0]}` : String(key || ''); }
+        function ecLongDay(key) { const p = String(key || '').split('-').map(Number); return p[0] ? `${p[2]} de ${String(FEE_MONTHS_ES[p[1] - 1] || '').toLowerCase()} de ${p[0]}` : ''; }
+        // El estado de una fila: Vencida, Por vencer, Solo mora (cuota pagada a la que le queda la mora) o Mora
+        function ecRowState(x) {
+            if (!x || x.kind === 'ajuste') return '';
+            if (x.kind === 'mora') return 'Mora';
+            if (!(x.capital > 0.004) && x.mora > 0.004) return 'Solo mora';
+            if (!ecLate(x)) return 'Por vencer';
+            return x.kind === 'fee' ? 'Vencida' : 'Vencido';
+        }
+        // Lo que llevan la impresion y el PDF, ya calculado. El telefono sale con sus ultimas 4 cifras (el papel pasa de mano en
+        // mano); la referencia es el lote y el ano y mes del corte; "pagar antes de" es el dia anterior al proximo cargo de mora
+        // (con regla de mora) o el vencimiento de la cuota que sigue en su plazo; "De inmediato" si todo ya vencio. La cuenta del
+        // banco es la favorita de Bancos y solo sale si este usuario ve Bancos (sin eso, el recuadro no sale).
+        function ecDocData(dd) {
+            const { r, debt, list, today } = dd;
+            const s = Store.get('settings') || {};
+            const rows = list.rows.filter(x => x.kind !== 'ajuste');
+            const late = rows.filter(x => ecLate(x) && x.capital > 0.004);
+            const upcoming = rows.filter(x => !ecLate(x) && x.capital > 0.004);
+            const owes = debt.total > 0.004;
+            const digits = String(r.phone || '').replace(/\D/g, '');
+            const unitRef = String(r.unit || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 12) || 'SINLOTE';
+            const next = owes ? sisdelNextMoraCharge(r.id) : null;
+            const lastDay = next ? (() => { const [y, m, d] = next.date.split('-').map(Number); return localDayKey(new Date(y, m - 1, d - 1, 12)); })() : '';
+            let payBy = '';
+            if (owes) {
+                if (next) payBy = ecDayText(lastDay);
+                else if (late.length) payBy = 'De inmediato';
+                else { const due = upcoming.map(x => x.dueDate).filter(Boolean).sort()[0]; payBy = due ? ecDayText(due) : 'De inmediato'; }
+            }
+            const lastPay = lastCashPayments().get(String(r.id));
+            let bank = null;
+            try {
+                const bd = bankData();
+                if (bd.api && bd.ready) {
+                    const favId = SisdelBancos.currentFavorite(bd.accounts, bd.favorites);
+                    const a = bd.accounts.find(x => x.id === favId && x.active !== false);
+                    if (a) {
+                        const type = a.accountType === 'otro' ? (a.accountTypeCustom || '') : (a.accountType || '');
+                        bank = { name: a.bankName || '', type: type ? type.charAt(0).toUpperCase() + type.slice(1) : '', number: a.accountNumber || '', holder: a.accountName || '' };
+                    }
+                }
+            } catch (e) { bank = null; }
+            const fee = SisdelCuotas.residentFee(s, r);
+            const n = (count, one, many) => `${count} ${count === 1 ? one : many}`;
+            return {
+                condo: s.name || 'OIKOS', cut: ecDayText(today), ref: unitRef + '-' + today.slice(0, 4) + today.slice(5, 7), payBy, owes,
+                name: r.name || '', unit: r.unit || '', fase: String(r.fase || '').trim().replace(/^fase\s*/i, ''),
+                phone: digits.length >= 4 ? '****-' + digits.slice(-4) : '', fee: fee > 0 ? formatMoney(fee) : '',
+                lastPay: lastPay ? `${formatMoney(lastPay.amount)} el ${ecDayText(localDayKey(lastPay.date))}` : '',
+                lines: [
+                    { label: `Cuota${late.length === 1 ? '' : 's'} vencida${late.length === 1 ? '' : 's'} (${late.length})`, value: formatMoney(debt.overdue || 0) },
+                    { label: `Cuota${upcoming.length === 1 ? '' : 's'} por vencer (${upcoming.length})`, value: formatMoney(debt.upcoming || 0) }
+                ].concat(dd.showMora ? [{ label: 'Mora a la fecha', value: formatMoney(debt.mora), red: debt.mora > 0.004 }] : [])
+                    .concat(debt.credit > 0.004 ? [{ label: 'Saldo a favor', value: formatMoney(debt.credit) }] : []),
+                total: formatMoney(owes ? debt.total : 0), count: n(late.length + upcoming.length, 'cuota', 'cuotas'),
+                nextText: next ? `Si paga a más tardar el ${ecLongDay(lastDay)} no se le carga más mora; el ${ecLongDay(next.date)} se cargarían ${formatMoney(next.amount)}.` : '',
+                bank, gen: new Date().toLocaleString('es-MX')
+            };
+        }
+        // Imprimir la vista con el diseno del estado de cuenta. Lo que escriben los usuarios (nombre, casa, fase, condominio,
+        // concepto de un cargo, datos del banco) se escapa: se escribe en una ventana nueva del mismo origen
         function printEcDue() {
             const dd = ecDue();
             if (!dd) return;
-            const { r, debt, list, showMora } = dd;
-            const s = Store.get('settings') || {};
-            const owes = debt.total > 0.004;
-            const box = (bg, border, color, label, value, sub, big) => `<div style="flex:${big ? 1.25 : 1};background:${bg};border:${big ? 2 : 1}px solid ${border};padding:12px;border-radius:10px;text-align:center"><p style="font-size:11px;font-weight:700;color:${color};margin:0;text-transform:uppercase">${label}</p><p style="font-size:${big ? 22 : 18}px;font-weight:800;color:${color};margin:4px 0 2px;white-space:nowrap">${value}</p><p style="font-size:10px;color:#64748b;margin:0">${sub}</p></div>`;
-            const boxes = box('#fffbeb', '#fde68a', '#92400e', 'Cuotas pendientes', formatMoney(debt.pending), ecEsc(ecDueCount(list)) + (debt.upcoming > 0 ? ` · por vencer ${formatMoney(debt.upcoming)}` : ''))
-                + (showMora ? box('#fffbeb', '#fde68a', '#92400e', '+ Mora', formatMoney(debt.mora), 'a hoy, de las cuotas vencidas') : '')
-                + (owes ? box('#ffe4e6', '#fb7185', '#9f1239', showMora ? '= Total que debe' : 'Total que debe', formatMoney(debt.total), `al ${ecDueDay(dd)}`, true)
-                    : box('#ecfdf5', '#6ee7b7', '#065f46', 'Al día', formatMoney(0), debt.credit > 0 ? 'Saldo a favor ' + formatMoney(debt.credit) : `al ${ecDueDay(dd)}`, true));
-            const creditCov = ecCreditCover(r);
-            const creditHtml = creditCov ? `<div class="ec-credit-print" style="background:#ecfdf5;border:1px solid #a7f3d0;padding:10px 14px;border-radius:10px;margin-bottom:16px;color:#065f46"><p style="margin:0;font-size:13px;font-weight:700">Saldo a favor <span style="white-space:nowrap">${formatMoney(creditCov.credit)}</span></p><p style="margin:3px 0 0;font-size:11px">${ecEsc(creditCoverText(creditCov))}</p></div>` : '';
-            const cell = 'padding:6px 10px;border-bottom:1px solid #e2e8f0;font-size:12px;white-space:nowrap';
-            const th = (txt, right) => `<th style="padding:7px 10px;text-align:${right ? 'right' : 'left'};font-size:11px;text-transform:uppercase;color:#475569;white-space:nowrap">${txt}</th>`;
-            const money = (n, extra) => `<td style="${cell};text-align:right;font-family:monospace${extra || ''}">${formatMoney(n)}</td>`;
-            const body = list.rows.map(x => {
+            const { r, list, showMora } = dd;
+            const k = ecDocData(dd);
+            const B = '#1E4E8C', N = '#102A43', G = '#52606D', LB = '#EAF2FB', BR = '#C9D6E3';
+            const lbl = `font-size:11px;font-weight:700;letter-spacing:1px;color:${B}`;
+            const cell = 'padding:7px 10px;font-size:12.5px;white-space:nowrap';
+            const th = (txt, right) => `<th style="padding:8px 10px;text-align:${right ? 'right' : 'left'};font-size:12px;font-weight:700;color:#fff;white-space:nowrap">${txt}</th>`;
+            const money = (n, extra) => `<td style="${cell};text-align:right${extra || ''}">${formatMoney(n)}</td>`;
+            const body = list.rows.map((x, i) => {
                 const paid = ecPaidPart(x);
-                return `<tr style="${ecLate(x) || x.kind === 'ajuste' ? '' : 'background:#fffbeb;'}"><td style="${cell};white-space:normal;font-weight:600">${ecEsc(x.label)}${paid ? `<span style="display:block;font-size:10px;font-weight:400;color:#64748b">${ecEsc(paid)}</span>` : ''}</td>${money(x.capital, showMora ? '' : ';font-weight:700')}${showMora ? money(x.mora, x.mora > 0 ? ';color:#be123c' : ';color:#94a3b8') + money(x.total, ';font-weight:700') : ''}</tr>`;
+                const st = ecRowState(x);
+                const stColor = /^Venc/.test(st) ? '#B42318' : st === 'Por vencer' ? '#8A5A00' : G;
+                return `<tr style="${i % 2 ? 'background:' + LB + ';' : ''}"><td style="${cell};white-space:normal">${ecEsc(x.label)}${paid ? `<span style="display:block;font-size:10.5px;color:${G}">${ecEsc(paid)}</span>` : ''}</td><td style="${cell};color:${stColor};font-weight:600">${ecEsc(st)}</td>${money(x.capital, showMora ? '' : ';font-weight:700')}${showMora ? money(x.mora) + money(x.total, ';font-weight:700') : ''}</tr>`;
             }).join('');
             const tableHtml = list.rows.length
-                ? `<table style="width:100%;border-collapse:collapse;margin-bottom:12px"><thead><tr style="background:#f1f5f9">${th('Cuota')}${th('Pendiente', true)}${showMora ? th('Mora', true) + th('Total', true) : ''}</tr></thead><tbody>${body}</tbody>
-                <tfoot><tr style="background:#e2e8f0;font-weight:700"><td style="${cell}">TOTAL <span style="font-size:11px;color:#475569">(${ecEsc(ecDueCount(list))})</span></td>${money(list.capital, showMora ? '' : ';color:#9f1239')}${showMora ? money(list.mora) + money(list.total, ';color:#9f1239') : ''}</tr></tfoot></table>`
-                : `<p style="background:#ecfdf5;border:1px solid #a7f3d0;color:#065f46;padding:16px;border-radius:10px;text-align:center;font-weight:700">No tiene cuotas pendientes de pago.</p>`;
-            const html = `<!DOCTYPE html><html><head><title>Estado de Cuenta - ${ecEsc(r.name)}</title><style>@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap');body{font-family:'Inter',sans-serif;margin:0;padding:30px;color:#1e293b}thead{display:table-header-group}tfoot{display:table-row-group}tr{page-break-inside:avoid}@media print{body{padding:16px}}</style></head><body>
-                <div style="background:#4f46e5;color:white;padding:16px 20px;border-radius:12px;margin-bottom:20px"><h1 style="margin:0;font-size:20px">ESTADO DE CUENTA</h1><p style="margin:4px 0 0;font-size:13px;opacity:.8">${ecEsc(s.name || 'OIKOS')}</p></div>
-                <div style="margin-bottom:16px"><h2 style="margin:0;font-size:18px">${ecEsc(r.unit)} - ${ecEsc(r.name)}</h2><p style="color:#64748b;font-size:13px;margin:4px 0">Cuotas pendientes de pago al ${ecDueDay(dd)}</p></div>
-                <div style="display:flex;gap:12px;margin-bottom:16px;align-items:stretch">${boxes}</div>
-                ${creditHtml}
+                ? `<table style="width:100%;border-collapse:collapse;border:1px solid ${BR};margin:0 0 14px"><thead><tr style="background:${B}">${th('Mes pendiente')}${th('Estado')}${th('Pendiente', true)}${showMora ? th('Mora', true) + th('Total', true) : ''}</tr></thead><tbody>${body}</tbody>
+                <tfoot><tr style="border-top:1.5px solid ${N};font-weight:800"><td style="${cell}" colspan="2">TOTAL (${ecEsc(k.count)})</td>${money(list.capital, ';font-weight:800')}${showMora ? money(list.mora, ';font-weight:800') + money(list.total, ';font-weight:800') : ''}</tr></tfoot></table>`
+                : `<p style="background:${LB};border:1px solid ${BR};color:${N};padding:16px;border-radius:6px;text-align:center;font-weight:700">No tiene cuotas pendientes de pago.</p>`;
+            const creditCov = ecCreditCover(r);
+            const creditHtml = creditCov ? `<div class="ec-credit-print" style="background:${LB};border:1px solid ${BR};padding:10px 14px;border-radius:6px;margin:0 0 14px;color:${N}"><p style="margin:0;font-size:13px;font-weight:700">Saldo a favor <span style="white-space:nowrap">${formatMoney(creditCov.credit)}</span></p><p style="margin:3px 0 0;font-size:11.5px">${ecEsc(creditCoverText(creditCov))}</p></div>` : '';
+            const field = (name, value) => value ? `<div><span style="color:${G}">${name}:</span> ${value}</div>` : '';
+            const lines = k.lines.map(l => `<div style="display:flex;justify-content:space-between;padding:2px 0"><span>${ecEsc(l.label)}</span><span style="white-space:nowrap${l.red ? ';color:#B42318;font-weight:600' : ''}">${l.value}</span></div>`).join('');
+            const bankHtml = k.bank ? `<div style="border:1px solid ${BR};border-radius:6px;padding:10px 14px"><div style="${lbl};margin-bottom:4px">DEPOSITE EN</div><div style="font-weight:700">${ecEsc([k.bank.name, k.bank.type].filter(Boolean).join(' · '))}</div>${k.bank.number ? `<div style="white-space:nowrap">Cuenta ${ecEsc(k.bank.number)}</div>` : ''}${k.bank.holder ? `<div style="color:${G};font-size:12px">${ecEsc(k.bank.holder)}</div>` : ''}</div>` : '';
+            const underline = (name) => `<div style="display:flex;align-items:flex-end;gap:6px"><span style="white-space:nowrap">${name}</span><span style="flex-grow:1;border-bottom:1px solid #7B8794;height:14px"></span></div>`;
+            const talonHtml = k.owes ? `<div style="page-break-inside:avoid;margin-top:22px">
+                <div style="display:flex;align-items:center;gap:10px;color:${G};font-size:12px;margin-bottom:10px"><div style="flex-grow:1;border-top:1.5px dashed #9AA5B1"></div><span>Corte aquí y entregue este talón con su pago</span><div style="width:60px;border-top:1.5px dashed #9AA5B1"></div></div>
+                <div style="border:1.5px solid ${N};border-radius:6px;display:grid;grid-template-columns:1.2fr 1fr 1.2fr">
+                <div style="padding:12px 14px;border-right:1px solid ${BR}"><div style="font-size:11px;font-weight:800;letter-spacing:2px;color:${B}">TALÓN DE PAGO</div><div style="font-weight:700;margin-top:3px">${ecEsc(k.condo)}</div><div style="margin-top:6px"><span style="color:${G}">Lote:</span> <b>${ecEsc(k.unit)}</b></div><div><span style="color:${G}">Nombre:</span> ${ecEsc(k.name)}</div><div><span style="color:${G}">Referencia:</span> ${ecEsc(k.ref)}</div></div>
+                <div style="padding:12px 14px;border-right:1px solid ${BR};background:${LB};display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center"><div style="font-size:11px;font-weight:700;letter-spacing:1px;color:${G}">TOTAL A PAGAR</div><div style="font-size:24px;font-weight:800;color:${N};white-space:nowrap">${k.total}</div><div style="font-size:12px;color:#6B4500;font-weight:600">${k.payBy === 'De inmediato' ? 'Pago inmediato' : 'Antes del ' + ecEsc(k.payBy)}</div></div>
+                <div style="padding:10px 14px;display:flex;flex-direction:column;gap:9px;font-size:12px;color:${G}">${underline('No. de boleta')}${underline('Monto pagado')}${underline('Fecha')}${underline('Recibido por')}</div>
+                </div></div>` : '';
+            const html = `<!DOCTYPE html><html><head><title>Estado de Cuenta - ${ecEsc(r.name)}</title><style>@import url('https://fonts.googleapis.com/css2?family=Public+Sans:wght@400;600;700;800&display=swap');@page{size:letter;margin:12mm}body{font-family:'Public Sans',Arial,sans-serif;margin:0;padding:24px;color:#1F2933;font-size:13px;line-height:1.45}thead{display:table-header-group}tfoot{display:table-row-group}tr{page-break-inside:avoid}@media print{body{padding:0}}</style></head><body>
+                <div style="display:flex;justify-content:space-between;align-items:stretch;gap:24px;margin-bottom:16px">
+                  <div style="display:flex;flex-direction:column;justify-content:center"><div style="font-size:23px;font-weight:800;color:${B}">${ecEsc(k.condo)}</div><div style="font-size:12px;color:${G}">Administración · Cuotas pendientes de pago al ${ecDueDay(dd)}</div></div>
+                  <div style="border:1.5px solid ${B};border-radius:6px;overflow:hidden;min-width:330px;flex-shrink:0">
+                    <div style="background:${B};color:#fff;font-size:13px;font-weight:700;letter-spacing:2.5px;text-align:center;padding:6px 0">ESTADO DE CUENTA</div>
+                    <div style="display:grid;grid-template-columns:repeat(3,1fr);text-align:center">
+                      <div style="padding:7px 6px;border-right:1px solid ${BR}"><div style="font-size:11px;color:${G}">Corte</div><div style="font-weight:700">${k.cut}</div></div>
+                      <div style="padding:7px 6px;border-right:1px solid ${BR}"><div style="font-size:11px;color:${G}">Referencia</div><div style="font-weight:700">${ecEsc(k.ref)}</div></div>
+                      <div style="padding:7px 6px;background:${k.owes ? '#FFF4DB' : LB}"><div style="font-size:11px;color:${k.owes ? '#8A5A00' : G}">${k.owes ? 'Pagar antes de' : 'Situación'}</div><div style="font-weight:800;color:${k.owes ? '#6B4500' : B}">${k.owes ? ecEsc(k.payBy) : 'Al día'}</div></div>
+                    </div>
+                  </div>
+                </div>
+                <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-bottom:16px">
+                  <div style="border:1px solid ${BR};border-radius:6px;padding:12px 16px"><div style="${lbl};margin-bottom:6px">DATOS DEL RESIDENTE</div><div style="font-size:16px;font-weight:700;color:${N}">${ecEsc(r.name)}</div>
+                    <div style="display:grid;grid-template-columns:1fr 1fr;gap:4px 12px;margin-top:6px">${field('Lote', '<b>' + ecEsc(k.unit) + '</b>')}${field('Fase', k.fase ? '<b>' + ecEsc(k.fase) + '</b>' : '')}${field('Teléfono', ecEsc(k.phone))}${field('Cuota', k.fee)}${k.lastPay ? `<div style="grid-column:span 2"><span style="color:${G}">Último pago:</span> ${ecEsc(k.lastPay)}</div>` : ''}</div></div>
+                  <div style="border:1px solid ${BR};border-radius:6px;overflow:hidden;display:flex;flex-direction:column"><div style="padding:12px 16px 6px"><div style="${lbl};margin-bottom:4px">RESUMEN DE SU CUENTA</div>${lines}</div>
+                    <div style="margin-top:auto;background:${B};color:#fff;padding:9px 16px;display:flex;justify-content:space-between;align-items:baseline"><span style="font-weight:700;letter-spacing:1px;font-size:12px">${k.owes ? 'TOTAL A PAGAR' : 'AL DÍA'}</span><span style="font-size:22px;font-weight:800;white-space:nowrap">${k.total}</span></div></div>
+                </div>
                 ${tableHtml}
-                <p style="font-size:14.3px;font-weight:700;color:#475569;margin:0 0 4px">${ecEsc(ecPayRequest())}</p>
-                ${ecDueNoteText(dd) ? `<p style="font-size:11px;color:#64748b;margin:0">${ecEsc(ecDueNoteText(dd))}</p>` : ''}
-                <p style="text-align:center;color:#94a3b8;font-size:11px;margin-top:24px">Generado el ${new Date().toLocaleString('es-MX')}</p>
+                ${creditHtml}
+                <div style="display:grid;grid-template-columns:${k.bank ? '1.3fr 1fr' : '1fr'};gap:16px;align-items:start">
+                  <div><p style="font-size:14.3px;font-weight:700;color:${N};margin:0 0 6px">${ecEsc(ecPayRequest())}</p>
+                    ${k.nextText ? `<p style="font-size:12px;color:#6B4500;margin:0 0 4px">${ecEsc(k.nextText)}</p>` : ''}
+                    ${ecDueNoteText(dd) ? `<p style="font-size:11.5px;color:${G};margin:0">${ecEsc(ecDueNoteText(dd))}</p>` : ''}</div>
+                  ${bankHtml}
+                </div>
+                <p style="color:${G};font-size:11px;margin:14px 0 0">Generado el ${k.gen} · garita.app</p>
+                ${talonHtml}
             </body></html>`;
-            const w = window.open('', '_blank', 'width=800,height=600');
+            const w = window.open('', '_blank', 'width=860,height=700');
             w.document.write(html); w.document.close();
             setTimeout(() => { w.print(); }, 500);
         }
@@ -13757,93 +13852,175 @@
             showToast('PDF de Estado de Cuenta generado.');
         }
         // SISDEL (2026-11-30): el documento jsPDF de la vista, sin guardarlo: lo descarga downloadEcDuePDF y lo manda por WhatsApp el
-        // estado de cuenta en PDF de Mensajes (remEstadoPdfOf)
+        // estado de cuenta en PDF de Mensajes (remEstadoPdfOf). Desde el 2026-12-02 con el diseno del estado de cuenta (carta, azul)
         function buildEcDuePdf(dd) {
-            const { r, debt, list, showMora } = dd;
-            const s = Store.get('settings') || {};
+            const { r, list, showMora } = dd;
+            const k = ecDocData(dd);
             const L = (v) => (typeof SisdelReportExport !== 'undefined' ? SisdelReportExport.latin1(v) : String(v == null ? '' : v));
             const { jsPDF } = window.jspdf;
-            const doc = new jsPDF();
-            doc.setFillColor(79, 70, 229); doc.rect(0, 0, 210, 28, 'F');
-            doc.setTextColor(255, 255, 255); doc.setFontSize(18); doc.setFont('helvetica', 'bold');
-            doc.text('ESTADO DE CUENTA', 14, 13);
-            doc.setFontSize(10); doc.setFont('helvetica', 'normal');
-            doc.text(L(s.name || 'OIKOS'), 14, 21);
-            doc.setFontSize(9);
-            const gen = 'Generado: ' + new Date().toLocaleString('es-MX');
-            doc.text(gen, 210 - 14 - doc.getTextWidth(gen), 21);
-            doc.setTextColor(30, 30, 50); doc.setFontSize(13); doc.setFont('helvetica', 'bold');
-            doc.text(L(r.unit + ' - ' + r.name), 14, 40);
-            doc.setFontSize(10); doc.setFont('helvetica', 'normal'); doc.setTextColor(100, 116, 139);
-            doc.text(L('Cuotas pendientes de pago al ' + ecDueDay(dd)), 14, 47);
-            // Las cifras grandes: cuotas pendientes (+ mora) = total que debe (o al dia)
-            let y = 52;
-            const owes = debt.total > 0.004;
-            const cards = [{ title: 'CUOTAS PENDIENTES', value: formatMoney(debt.pending), sub: ecDueCount(list) + (debt.upcoming > 0 ? ' · por vencer ' + formatMoney(debt.upcoming) : ''), fill: [255, 251, 235], color: [146, 64, 14] }];
-            if (showMora) cards.push({ title: '+ MORA', value: formatMoney(debt.mora), sub: 'a hoy, de las cuotas vencidas', fill: [255, 251, 235], color: [146, 64, 14] });
-            cards.push(owes
-                ? { title: showMora ? '= TOTAL QUE DEBE' : 'TOTAL QUE DEBE', value: formatMoney(debt.total), sub: 'al ' + ecDueDay(dd), fill: [255, 228, 230], color: [159, 18, 57], border: [251, 113, 133], big: true }
-                : { title: 'AL DIA', value: formatMoney(0), sub: debt.credit > 0 ? 'Saldo a favor ' + formatMoney(debt.credit) : 'al ' + ecDueDay(dd), fill: [236, 253, 245], color: [6, 95, 70], border: [110, 231, 183], big: true });
-            const gap = 8;
-            const width = (182 - gap * (cards.length - 1)) / cards.length;
-            cards.forEach((c, i) => {
-                const x = 14 + i * (width + gap);
-                doc.setFillColor(...c.fill);
-                if (c.border) { doc.setDrawColor(...c.border); doc.setLineWidth(0.6); doc.roundedRect(x, y, width, 25, 2, 2, 'FD'); doc.setDrawColor(0); doc.setLineWidth(0.2); }
-                else doc.roundedRect(x, y, width, 25, 2, 2, 'F');
-                doc.setFont('helvetica', 'bold'); doc.setFontSize(7); doc.setTextColor(...c.color);
-                doc.text(L(c.title), x + 3, y + 6);
-                doc.setFontSize(c.big ? 15 : 12); doc.text(c.value, x + 3, y + 15);
-                doc.setFont('helvetica', 'normal'); doc.setFontSize(6.5); doc.setTextColor(100, 116, 139);
-                doc.text(doc.splitTextToSize(L(c.sub), width - 6).slice(0, 2), x + 3, y + 20);   // en dos lineas si no cabe en la caja
+            const doc = new jsPDF({ format: 'letter' });
+            const W = doc.internal.pageSize.getWidth(), H = doc.internal.pageSize.getHeight();
+            const M = 14, CW = W - 2 * M;
+            const BLUE = [30, 78, 140], NAVY = [16, 42, 67], GREY = [82, 96, 109], LIGHT = [234, 242, 251], LINE = [201, 214, 227], RED = [180, 35, 24], AMBER = [138, 90, 0], AMBERBG = [255, 244, 219], AMBERDK = [107, 69, 0], WHITE = [255, 255, 255];
+            const font = (style, size, color) => { doc.setFont('helvetica', style); doc.setFontSize(size); doc.setTextColor(...color); };
+            const spaced = (text, cx, yy, space) => { const t = L(text); const w = doc.getTextWidth(t) + space * (t.length - 1); doc.text(t, cx - w / 2, yy, { charSpace: space }); };
+            const fit = (text, width) => { const t = L(text); return doc.splitTextToSize(t, width)[0] + (doc.getTextWidth(t) > width ? '...' : ''); };
+            // Encabezado: el condominio y el recuadro ESTADO DE CUENTA (corte, referencia, pagar antes de)
+            let y = 14;
+            const boxW = 98, boxX = W - M - boxW, boxH = 20;
+            font('bold', 15, BLUE);
+            const condoLines = doc.splitTextToSize(L(k.condo), boxX - M - 6).slice(0, 2);
+            doc.text(condoLines, M, y + 7);
+            font('normal', 8, GREY);
+            doc.text(L('Administración · Cuotas pendientes de pago al ' + ecDueDay(dd)), M, y + 7 + condoLines.length * 6, { maxWidth: boxX - M - 6 });
+            doc.setFillColor(...BLUE); doc.rect(boxX, y, boxW, 7, 'F');
+            font('bold', 9, WHITE); spaced('ESTADO DE CUENTA', boxX + boxW / 2, y + 4.9, 0.8);
+            const cw = boxW / 3;
+            doc.setFillColor(...(k.owes ? AMBERBG : LIGHT)); doc.rect(boxX + 2 * cw, y + 7, cw, boxH - 7, 'F');
+            [['Corte', k.cut], ['Referencia', k.ref], [k.owes ? 'Pagar antes de' : 'Situación', k.owes ? k.payBy : 'Al día']].forEach(([label, value], i) => {
+                const cx = boxX + cw * i + cw / 2;
+                const warn = i === 2 && k.owes;
+                font('normal', 7, warn ? AMBER : GREY); doc.text(L(label), cx, y + 11.5, { align: 'center' });
+                font('bold', 9, warn ? AMBERDK : i === 2 ? BLUE : NAVY); doc.text(fit(value, cw - 3), cx, y + 16.5, { align: 'center' });
             });
-            y += 31;
-            const creditCov = ecCreditCover(r);
-            if (creditCov) {
-                doc.setFont('helvetica', 'normal'); doc.setFontSize(8);
-                const lines = doc.splitTextToSize(L(creditCoverText(creditCov)), 174);
-                const h = 10 + lines.length * 3.6;
-                doc.setFillColor(236, 253, 245); doc.setDrawColor(167, 243, 208); doc.setLineWidth(0.4); doc.roundedRect(14, y, 182, h, 2, 2, 'FD');
-                doc.setDrawColor(0); doc.setLineWidth(0.2);
-                doc.setFont('helvetica', 'bold'); doc.setFontSize(9); doc.setTextColor(6, 95, 70);
-                doc.text(L('Saldo a favor ' + formatMoney(creditCov.credit)), 18, y + 6);
-                doc.setFont('helvetica', 'normal'); doc.setFontSize(8);
-                doc.text(lines, 18, y + 10.5);
-                y += h + 5;
-            }
+            doc.setDrawColor(...LINE); doc.setLineWidth(0.2);
+            doc.line(boxX + cw, y + 7, boxX + cw, y + boxH); doc.line(boxX + 2 * cw, y + 7, boxX + 2 * cw, y + boxH);
+            doc.setDrawColor(...BLUE); doc.setLineWidth(0.5); doc.roundedRect(boxX, y, boxW, boxH, 1.2, 1.2, 'S');
+            y += boxH + 7;
+            // Datos del residente y resumen de su cuenta
+            const half = (CW - 6) / 2, rx = M + half + 6;
+            font('bold', 11, NAVY);
+            const nameLines = doc.splitTextToSize(L(k.name), half - 10).slice(0, 2);
+            const facts = [['Lote', k.unit], ['Fase', k.fase], ['Teléfono', k.phone], ['Cuota', k.fee]].filter(f => f[1]);
+            const leftH = 9 + nameLines.length * 5 + Math.ceil(facts.length / 2) * 5 + (k.lastPay ? 5 : 0) + 3;
+            const rightH = 9 + k.lines.length * 5 + 12;
+            const cardH = Math.max(leftH, rightH, 34);
+            doc.setDrawColor(...LINE); doc.setLineWidth(0.3);
+            doc.roundedRect(M, y, half, cardH, 1.2, 1.2, 'S');
+            font('bold', 7.5, BLUE); doc.text('DATOS DEL RESIDENTE', M + 5, y + 6, { charSpace: 0.5 });
+            font('bold', 11, NAVY); doc.text(nameLines, M + 5, y + 12);
+            let fy = y + 12 + nameLines.length * 5;
+            facts.forEach((f, i) => {
+                const fx = M + 5 + (i % 2) * (half / 2 - 2);
+                font('normal', 8.5, GREY); doc.text(L(f[0] + ':'), fx, fy);
+                font(f[0] === 'Lote' || f[0] === 'Fase' ? 'bold' : 'normal', 8.5, NAVY); doc.text(fit(f[1], half / 2 - 18), fx + doc.getTextWidth(L(f[0] + ': ')) + 0.5, fy);
+                if (i % 2 === 1 || i === facts.length - 1) fy += 5;
+            });
+            if (k.lastPay) { font('normal', 8.5, GREY); doc.text(L('Último pago:'), M + 5, fy); font('normal', 8.5, NAVY); doc.text(L(k.lastPay), M + 5 + doc.getTextWidth(L('Último pago: ')) + 0.5, fy); }
+            doc.setDrawColor(...LINE); doc.roundedRect(rx, y, half, cardH, 1.2, 1.2, 'S');
+            font('bold', 7.5, BLUE); doc.text('RESUMEN DE SU CUENTA', rx + 5, y + 6, { charSpace: 0.5 });
+            k.lines.forEach((l, i) => {
+                font('normal', 9, NAVY); doc.text(L(l.label), rx + 5, y + 12 + i * 5);
+                font(l.red ? 'bold' : 'normal', 9, l.red ? RED : NAVY); doc.text(l.value, rx + half - 5, y + 12 + i * 5, { align: 'right' });
+            });
+            doc.setFillColor(...BLUE); doc.rect(rx + 0.15, y + cardH - 10, half - 0.3, 9.85, 'F');
+            font('bold', 8, WHITE); doc.text(k.owes ? 'TOTAL A PAGAR' : L('AL DÍA'), rx + 5, y + cardH - 3.8, { charSpace: 0.5 });
+            font('bold', 13, WHITE); doc.text(k.total, rx + half - 5, y + cardH - 3.4, { align: 'right' });
+            y += cardH + 6;
+            // La tabla de lo pendiente: "Pendiente de pago septiembre 2026", su estado y lo que falta
             if (list.rows.length) {
-                const t = ecDueTable(dd, false);
-                const amountCols = showMora ? [1, 2, 3] : [1];
-                const columnStyles = {};
+                const head = showMora ? ['Mes pendiente', 'Estado', 'Pendiente', 'Mora', 'Total'] : ['Mes pendiente', 'Estado', 'Pendiente'];
+                const amountCols = showMora ? [2, 3, 4] : [2];
+                const bodyRows = list.rows.map(x => { const p = ecPaidPart(x); const label = x.label + (p ? ' (' + p + ')' : ''); return showMora ? [label, ecRowState(x), formatMoney(x.capital), formatMoney(x.mora), formatMoney(x.total)] : [label, ecRowState(x), formatMoney(x.capital)]; });
+                const foot = showMora ? ['TOTAL (' + k.count + ')', '', formatMoney(list.capital), formatMoney(list.mora), formatMoney(list.total)] : ['TOTAL (' + k.count + ')', '', formatMoney(list.capital)];
+                const columnStyles = { 1: { cellWidth: 24 } };
                 amountCols.forEach(i => { columnStyles[i] = { halign: 'right', cellWidth: 'wrap' }; });
                 columnStyles[amountCols[amountCols.length - 1]].fontStyle = 'bold';
                 doc.autoTable({
-                    startY: y, head: [t.headers], body: t.rows.map(row => row.map(L)), foot: [t.total.map(L)], showFoot: 'lastPage', theme: 'striped',
-                    headStyles: { fillColor: [79, 70, 229], fontSize: 8 }, bodyStyles: { fontSize: 8 },
-                    footStyles: { fillColor: [226, 232, 240], textColor: [30, 41, 59], fontSize: 9 },
-                    // Los montos y el vencimiento no se parten en dos lineas; la cuota se lleva el resto del ancho
-                    columnStyles,
+                    startY: y, margin: { left: M, right: M, bottom: 16 }, head: [head.map(L)], body: bodyRows.map(row => row.map(L)), foot: [foot.map(L)], showFoot: 'lastPage', theme: 'plain',
+                    headStyles: { fillColor: BLUE, textColor: WHITE, fontStyle: 'bold', fontSize: 8.5 }, bodyStyles: { fontSize: 8.5, textColor: [31, 41, 51], lineColor: LINE, lineWidth: { bottom: 0.1 } },
+                    alternateRowStyles: { fillColor: LIGHT }, footStyles: { fillColor: [220, 231, 244], textColor: NAVY, fontStyle: 'bold', fontSize: 9 },
+                    columnStyles, tableLineColor: LINE, tableLineWidth: 0.2,
                     didParseCell: (data) => {
                         if ((data.section === 'head' || data.section === 'foot') && amountCols.includes(data.column.index)) data.cell.styles.halign = 'right';
-                        const row = data.section === 'body' ? list.rows[data.row.index] : null;
-                        if (row && !ecLate(row) && row.kind !== 'ajuste') data.cell.styles.fillColor = [255, 251, 235];
+                        if (data.section === 'body' && data.column.index === 1) {
+                            const st = String(data.cell.raw || '');
+                            data.cell.styles.textColor = /^Venc/.test(st) ? RED : st === 'Por vencer' ? AMBER : GREY;
+                            data.cell.styles.fontStyle = 'bold';
+                        }
                     }
                 });
                 y = doc.lastAutoTable.finalY + 6;
             } else {
-                doc.setFont('helvetica', 'bold'); doc.setFontSize(11); doc.setTextColor(6, 95, 70);
-                doc.text('No tiene cuotas pendientes de pago.', 14, y + 6);
+                font('bold', 11, NAVY);
+                doc.text('No tiene cuotas pendientes de pago.', M, y + 6);
                 y += 12;
             }
-            if (y > 275) { doc.addPage(); y = 20; }
-            // El pedido de pagar a tiempo: 30 % mas grande que la nota (7 -> 9.1) y en negrita
-            doc.setFont('helvetica', 'bold'); doc.setFontSize(9.1); doc.setTextColor(71, 85, 105);
-            const payLines = doc.splitTextToSize(L(ecPayRequest()), 182);
-            doc.text(payLines, 14, y);
-            y += payLines.length * 4.2 + 1;
-            if (ecDueNoteText(dd)) {
-                doc.setFont('helvetica', 'normal'); doc.setFontSize(7); doc.setTextColor(100, 116, 139);
-                doc.text(doc.splitTextToSize(L(ecDueNoteText(dd)), 182), 14, y);
+            const creditCov = ecCreditCover(r);
+            if (creditCov) {
+                font('normal', 8, NAVY);
+                const lines = doc.splitTextToSize(L(creditCoverText(creditCov)), CW - 8);
+                const h = 10 + lines.length * 3.6;
+                if (y + h > H - 20) { doc.addPage(); y = 18; }
+                doc.setFillColor(...LIGHT); doc.setDrawColor(...LINE); doc.setLineWidth(0.3); doc.roundedRect(M, y, CW, h, 1.2, 1.2, 'FD');
+                font('bold', 9, NAVY); doc.text(L('Saldo a favor ' + formatMoney(creditCov.credit)), M + 4, y + 6);
+                font('normal', 8, NAVY); doc.text(lines, M + 4, y + 10.5);
+                y += h + 5;
+            }
+            // El pedido de pagar a tiempo (30 % mas grande que la nota y en negrita), el aviso del proximo cargo de mora, la nota de
+            // la mora y, a la derecha, la cuenta del banco
+            const textW = k.bank ? CW * 0.58 : CW;
+            doc.setFont('helvetica', 'bold'); doc.setFontSize(9.1); doc.setTextColor(...NAVY);
+            const payLines = doc.splitTextToSize(L(ecPayRequest()), textW);
+            const nextLines = k.nextText ? (doc.setFont('helvetica', 'normal'), doc.setFontSize(8), doc.splitTextToSize(L(k.nextText), textW)) : [];
+            const noteLines = ecDueNoteText(dd) ? (doc.setFont('helvetica', 'normal'), doc.setFontSize(7.5), doc.splitTextToSize(L(ecDueNoteText(dd)), textW)) : [];
+            const notesH = payLines.length * 4.2 + nextLines.length * 3.6 + noteLines.length * 3.3 + 4;
+            if (y + Math.max(notesH, k.bank ? 26 : 0) > H - 16) { doc.addPage(); y = 18; }
+            let ny = y + 3;
+            doc.setFont('helvetica', 'bold'); doc.setFontSize(9.1); doc.setTextColor(...NAVY);
+            doc.text(payLines, M, ny); ny += payLines.length * 4.2 + 1;
+            if (nextLines.length) { font('normal', 8, AMBERDK); doc.text(nextLines, M, ny); ny += nextLines.length * 3.6 + 1; }
+            if (noteLines.length) { font('normal', 7.5, GREY); doc.text(noteLines, M, ny); ny += noteLines.length * 3.3; }
+            if (k.bank) {
+                const bx = M + textW + 6, bw = CW - textW - 6;
+                doc.setDrawColor(...LINE); doc.setLineWidth(0.3); doc.roundedRect(bx, y, bw, 24, 1.2, 1.2, 'S');
+                font('bold', 7.5, BLUE); doc.text('DEPOSITE EN', bx + 4, y + 6, { charSpace: 0.5 });
+                font('bold', 9, NAVY); doc.text(fit([k.bank.name, k.bank.type].filter(Boolean).join(' · '), bw - 8), bx + 4, y + 11.5);
+                font('normal', 9, NAVY); if (k.bank.number) doc.text(fit('Cuenta ' + k.bank.number, bw - 8), bx + 4, y + 16.5);
+                font('normal', 8, GREY); if (k.bank.holder) doc.text(fit(k.bank.holder, bw - 8), bx + 4, y + 21);
+                ny = Math.max(ny, y + 24);
+            }
+            y = ny + 4;
+            // El talon de pago (solo si debe), abajo de la ultima hoja: se corta y se entrega con el pago
+            if (k.owes) {
+                const slipH = 34, slipY = H - 14 - slipH;
+                if (y > slipY - 12) doc.addPage();
+                doc.setDrawColor(154, 165, 177); doc.setLineWidth(0.3); doc.setLineDashPattern([1.5, 1.2], 0);
+                font('normal', 7.5, GREY);
+                const cutText = L('Corte aquí y entregue este talón con su pago');
+                const ctw = doc.getTextWidth(cutText);
+                const cx2 = W - M - 16 - ctw;
+                doc.line(M, slipY - 6, cx2 - 3, slipY - 6); doc.line(W - M - 13, slipY - 6, W - M, slipY - 6);
+                doc.setLineDashPattern([], 0);
+                doc.text(cutText, cx2, slipY - 5);
+                const c1 = CW * 0.38, c2 = CW * 0.27, c3 = CW - c1 - c2;
+                doc.setFillColor(...LIGHT); doc.rect(M + c1, slipY, c2, slipH, 'F');
+                doc.setDrawColor(...LINE); doc.setLineWidth(0.2); doc.line(M + c1, slipY, M + c1, slipY + slipH); doc.line(M + c1 + c2, slipY, M + c1 + c2, slipY + slipH);
+                doc.setDrawColor(...NAVY); doc.setLineWidth(0.5); doc.roundedRect(M, slipY, CW, slipH, 1.2, 1.2, 'S');
+                font('bold', 7.5, BLUE); doc.text(L('TALÓN DE PAGO'), M + 4, slipY + 6, { charSpace: 1 });
+                font('bold', 9, NAVY); doc.text(fit(k.condo, c1 - 8), M + 4, slipY + 11);
+                [['Lote', k.unit], ['Nombre', k.name], ['Referencia', k.ref]].forEach((f, i) => {
+                    font('normal', 8.5, GREY); doc.text(L(f[0] + ':'), M + 4, slipY + 18 + i * 5);
+                    font(f[0] === 'Lote' ? 'bold' : 'normal', 8.5, NAVY); doc.text(fit(f[1], c1 - 10 - doc.getTextWidth(L(f[0] + ': '))), M + 4 + doc.getTextWidth(L(f[0] + ': ')) + 0.5, slipY + 18 + i * 5);
+                });
+                const mid = M + c1 + c2 / 2;
+                font('bold', 7.5, GREY); doc.text('TOTAL A PAGAR', mid, slipY + 11, { align: 'center' });
+                font('bold', 16, NAVY); doc.text(k.total, mid, slipY + 19.5, { align: 'center' });
+                font('bold', 8, AMBERDK); doc.text(L(k.payBy === 'De inmediato' ? 'Pago inmediato' : 'Antes del ' + k.payBy), mid, slipY + 25.5, { align: 'center' });
+                const lx = M + c1 + c2 + 4, lw = c3 - 8;
+                ['No. de boleta', 'Monto pagado', 'Fecha', 'Recibido por'].forEach((name, i) => {
+                    const ly = slipY + 8 + i * 7;
+                    font('normal', 8, GREY); doc.text(name, lx, ly);
+                    doc.setDrawColor(123, 135, 148); doc.setLineWidth(0.2); doc.line(lx + doc.getTextWidth(name) + 2, ly + 0.5, lx + lw, ly + 0.5);
+                });
+            }
+            // Pie de cada hoja: cuando se genero y la pagina
+            const pages = doc.getNumberOfPages();
+            for (let i = 1; i <= pages; i++) {
+                doc.setPage(i);
+                font('normal', 7, GREY);
+                doc.text(L('Generado el ' + k.gen + ' · garita.app'), M, H - 6);
+                doc.text(L('Página ' + i + ' de ' + pages), W - M, H - 6, { align: 'right' });
             }
             return doc;
         }

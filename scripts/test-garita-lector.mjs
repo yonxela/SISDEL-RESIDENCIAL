@@ -74,7 +74,7 @@ async function run() {
         record('y el reloj avanza solo', (await page.evaluate(`document.getElementById('cgClock').textContent`)) !== head.clock);
         let card = await cardInfo();
         record('el anillo dice LISTO PARA LEER, el escaner esta ACTIVO y la barra de arriba dice "Lector listo", sin nada guardado todavia',
-            card.shown && card.ringTitle === 'LISTO PARA LEER' && !/\b(off|nofocus)\b/.test(card.ring) && card.title === 'Escáner manual ACTIVO' && card.chip === 'Lector listo' && /sin tocar ninguna casilla/.test(card.hint) && card.cfgBtn && card.sw === 'true' && card.pref === null, JSON.stringify(card));
+            card.shown && card.ringTitle === 'LISTO PARA LEER' && !/\b(off|nofocus)\b/.test(card.ring) && card.title === 'Escáner manual ACTIVO' && card.chip === 'Lector listo' && /esté donde esté el cursor/.test(card.hint) && card.cfgBtn && card.sw === 'true' && card.pref === null, JSON.stringify(card));
         const chips = await page.evaluate(`({ lastReads: document.getElementById('lastReads').innerText, tablaVacia: getComputedStyle(document.getElementById('historyEmptyState')).display !== 'none', camara: getComputedStyle(document.getElementById('chipCamara')).display !== 'none' ? document.getElementById('chipCamaraText').textContent : '' })`);
         record('antes de leer: sin lecturas, sin accesos y la camara dice lo que sabe (no inventa que esta en linea)', /Todavía no hay lecturas/.test(chips.lastReads) && chips.tablaVacia && !/en línea/i.test(chips.camara), JSON.stringify(chips));
 
@@ -251,6 +251,53 @@ async function run() {
         equal('escribir la clave despacio (160 ms por letra) y Enter sigue siendo "codigo escrito": la ventana de siempre, sin la tarjeta del escaner', [(await overlay()).open, (await all()).length], [false, 10]);
         await page.evaluate(`document.getElementById('btnCloseResult').click()`);
         await page.evaluate(`document.getElementById('bigStatusScreen').classList.add('hide-splash'); true`);
+
+        // 2026-12-02: en otra maquina solo leia con el cursor en la casilla de busqueda y varios QR salieron "INVALIDO"
+        console.log('\nUn lector lento o que se traba, con el cursor en cualquier parte');
+        const closeAll = async () => { await page.evaluate(`(() => { if (${overlayOpen}) document.getElementById('lectorOverlay').click(); document.getElementById('btnCloseResult').click(); document.getElementById('bigStatusScreen').classList.add('hide-splash'); return true; })()`); await sleep(500); };
+        await sleep(3300);
+        await unfocus();
+        await burst('ZZZZ8881', 120);
+        await waitName('Código no registrado');
+        ov = await overlay();
+        record('un lector LENTO (120 ms por letra) con el cursor fuera de las casillas se lee igual: sale la tarjeta con lo leido', ov.word === 'NO REGISTRADO' && ov.plate === 'ZZZZ8881' && !ov.modalResult, JSON.stringify(ov));
+        await closeAll();
+        await page.evaluate(`document.getElementById('btnManualCheck').focus()`);
+        await burst('ZZZZ8882', 120);
+        await waitName('Código no registrado');
+        ov = await overlay();
+        record('con el boton Verificar con el foco tambien se lee, y su Enter no envia la busqueda (no sale "INVÁLIDO")', ov.plate === 'ZZZZ8882' && !ov.modalResult && !ov.bigStatus, JSON.stringify(ov));
+        await closeAll();
+        await page.evaluate(`(() => { const i = document.getElementById('manualCode'); i.value = ''; i.focus(); return true; })()`);
+        await burst('ZZZZ', 6, null);
+        await sleep(300);
+        await burst('8883', 6);
+        await waitName('Código no registrado');
+        ov = await overlay();
+        record('un lector que se traba 300 ms en medio del codigo, en la casilla de busqueda: la lectura llega entera y la casilla queda vacia', ov.plate === 'ZZZZ8883' && (await page.evaluate(`document.getElementById('manualCode').value`)) === '' && !ov.bigStatus, JSON.stringify(ov));
+        await closeAll();
+        await unfocus();
+        await burst('garita.app/panico.html?c=x', 3);
+        await waitName('QR del botón de pánico');
+        ov = await overlay();
+        record('el QR del boton de panico de un vecino dice que no es un marbete (no "no registrado")', ov.word === 'NO ES UN MARBETE' && ov.tone === 'bad', JSON.stringify(ov));
+        await closeAll();
+        await page.evaluate(`(() => { const i = document.getElementById('manualCode'); i.value = ''; i.focus(); return true; })()`);
+        await burst('MARTEST3', 110);
+        await page.waitFor(`getComputedStyle(document.getElementById('modalResult')).display !== 'none' && /María Rodríguez/.test(document.getElementById('resultInfo').textContent)`, 'el marbete leido despacio en la casilla', 20000);
+        record('un lector lento en la casilla de busqueda va por la busqueda manual, que si encuentra el marbete (antes salia "INVÁLIDO")', true);
+        await closeAll();
+        await page.evaluate(`(() => { const i = document.getElementById('manualCode'); i.value = 'MARAB12XYMARTEST3'; i.focus(); document.getElementById('formManual').requestSubmit(); return true; })()`);
+        await page.waitFor(`getComputedStyle(document.getElementById('modalResult')).display !== 'none' && /María Rodríguez/.test(document.getElementById('resultInfo').textContent)`, 'el marbete con lo de antes pegado', 20000);
+        record('si en la casilla quedo lo de una lectura anterior pegado al marbete, la busqueda manual igual encuentra el marbete', true);
+        await closeAll();
+        await page.evaluate(`(() => { const i = document.getElementById('manualCode'); i.value = 'ZZZZ7777'; i.focus(); document.getElementById('formManual').requestSubmit(); return true; })()`);
+        await page.waitFor(`!document.getElementById('bigStatusScreen').classList.contains('hide-splash') && /INVÁLIDO/.test(document.getElementById('bigStatusTitle').textContent)`, 'el aviso de codigo invalido', 20000);
+        const inv = await page.evaluate(`({ sub: document.getElementById('bigStatusSubtitle').textContent, sel: (() => { const i = document.getElementById('manualCode'); return [i.selectionStart, i.selectionEnd, i.value.length]; })() })`);
+        record('un codigo escrito que no existe dice lo que se leyo y deja la casilla seleccionada (la siguiente lectura no se le pega)', inv.sub === 'No registrado: ZZZZ7777' && inv.sel[0] === 0 && inv.sel[1] === inv.sel[2] && inv.sel[2] === 8, JSON.stringify(inv));
+        await closeAll();
+        await page.evaluate(`(() => { document.getElementById('manualCode').value = ''; return true; })()`);
+        equal('ninguna de estas pruebas registro un acceso', (await all()).length, 10);
 
         console.log('\nLo que no alcanzo a guardarse se guarda al abrir la garita otra vez');
         await sleep(3300);

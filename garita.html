@@ -441,7 +441,7 @@
     <script src="firebase-client.js?v=20260929"></script>
     <script src="privilegios.js?v=20261202a"></script>
     <script src="accesos.js?v=20261123c"></script>
-    <script src="lector-codigos.js?v=20261123a"></script>
+    <script src="lector-codigos.js?v=20261202a"></script>
     <script src="sisdel-core.js?v=20261202a"></script>
     <script src="rondas-core.js?v=20261125a"></script>
     <script src="sirena.js?v=20261125c"></script>
@@ -1029,16 +1029,23 @@
                     }
                 }
                 SISDEL.showToast('El código no es válido o no pertenece a este condominio', 'error');
-                showBigStatusScreen('error', 'INVÁLIDO', 'No registrado');
+                // Se ve lo que se leyo (sirve para saber si fue otro QR o si el lector cambio letras) y la casilla queda seleccionada:
+                // lo siguiente que se escriba o se lea la reemplaza en lugar de pegarse a lo de antes (asi un error no arrastra a los demas)
+                showBigStatusScreen('error', 'INVÁLIDO', `No registrado: ${code}`);   // textContent: no hace falta escapar
+                const input = document.getElementById('manualCode');
+                if (input && document.activeElement === input) input.select();
                 return null;
             }
 
             // --- Manual Verification Submit ---
+            // Lo escrito se limpia igual que una lectura del escaner (mayusculas, sin espacios ni caracteres de control) y se prueba
+            // tambien con los simbolos que cambia un teclado de otro idioma y con el marbete o pase que venga metido entre otras letras
             document.getElementById('formManual').addEventListener('submit', async (e) => {
                 e.preventDefault();
-                const code = document.getElementById('manualCode').value.trim();
+                const raw = document.getElementById('manualCode').value;
+                const n = window.SisdelLector ? SisdelLector.normalize(raw) : { code: raw.trim(), alternatives: [] };
                 accessVia = 'codigo';
-                await processCode(code);
+                await processCode(n.code, n.alternatives);
             });
 
             // --- QR Scanner ---
@@ -1149,7 +1156,7 @@
                 };
                 const HINTS = {
                     off: 'El escáner manual está apagado: no lee nada hasta que se active en Configuración.',
-                    ready: 'Al leer un marbete, un pase o una clave se muestra la tarjeta y queda listo para el siguiente, sin tocar ninguna casilla. Lo que se escribe en los demás campos no se toca.',
+                    ready: 'Al leer un marbete, un pase o una clave se muestra la tarjeta y queda listo para el siguiente, esté donde esté el cursor (también en la casilla de búsqueda).',
                     testing: 'Está probando el lector: las lecturas se muestran en la ventana de prueba y no se registra ningún ingreso.',
                     nofocus: 'El lector escribe en la ventana que esté activa y esta no lo está: haga clic en esta página para que reciba las lecturas.'
                 };
@@ -1301,6 +1308,8 @@
                 async function buildModel(found, scan) {
                     const base = { code: scan.code, rec: null, canFlip: false, plate: '', info: '' };
                     const bad = (word, name, info, plate, long) => ({ ...base, tone: 'bad', icon: '✕', word, long: !!long, name, plate: plate || '', info });
+                    // El QR del boton de panico de un vecino (pegado en la puerta o el carro) no es un marbete: se dice asi para que no parezca un marbete malo
+                    if (!found && scan.panic) return bad('NO ES UN MARBETE', 'QR del botón de pánico', 'Este código es el del botón de pánico de un vecino y no sirve para entrar. Pida el marbete del vehículo, el pase de la visita o la clave del vecino.', '', true);
                     if (!found) return bad('NO REGISTRADO', 'Código no registrado', 'El código no es válido o no pertenece a este condominio.', scan.raw || scan.code, true);
                     const { obj, type } = found;
                     if (type === 'vehicle') {
@@ -1368,18 +1377,42 @@
                             if (found) break;
                         }
                         showCard(await buildModel(found, scan));
+                        if (!found) lectorDiag('no-registrado', scan);
                     } finally {
                         reading = false;
                         paintLector(`Última lectura: ${scan.code} a las ${clock(now)}: ${found ? KIND[found.type] : 'no registrado'}.`);
                     }
                 }
+                // Diagnostico del lector (2026-12-02: en otra maquina solo leia con el cursor en la casilla de busqueda y varios QR salieron
+                // invalidos): cuando unas teclas con Enter no se toman como lectura, o lo leido no esta registrado, se anota en _diag (solo la
+                // lee el master) COMO llego: cuantas letras, a que ritmo, donde estaba el cursor y la forma (letras como A, numeros como 9).
+                // NUNCA el codigo: puede ser la clave de un vecino. Diez segundos entre una y otra y 20 por pagina como mucho.
+                let diagCount = 0, diagAt = 0;
+                function lectorDiag(kind, s) {
+                    try {
+                        const now = Date.now();
+                        if (!s || diagCount >= 20 || now - diagAt < 10000) return;
+                        diagCount++; diagAt = now;
+                        const raw = String(s.raw || s.text || '');
+                        const fb = window.sisdelFirebase;
+                        const user = fb && fb.auth.currentUser;
+                        fb.db.collection('_diag').add({
+                            page: 'garita-lector', at: new Date().toISOString(), uid: user ? user.uid : null, role: session.role || null, condominioId: condoId,
+                            ms: { kind, length: raw.length, avgGap: s.avgGap ?? null, medianGap: s.medianGap ?? null, maxGap: s.maxGap ?? null, endedBy: s.endedBy || '', mode: s.mode || '', machine: !!s.machine },
+                            net: { shape: raw.slice(0, 40).replace(/[A-Za-zÑñ]/g, 'A').replace(/[0-9]/g, '9'), prefix: /^(MAR|VIS)/i.test(raw) ? raw.slice(0, 3).toUpperCase() : '', panic: !!s.panic, platform: String(navigator.platform || '').slice(0, 40) },
+                            ua: String(navigator.userAgent).slice(0, 200)
+                        }).catch(() => {});
+                    } catch (e) { /* el diagnostico nunca frena la garita */ }
+                }
                 const lector = SisdelLector.attach(document, {
                     // Apagado no intercepta nada; la ventana de prueba funciona aunque este apagado (asi se ve si el lector sirve antes de activarlo)
                     enabled: () => scannerOn || testing,
-                    // El campo de codigo de la garita tambien recibe al lector; en cualquier otro campo (mensajes) escribe una persona
+                    // La casilla de codigo de la garita: una lectura ahi la deja vacia. Fuera de las casillas lee todo lo que llega con Enter;
+                    // en cualquier otra casilla (la busqueda del historial, los segundos) solo una rafaga de lector, y la casilla queda como estaba
                     allowIn: (el) => el.id === 'manualCode',
                     // Sin esperar: dos lecturas seguidas se atienden una despues de otra
-                    onScan: (scan) => { queue = queue.then(() => handleLectorScan(scan)).catch((e) => console.error('Lector:', e)); }
+                    onScan: (scan) => { queue = queue.then(() => handleLectorScan(scan)).catch((e) => console.error('Lector:', e)); },
+                    onMiss: (info) => { if (!testing) lectorDiag('no-leido', info); }
                 });
 
                 // --- Configuracion de Control Garita (privilegio garita.configurar): se guarda en esta computadora ---
@@ -1451,7 +1484,7 @@
                         const scanned = lector.state().last && Date.now() - lector.state().last.at < 900;
                         keyLog = [];
                         if (n >= 4 && !scanned) {
-                            addRow(`Llegaron ${n} teclas (${Math.round(span / Math.max(1, n - 1))} ms por letra), pero no se tomaron como una lectura.<small>Un lector manda cada letra en menos de 90 ms y termina con Enter. Si esto fue el lector, revise que esté configurado con «Enter al final».</small>`, true);
+                            addRow(`Llegaron ${n} teclas (${Math.round(span / Math.max(1, n - 1))} ms por letra), pero no se tomaron como una lectura.<small>Fuera de las casillas se lee todo lo que termina con Enter; dentro de una casilla, solo si llega al ritmo de un lector (unos 60 ms por letra o menos). Si esto fue el lector, revise que esté configurado con «Enter al final».</small>`, true);
                         }
                     }, 700);
                 }
@@ -1471,8 +1504,10 @@
                         const ends = { Enter: 'termina con Enter', Tab: 'termina con Tab', ninguno: 'sin Enter (se cerró por silencio)' }[scan.endedBy] || '';
                         const same = scan.code === scan.raw ? '' : `<small>El sistema lo entiende como: <strong>${esc(scan.code)}</strong></small>`;
                         const odd = scan.alternatives.length ? `<small>Trae símbolos que un teclado de otro idioma cambia: se probará también como ${scan.alternatives.map((a) => '<strong>' + esc(a) + '</strong>').join(', ')}.</small>` : '';
-                        $('gcfgLastProbe').textContent = `Última prueba: ${scan.raw} · ${scan.length} caracteres · llegó en ~${Math.round(scan.avgGap * Math.max(0, scan.length - 1))} ms (${scan.avgGap} ms por letra) · ${ends}`;
-                        addRow(`<span class="code">${esc(scan.raw)}</span><small>${scan.length} letras · ${scan.avgGap} ms por letra · ${ends}</small>${same}${odd}`, scan.alternatives.length > 0);
+                        // Si no llego al ritmo de un lector (lento, o una persona escribiendo fuera de las casillas) se dice: igual se tomo
+                        const slow = scan.machine ? '' : `<small>No llegó al ritmo de un lector (${scan.medianGap} ms por letra; un lector va a unos 2 a 40): se tomó igual porque el cursor no estaba en ninguna casilla. Dentro de la casilla de búsqueda iría por la búsqueda manual.</small>`;
+                        $('gcfgLastProbe').textContent = `Última prueba: ${scan.raw} · ${scan.length} caracteres · llegó en ~${Math.round(scan.avgGap * Math.max(0, scan.length - 1))} ms (${scan.medianGap} ms por letra, el más lento ${scan.maxGap} ms) · ${ends}`;
+                        addRow(`<span class="code">${esc(scan.raw)}</span><small>${scan.length} letras · ${scan.medianGap} ms por letra (el más lento ${scan.maxGap} ms) · ${ends}</small>${same}${odd}${slow}`, scan.alternatives.length > 0 || !scan.machine);
                     });
                 }
                 function closeTest() {

@@ -77,8 +77,48 @@ console.log('\nUna persona no es un lector');
     const det = L.createDetector();
     const r = type(det, 'VA101', 150);
     const end = det.key({ key: 'Enter' }, r.t + 200);
-    equal('alguien que escribe a mano (150 ms por letra) no es una lectura: cada letra es una rafaga nueva y el Enter pasa de largo', [r.actions.every((a) => a === 'buffer'), end.action], [true, 'ignore']);
-    equal('(las letras no se tragan: una persona escribe en su campo, el Enter lo envia ella)', r.actions.includes('swallow'), false);
+    equal('alguien que escribe a mano (150 ms por letra) en la casilla de codigo no es una lectura: el Enter pasa de largo (lo envia la casilla)', end.action, 'ignore');
+    equal('(y queda anotado como "no leido" con su ritmo, para el diagnostico)', [end.miss && end.miss.text, end.miss && end.miss.medianGap, end.miss && end.miss.machine], ['VA101', 150, false]);
+}
+{
+    const det = L.createDetector();
+    const r = type(det, 'VA101', 150, 1000);
+    const end = det.key({ key: 'Enter' }, r.t + 200, 'page');
+    equal('fuera de toda casilla lo que llega con Enter SI es una lectura aunque no tenga el ritmo de un lector (no puede ser otra cosa)', [end.action, end.scan && end.scan.text, end.scan && end.scan.machine, end.scan && end.scan.mode], ['scan', 'VA101', false, 'page']);
+}
+{
+    const det = L.createDetector();
+    const r = type(det, 'MARMWPKCY3TCC', 120, 1000);
+    const end = det.key({ key: 'Enter' }, r.t + 120, 'page');
+    equal('un lector LENTO (120 ms por letra, el caso de la otra maquina) fuera de las casillas se lee completo', [end.action, end.scan && end.scan.text], ['scan', 'MARMWPKCY3TCC']);
+}
+{
+    const det = L.createDetector();
+    const r = type(det, 'VA101', 150, 1000);
+    const end = det.key({ key: 'Tab' }, r.t + 200, 'page');
+    equal('fuera de las casillas, escribir despacio y Tab (moverse por la pagina) no es una lectura', end.action, 'ignore');
+}
+{
+    const det = L.createDetector();
+    const a = type(det, 'XY', 100, 1000);
+    const b = type(det, 'MARMWPKCY3TCC', 6, a.t + 3000);
+    const end = det.key({ key: 'Enter' }, b.t + 6, 'page');
+    equal('lo que se tecleo hace mas de 2.5 s no se pega a la lectura', end.scan && end.scan.text, 'MARMWPKCY3TCC');
+}
+{
+    const det = L.createDetector();
+    const a = type(det, 'MARMWP', 8, 1000);
+    const b = type(det, 'KCY3TCC', 8, a.t + 300);
+    const end = det.key({ key: 'Enter' }, b.t + 8);
+    equal('un lector que se traba 300 ms en medio del codigo (inalambrico, equipo ocupado) no parte la lectura: llega completa', [end.action, end.scan && end.scan.text, end.scan && end.scan.machine], ['scan', 'MARMWPKCY3TCC', true]);
+}
+{
+    const det = L.createDetector();
+    const r = [];
+    let t = 1000;
+    for (const c of 'MARMWPKCY3TCC') { r.push(det.key({ key: c }, t)); t += [0, 3, 7].includes(r.length) ? 140 : 10; }
+    const end = det.key({ key: 'Enter' }, t);
+    equal('varios saltos de 140 ms (mas de 90, que antes partian la lectura) tampoco: manda la mediana', [end.action, end.scan && end.scan.text], ['scan', 'MARMWPKCY3TCC']);
 }
 {
     const det = L.createDetector();
@@ -89,9 +129,9 @@ console.log('\nUna persona no es un lector');
 {
     const det = L.createDetector();
     const a = type(det, 'MAR', 5);
-    const b = type(det, 'TEST1', 5, a.t + 400);
+    const b = type(det, 'TEST1', 5, a.t + 800);
     const end = det.key({ key: 'Enter' }, b.t + 5);
-    equal('una pausa de 400 ms en medio corta la rafaga: solo cuenta lo ultimo (5 letras, que si alcanzan)', [end.action, end.scan.text], ['scan', 'TEST1']);
+    equal('una pausa de 800 ms en medio separa tandas: solo cuenta lo ultimo (5 letras, que si alcanzan)', [end.action, end.scan.text], ['scan', 'TEST1']);
 }
 {
     const det = L.createDetector();
@@ -102,8 +142,11 @@ console.log('\nUna persona no es un lector');
 {
     const det = L.createDetector();
     const r = type(det, 'MARTEST1', 5);
-    const end = det.key({ key: 'Enter' }, r.t + 600);
-    equal('un Enter que llega medio segundo despues ya es de una persona', end.action, 'ignore');
+    const late = det.key({ key: 'Enter' }, r.t + 600);
+    equal('un Enter que llega medio segundo despues de una rafaga de lector sigue siendo su lectura (lector sin Enter y alguien lo da)', [late.action, late.scan && late.scan.text], ['scan', 'MARTEST1']);
+    const r2 = type(det, 'MARTEST1', 5, r.t + 5000);
+    const end = det.key({ key: 'Enter' }, r2.t + 1200);
+    equal('un Enter que llega mas de un segundo despues, en la casilla de codigo, ya es de una persona', end.action, 'ignore');
 }
 {
     const det = L.createDetector();
@@ -124,22 +167,22 @@ console.log('\nUna persona no es un lector');
     const big = 'A'.repeat(80);
     const r = type(det, big, 3);
     const end = det.key({ key: 'Enter' }, r.t + 3);
-    equal('mas de 64 letras no es un codigo de este sistema: se queda con las ultimas 16 (la rafaga se reinicio)', [end.action, end.scan && end.scan.length], ['scan', 16]);
+    equal('mas de 64 letras no es un codigo de este sistema: se queda con las ultimas 64', [end.action, end.scan && end.scan.length], ['scan', 64]);
 }
 
 console.log('\nLectores que no mandan Enter');
 {
     const det = L.createDetector();
     const r = type(det, 'MARMWPKCY3TCC', 6);
-    equal('antes de que pase el silencio no cierra nada', det.idle(r.t + 100), null);
-    const scan = det.idle(r.t + 260);
-    equal('con 220 ms de silencio una lectura larga y rapida se cierra sola', [scan && scan.text, scan && scan.endedBy], ['MARMWPKCY3TCC', 'ninguno']);
+    equal('antes de que pase el silencio no cierra nada (tampoco en una trabada de medio segundo)', [det.idle(r.t + 100), det.idle(r.t + 500)], [null, null]);
+    const scan = det.idle(r.t + 700);
+    equal('con 650 ms de silencio una lectura larga y rapida se cierra sola', [scan && scan.text, scan && scan.endedBy], ['MARMWPKCY3TCC', 'ninguno']);
 }
 {
     const det = L.createDetector();
     const r = type(det, 'VA101', 5);
-    equal('una lectura corta sin Enter no se cierra sola (se confundiria con cualquiera)', det.idle(r.t + 400), null);
-    equal('y la rafaga vieja se descarta', det.size(), 0);
+    equal('una lectura corta sin Enter no se cierra sola (se confundiria con cualquiera)', det.idle(r.t + 800), null);
+    equal('y la rafaga vieja se descarta pasados 2.5 s', [det.size(), det.idle(r.t + 3000), det.size()], [5, null, 0]);
 }
 {
     const det = L.createDetector();
@@ -151,7 +194,11 @@ console.log('\nEl codigo como lo entiende el sistema');
 {
     equal('mayusculas y sin espacios ni caracteres de control', L.normalize('  mar test 1\r\n').code, 'MARTEST1');
     equal('quita el prefijo de simbologia (]Q1) que algunos lectores agregan', L.normalize(']Q1MARMWPKCY3TCC').code, 'MARMWPKCY3TCC');
-    equal('un codigo de letras y numeros no trae alternativas', L.normalize('MARMWPKCY3TCC'), { code: 'MARMWPKCY3TCC', alternatives: [], odd: false });
+    equal('un codigo de letras y numeros no trae alternativas', L.normalize('MARMWPKCY3TCC'), { code: 'MARMWPKCY3TCC', alternatives: [], odd: false, panic: false });
+    equal('un marbete pegado a lo que quedo de una lectura anterior: se prueba tambien solo el marbete', L.normalize('MARAB12XYMARMWPKCY3TCC').alternatives, ['MARMWPKCY3TCC']);
+    equal('y con basura antes o despues (simbolos): el tramo del marbete', L.normalize('0%86%MARMWPKCY3TCC').alternatives.includes('MARMWPKCY3TCC'), true);
+    equal('un pase de visita igual', L.normalize('XXVISMI4K2Z3AB').alternatives, ['VISMI4K2Z3AB']);
+    equal('el QR del boton de panico (un enlace) se reconoce, tambien con el teclado en espanol', [L.normalize('https://garita.app/panico.html?c=abc&v=def').panic, L.normalize('httpsÑ--garita.app-panico.html_c¡abc').panic, L.normalize('MARMWPKCY3TCC').panic], [true, true, false]);
     equal('un lector en teclado de ingles escribe "\'" donde va "-" y "Ñ" donde va ":": se ofrece la lectura corregida', L.normalize("VIS'TEST").alternatives, ['VIS-TEST']);
     equal('(y la lectura de verdad se conserva primero)', L.normalize("VIS'TEST").code, "VIS'TEST");
     equal('nada de lo recibido (vacio, null) rompe', [L.normalize('').code, L.normalize(null).code, L.normalize(undefined).alternatives], ['', '', []]);
@@ -186,6 +233,12 @@ function makePage() {
         ev.preventDefault = () => { ev.prevented = true; };
         ev.stopImmediatePropagation = () => { ev.stopped = true; };
         page.handlers.keydown.forEach((fn) => fn(ev));
+        return ev;
+    };
+    page.release = (target, key, opts = {}) => {
+        const ev = { key, target, timeStamp: page.now, ...opts, prevented: false };
+        ev.preventDefault = () => { ev.prevented = true; };
+        page.handlers.keyup.forEach((fn) => fn(ev));
         return ev;
     };
     page.burst = (target, text, gap, end = 'Enter') => {
@@ -237,17 +290,42 @@ const allowIn = (el) => el.id === 'manualCode';
     const page = makePage();
     const got = [];
     L.attach(page.doc, { onScan: (s) => got.push(s), allowIn });
-    manual.value = 'VA101';
+    manual.value = 'MARAB12XY';
     page.burst(manual, 'MARTEST1', 5);
-    equal('si ya habia algo escrito en el campo solo se borra la lectura', [got[0].code, manual.value], ['MARTEST1', 'VA101']);
+    equal('la casilla de codigo queda vacia (tampoco queda lo de una lectura anterior que no sirvio)', [got[0].code, manual.value], ['MARTEST1', '']);
 }
 {
     const page = makePage();
     const got = [];
     L.attach(page.doc, { onScan: (s) => got.push(s), allowIn });
-    other.value = '';
+    other.value = 'juan ';
     const evs = page.burst(other, 'MARTEST1', 5);
-    equal('en cualquier otro campo (un mensaje, una nota) se asume que una persona escribe: nada se lee ni se borra', [got.length, other.value, evs.some((e) => e.prevented)], [0, 'MARTEST1', false]);
+    equal('en cualquier otra casilla (la busqueda del historial) una rafaga de lector SI se lee y la casilla queda como estaba', [got.length, got[0] && got[0].code, other.value, evs[evs.length - 1].prevented], [1, 'MARTEST1', 'juan ', true]);
+    equal('(mientras llega, las letras se dejan escribir: no se frena ninguna antes del Enter)', evs.slice(0, -1).some((e) => e.prevented), false);
+}
+{
+    const page = makePage();
+    const got = [];
+    const misses = [];
+    L.attach(page.doc, { onScan: (s) => got.push(s), allowIn, onMiss: (m) => misses.push(m) });
+    other.value = '';
+    const evs = page.burst(other, 'garcia', 150);
+    equal('en otra casilla, una persona escribiendo y dando Enter: nada se lee, nada se borra, el Enter es suyo y no se anota', [got.length, other.value, evs[evs.length - 1].prevented, misses.length], [0, 'garcia', false, 0]);
+    page.advance(3000);
+    other.value = '';
+    page.burst(other, 'VA1012', 20);
+    equal('en otra casilla se pide una rafaga claramente de lector: 6 letras a 20 ms si se leen', got.length, 1);
+    page.advance(3000);
+    page.burst(other, 'VA1012', 50);
+    equal('(a 50 ms por letra, en otra casilla, no: puede ser alguien rapido)', got.length, 1);
+}
+{
+    const page = makePage();
+    const got = [];
+    L.attach(page.doc, { onScan: (s) => got.push(s), allowIn, otherFields: false });
+    other.value = '';
+    page.burst(other, 'MARTEST1', 5);
+    equal('con otherFields: false las demas casillas nunca leen', [got.length, other.value], [0, 'MARTEST1']);
 }
 {
     const page = makePage();
@@ -260,10 +338,53 @@ const allowIn = (el) => el.id === 'manualCode';
 {
     const page = makePage();
     const got = [];
+    const misses = [];
+    L.attach(page.doc, { onScan: (s) => got.push(s), allowIn, onMiss: (m) => misses.push(m) });
+    manual.value = '';
+    const evs = page.burst(manual, 'MARMWPKCY3TCC', 110);
+    equal('un lector lento en la casilla de codigo: el Enter lo envia la casilla (busqueda manual, que tambien lo encuentra)', [got.length, manual.value, evs[evs.length - 1].prevented], [0, 'MARMWPKCY3TCC', false]);
+    equal('y queda anotado para el diagnostico con su ritmo y donde estaba el cursor', [misses.length, misses[0] && misses[0].medianGap, misses[0] && misses[0].mode], [1, 110, 'field']);
+}
+{
+    const page = makePage();
+    const got = [];
+    L.attach(page.doc, { onScan: (s) => got.push(s), allowIn });
+    const evs = page.burst(body, 'MARMWPKCY3TCC', 120);
+    equal('un lector lento con el cursor fuera de las casillas: se lee (antes se perdia sin aviso) y el Enter no hace nada mas', [got.length, got[0] && got[0].code, got[0] && got[0].machine, evs[evs.length - 1].prevented], [1, 'MARMWPKCY3TCC', false, true]);
+}
+{
+    const page = makePage();
+    const got = [];
+    L.attach(page.doc, { onScan: (s) => got.push(s), allowIn });
+    // Lector en modo Alt: cada letra es Alt + su numero en el teclado numerico (Alt+0077 = M); el navegador no la escribe fuera de una casilla
+    const altType = (target, text) => {
+        for (const c of text) {
+            page.press(target, 'Alt', { altKey: true, code: 'AltLeft' });
+            for (const d of String(c.charCodeAt(0)).padStart(4, '0')) { page.press(target, d, { altKey: true, code: 'Numpad' + d }); page.advance(2); }
+            page.release(target, 'Alt', { code: 'AltLeft' });
+            page.advance(4);
+        }
+        return page.press(target, 'Enter');
+    };
+    const end = altType(body, 'MARMWPKCY3TCC');
+    equal('un lector en modo Alt (Alt + numeros) se arma letra por letra y se lee', [got.length, got[0] && got[0].code, end.prevented], [1, 'MARMWPKCY3TCC', true]);
+}
+{
+    const page = makePage();
+    const got = [];
+    L.attach(page.doc, { onScan: (s) => got.push(s), allowIn });
+    page.press(body, 'Alt', { altKey: true, code: 'AltLeft' });
+    page.release(body, 'Alt', { code: 'AltLeft' });
+    page.press(body, 'Escape');
+    equal('soltar Alt sin numeros no escribe nada', got.length, 0);
+}
+{
+    const page = makePage();
+    const got = [];
     L.attach(page.doc, { onScan: (s) => got.push(s), allowIn });
     page.burst(body, 'MARMWPKCY3TCC', 6, null);
     equal('sin Enter: todavia no', got.length, 0);
-    page.advance(400);
+    page.advance(800);
     equal('sin Enter: con el silencio la lectura se cierra sola', [got.length, got[0] && got[0].endedBy], [1, 'ninguno']);
 }
 {
@@ -272,7 +393,7 @@ const allowIn = (el) => el.id === 'manualCode';
     L.attach(page.doc, { onScan: (s) => got.push(s), allowIn });
     manual.value = '';
     page.burst(manual, 'MARMWPKCY3TCC', 6, null);
-    page.advance(400);
+    page.advance(800);
     equal('sin Enter en el campo de codigo: se cierra sola y se borra lo que alcanzo a escribirse', [got.length, manual.value], [1, '']);
 }
 {
@@ -348,6 +469,15 @@ console.log('\nLa garita y el servidor');
     yes('el sonido usa Web Audio (sin archivos): agudo al dia, doble en mora, grave si no entra', garita.includes('createOscillator') && !/<audio|\.mp3|\.wav/.test(garita) && garita.includes("tone === 'late'") && garita.includes("tone === 'bad'"));
     yes('Ultimos accesos sale del registro de accesos (con el medio) y las cifras del dia tambien; la camara de placas solo dice su ultima lectura', garita.includes('SISDEL.getAccessBetween(condoId') && garita.includes("VIA_LABEL = { lector: 'Escáner manual', camara: 'Cámara de placas'") && garita.includes('última lectura') && !/Cámara de placas en línea/.test(garita));
     yes('el registro de camera_logs que escribe la propia garita no levanta otra vez la pantalla de moroso', garita.includes('ownLogs.add(') && garita.includes('ownLogs.has(ownKey)'));
+    // 2026-12-02: en otra maquina solo leia con el cursor en la casilla de busqueda y varios QR salieron "INVALIDO"
+    yes('la busqueda manual limpia lo escrito como el escaner y prueba sus alternativas (teclado de otro idioma, marbete metido entre otras letras)', garita.includes('SisdelLector.normalize(raw)') && garita.includes('await processCode(n.code, n.alternatives)'));
+    yes('un codigo que no sirve muestra lo que se leyo y deja la casilla seleccionada (lo siguiente la reemplaza en vez de pegarse)', garita.includes('`No registrado: ${code}`') && garita.includes('input.select()'));
+    yes('el QR del boton de panico dice que no es un marbete', garita.includes("scan.panic) return bad('NO ES UN MARBETE'"));
+    yes('lo que no se leyo o no esta registrado se anota en _diag con su ritmo y su forma, nunca el codigo (puede ser una clave)', garita.includes("onMiss: (info) => { if (!testing) lectorDiag('no-leido', info); }") && garita.includes("lectorDiag('no-registrado', scan)") && /shape: raw\.slice\(0, 40\)\.replace\(\/\[A-Za-zÑñ\]\/g, 'A'\)\.replace\(\/\[0-9\]\/g, '9'\)/.test(garita) && (() => { const fn = garita.slice(garita.indexOf('function lectorDiag'), garita.indexOf('const lector = SisdelLector.attach')); return !/\bcode\b|text:|raw:|raw,|: raw\b/.test(fn.replace(/raw\.length|raw\.slice\(0, 40\)\.replace|raw\.slice\(0, 3\)|test\(raw\)|const raw = /g, '')); })());
+    yes('lector-codigos.js con la version nueva', garita.includes('lector-codigos.js?v=20261202a'));
+    // El _diag que escribe la garita cabe en las reglas (solo esas claves)
+    const rules = read('firestore.rules');
+    yes('las reglas de _diag aceptan lo que anota el lector (page, at, uid, role, condominioId, ms, net, ua)', rules.includes("request.resource.data.keys().hasOnly(['page', 'at', 'uid', 'role', 'condominioId', 'ms', 'net', 'ua'])"));
 
 }
 

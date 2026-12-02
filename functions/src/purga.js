@@ -70,6 +70,7 @@ async function purgeCondominio({ db, auth }, condominioId, { settleMs = 0, sleep
     const codes = await db.collection('codigos').where('condominioId', '==', id).get();
     await deleteRefs(db, codes.docs.map((d) => d.ref));
     await db.doc(`_privado/camaras/claves/${id}`).delete();
+    await db.doc(`_privado/fel/emisores/${id}`).delete();
     // Las huellas de sus claves retiradas (scripts/rotar-claves-vecinos.mjs): sin el condominio ya no hay a quien avisar
     const retired = await db.collection('_privado/codigos_retirados/items').where('condominioId', '==', id).get();
     await deleteRefs(db, retired.docs.map((d) => d.ref));

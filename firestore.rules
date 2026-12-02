@@ -187,6 +187,10 @@ service cloud.firestore {
     function pReportesVer(c) { return can(c, 'reportes.ver', ['admin']); }
     function pReportesPanicoQr(c) { return pReportesVer(c) && childOk(c, 'reportes.panico_qr'); }
     function pReportesPanicoEntrega(c) { return pReportesPanicoQr(c) && childAuto(c, 'reportes.panico_entrega', ['admin']); }
+    // Facturación electrónica (FEL)
+    function pFacturasVer(c) { return can(c, 'facturas.ver', []); }
+    function pFacturasEmitir(c) { return pFacturasVer(c) && childOk(c, 'facturas.emitir'); }
+    function pFacturasAnular(c) { return pFacturasVer(c) && childOk(c, 'facturas.anular'); }
     // Privilegios de gerente
     function pFinanzasResidentesEliminar(c) { return pFinanzasUsar(c) && childAuto(c, 'finanzas.residentes_eliminar', ['admin']); }
     function pFinanzasResidentesFiniquitar(c) { return pFinanzasUsar(c) && childAuto(c, 'finanzas.residentes_finiquitar', ['admin']); }
@@ -993,6 +997,26 @@ service cloud.firestore {
         allow write: if false;
         match /destinatarios/{rid} {
           allow read: if isMaster() || pFinanzasResidentesContactar(condoId);
+          allow write: if false;
+        }
+      }
+
+      // ── Facturacion electronica FEL (Digifact) ──
+      // Todo lo escribe el servidor (functions/src/fel): los datos del emisor que no son secretos, cada documento emitido,
+      // su PDF y el contador del mes. Lo lee quien tiene facturas.ver. Las credenciales estan en _privado (nadie las lee).
+      match /fel_config/{docId} {
+        allow read: if isMaster() || pFacturasVer(condoId);
+        allow write: if false;
+      }
+      match /fel_uso/{month} {
+        allow read: if isMaster() || pFacturasVer(condoId);
+        allow write: if false;
+      }
+      match /facturas/{facturaId} {
+        allow read: if isMaster() || pFacturasVer(condoId);
+        allow write: if false;
+        match /archivos/{fileId} {
+          allow read: if isMaster() || pFacturasVer(condoId);
           allow write: if false;
         }
       }

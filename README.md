@@ -41,7 +41,7 @@ Dónde se usa: en `admin.html`, botón **Configuración** (`admin.html#configura
 
 <!-- BEGIN tabla-privilegios (scripts/generar-tabla-privilegios.mjs) -->
 
-169 privilegios: 34 paraguas y 135 acciones. **Garantía** dice quién hace cumplir cada uno: *Reglas* = las reglas de Firestore (o el servidor) lo rechazan aunque se salten la pantalla; *Pantalla* = solo oculta o bloquea en la interfaz (lectura de datos que las reglas no separan por campo).
+172 privilegios: 35 paraguas y 137 acciones. **Garantía** dice quién hace cumplir cada uno: *Reglas* = las reglas de Firestore (o el servidor) lo rechazan aunque se salten la pantalla; *Pantalla* = solo oculta o bloquea en la interfaz (lectura de datos que las reglas no separan por campo).
 
 ### Privilegios de gerente
 
@@ -267,6 +267,14 @@ Dónde se usa: en `admin.html`, botón **Configuración** (`admin.html#configura
 | `reportes.panico_entrega` | Activar o desactivar la entrega de claves con el QR **(sensible)**. El interruptor de Reportes > QR de pánico: mientras está activado, el QR de cada vecino que nunca recibió su clave se la muestra una vez, también en los QR ya pegados en puertas o carros. Necesita ver las claves de acceso. | los de su paraguas | Reglas |
 | `reportes.exportar` | Imprimir, PDF, WhatsApp y Excel **(sensible)**. Imprimir los reportes, descargarlos en PDF, enviarlos por WhatsApp y exportarlos a Excel: saca datos del sistema. | los de su paraguas | Pantalla |
 
+### Facturación electrónica (FEL)
+
+| Privilegio | Qué permite | Por defecto | Garantía |
+| --- | --- | --- | --- |
+| `facturas.ver` | Abrir Facturación y ver el historial **(sensible)**. La página Facturar: los documentos electrónicos emitidos por el condominio (facturas y recibos certificados ante la SAT), su PDF y el contador del mes. Solo sirve en un condominio con la conexión a Digifact configurada. | ninguno | Reglas |
+| `facturas.emitir` | Emitir facturas y recibos **(sensible)**. Certificar un documento ante la SAT con el NIT del condominio y buscar el nombre de un NIT. Cada documento emitido tiene validez fiscal. | los de su paraguas | Reglas |
+| `facturas.anular` | Anular facturas y recibos **(sensible)**. Anular ante la SAT un documento ya certificado, con su motivo. No se deshace. | los de su paraguas | Reglas |
+
 <!-- END tabla-privilegios -->
 
 ### Cómo se hace cumplir en el Sistema Financiero (OIKOS) y en RONDIN
@@ -388,6 +396,9 @@ condominios/{condoId}
     finanzas_bancos_movs/{id}       movimientos bancarios hechos a mano (depositos, retiros, transferencias, cheques, comisiones...; se anulan, no se borran)
     whatsapp_chats/{telefono}       chat de WhatsApp con un residente (nombres, lotes, ultimo mensaje, no leidos); lo escribe solo el servidor
       wa_mensajes/{id}              cada mensaje que entra o sale, con sus palomitas (en cola, enviado, entregado, leido); no se borran
+    fel_config/emisor               emisor de facturación electrónica (NIT, establecimiento, documentos y frases; sin credenciales); lo escribe solo el servidor
+    facturas/{id}                   documento electrónico emitido con Digifact (estado, receptor, líneas, autorización) y su PDF en archivos/pdf; lo escribe solo el servidor
+    fel_uso/{AAAA-MM}               contador de documentos electrónicos del mes
     bitacora/{id}                   rastro de cada cambio a usuarios, vehiculos y Sistema Financiero: quien, cuando y el valor de antes y de despues (solo la escribe el servidor)
     rondas_config/general           configuracion de RONDIN (boton de panico de vecinos)
     rondas_personal/{userId}        expediente del guardia (DPI, sangre, supervisor)

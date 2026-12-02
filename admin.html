@@ -388,9 +388,9 @@
     <script src="https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/12.19.0/firebase-functions-compat.js"></script>
     <script src="firebase-client.js?v=20260929"></script>
-    <script src="privilegios.js?v=20261201b"></script>
+    <script src="privilegios.js?v=20261201c"></script>
     <script src="accesos.js?v=20261123c"></script>
-    <script src="sisdel-core.js?v=20261201b"></script>
+    <script src="sisdel-core.js?v=20261201c"></script>
     <script src="sisdel-busqueda.js?v=20261115a"></script>
     <script src="privilegios-ui.js?v=20261130a"></script>
     <script src="reportes-export.js?v=20261115a"></script>
@@ -444,6 +444,7 @@
 
             // Botones hacia los demas paneles a los que este usuario puede entrar
             const PANEL_ICONS = {
+                'facturar.html': '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="13" y2="17"/>',
                 'garita.html': '<path d="M3 21V8l9-5 9 5v13"/><path d="M9 21v-6h6v6"/>',
                 'auditor.html': '<path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/><rect x="9" y="3" width="6" height="4" rx="1"/><line x1="9" y1="12" x2="15" y2="12"/><line x1="9" y1="16" x2="15" y2="16"/>',
                 'finanzas.html': '<line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/>',

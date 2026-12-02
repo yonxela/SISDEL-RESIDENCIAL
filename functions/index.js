@@ -38,6 +38,9 @@ const { pushDevice, onMessagePush, residentMessages } = require('./src/avisos-pu
 // Bitacora: rastro de cada cambio a usuarios, vehiculos y Sistema Financiero (ver src/bitacora.js)
 const { auditUsers, auditVehicles, auditFinanceResidents, auditFinanceMovements, auditFinanceSettings, auditBankAccounts, auditBankMovements, auditBudgets, auditPanicConfig, auditVecinoConfig } = require('./src/bitacora');
 
+// Facturacion electronica FEL con Digifact (facturar.html)
+const { felSaveConfig, felTestConnection, felLookupNit, felIssue, felCancel } = require('./src/fel');
+
 module.exports = {
     login, verifyAccessCode, confirmOwnCode, easyLogin, deleteCondominio, renameCondominio, renameAdmin, setFavoriteBank, anprWebhook,
     startReminderCampaign, stageReminderFiles, controlReminderCampaign, sendReminderTest, sendReminderOne, sendAccessCode, checkWhatsAppConnection, reconcileReminderCampaign, resendReminderCampaign, processReminderQueue,
@@ -45,5 +48,6 @@ module.exports = {
     onFinanceMovement, onFinanceSettings, dailyFinance,
     onPanicCreated, dailyRondas, linkPanicDevice, panicDevice, panicCodeDelivery, panicCodeReveal, testPanicNotice, panicAudio,
     pushDevice, onMessagePush, residentMessages,
-    auditUsers, auditVehicles, auditFinanceResidents, auditFinanceMovements, auditFinanceSettings, auditBankAccounts, auditBankMovements, auditBudgets, auditPanicConfig, auditVecinoConfig
+    auditUsers, auditVehicles, auditFinanceResidents, auditFinanceMovements, auditFinanceSettings, auditBankAccounts, auditBankMovements, auditBudgets, auditPanicConfig, auditVecinoConfig,
+    felSaveConfig, felTestConnection, felLookupNit, felIssue, felCancel
 };

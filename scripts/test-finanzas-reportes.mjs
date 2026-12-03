@@ -499,6 +499,32 @@ equal('empate en dinero: el de mas meses primero y a igual, por lote', [tieOrder
 equal('sin pedir orden queda el del mapa, y un orden que no existe tambien', [R.moraList(tie).rows.map((x) => x.row.resident.unit), R.moraList(tie, { order: 'otro' }).rows.map((x) => x.row.resident.unit)], [['B2', 'B1', 'B3'], ['B2', 'B1', 'B3']]);
 equal('ordenar no cambia las columnas ni los totales', [JSON.stringify(R.moraList(mlMap, { order: 'debt', dir: 'desc' }).totals), JSON.stringify(R.moraList(mlMap).totals)], [JSON.stringify(R.moraList(mlMap).totals), JSON.stringify(R.moraList(mlMap).totals)]);
 
+// Por periodo (pedido del usuario el 2026-12-03): los meses uno por uno desde un mes de otro ano y solo lo de ese rango
+console.log('\nListado de vecinos con morosidad por periodo');
+const ptx = [];
+const pfee = (id, m, amount) => ptx.push({ id: `fee_${id}_${m}`, type: 'charge', kind: 'fee', period: m, resiId: id, amount, date: `${m}-01T18:00:00.000Z` });
+['2024-12', '2025-10', '2025-11', '2025-12', '2026-01', '2026-02', '2026-03'].forEach((m) => pfee('pa', m, 300));
+['2026-01', '2026-02'].forEach((m) => pfee('pb', m, 300));
+ptx.push({ id: 'ppb', type: 'income', resiId: 'pb', amount: 300, date: '2026-02-10T18:00:00.000Z' });     // pb cubre enero: debe febrero
+const pRes = [{ id: 'pa', name: 'Ana', unit: 'C1' }, { id: 'pb', name: 'Beto', unit: 'C2' }];
+const pMora = (r) => (r.id === 'pa' ? new Map([['2025-10', 9], ['2026-01', 3]]) : null);
+const pMap = R.paymentMap(pRes, ptx, { today: '2026-04-20', dayKey: gtDay, dueOf: (p) => Cuotas.dueKey(p), moraByPeriodOf: pMora, monthsFrom: '2025-11', order: 'unit' });
+equal('con monthsFrom los meses van uno por uno desde ese mes y lo anterior junto en "Antes de"', pMap.columns.map((c) => `${c.key}:${c.kind}`), ['older:span', '2025-11:month', '2025-12:month', '2026-01:month', '2026-02:month', '2026-03:month', '2026-04:month']);
+equal('la columna "Antes de" junta los meses anteriores (con su mora)', [pMap.columns[0].label, pMap.rows[0].cells.older.late, pMap.rows[0].cells.older.mora], ['Antes de Nov 2025', 600, 9]);
+equal('sin monthsFrom (o con uno de este ano) siguen los anos por columna', [R.paymentMap(pRes, ptx, { today: '2026-04-20', dayKey: gtDay }).columns[0].kind, R.paymentMap(pRes, ptx, { today: '2026-04-20', dayKey: gtDay, monthsFrom: '2026-02' }).columns.filter((c) => c.kind === 'month').length], ['years', 4]);
+equal('un monthsFrom antes del primer movimiento arranca en el primer ano (sin columna "Antes de")', R.paymentMap(pRes, ptx, { today: '2026-04-20', dayKey: gtDay, monthsFrom: '1900-01' }).columns[0].key, '2024-01');
+pMap.rows.forEach((x) => { x.late = x.lateTotal; x.owed = { mora: x.resident.id === 'pa' ? 12 : 0 }; });
+const pl = R.moraList(pMap, { from: '2025-11', to: '2026-01' });
+equal('de noviembre a enero: solo esos meses y solo quien debe algo de ellos (Beto debe febrero: no sale)', [pl.columns.map((c) => c.key), pl.rows.map((x) => x.row.resident.id)], [['2025-11', '2025-12', '2026-01'], ['pa']]);
+equal('cuotas, meses, mora (la de esos meses) y total salen del periodo', [pl.rows[0].amounts, pl.rows[0].months, pl.rows[0].late, pl.rows[0].mora, pl.rows[0].total], [[300, 300, 300], 3, 900, 3, 903]);
+equal('los totales tambien son del periodo y dice cual fue', [pl.totals.months, pl.totals.late, pl.totals.mora, pl.totals.total, pl.from, pl.to], [3, 900, 3, 903, '2025-11', '2026-01']);
+equal('"desde" despues de "hasta" se da vuelta', JSON.stringify(R.moraList(pMap, { from: '2026-01', to: '2025-11' }).totals), JSON.stringify(pl.totals));
+equal('solo "desde": hasta hoy (febrero de Beto ya vencio; abril sigue en su plazo)', [R.moraList(pMap, { from: '2026-02' }).rows.map((x) => [x.row.resident.id, x.months]), R.moraList(pMap, { from: '2026-02' }).columns.map((c) => c.key)], [[['pa', 2], ['pb', 1]], ['2026-02', '2026-03']]);
+equal('solo "hasta": desde el primer mes que trae el mapa uno por uno (la columna "Antes de" no entra)', R.moraList(pMap, { to: '2025-12' }).columns.map((c) => c.key), ['2025-11', '2025-12']);
+equal('el minimo de meses cuenta solo los del periodo', [R.moraList(pMap, { from: '2026-02', minMonths: 2 }).rows.map((x) => x.row.resident.id), R.moraList(pMap, { from: '2026-02', minMonths: 3 }).rows.length], [['pa'], 0]);
+equal('un periodo sin deudas da un listado vacio; uno mal escrito es "todo"', [R.moraList(pMap, { from: '2026-04', to: '2026-04' }).rows.length, R.moraList(pMap, { from: 'x', to: '2026-13' }).totals.total], [0, R.moraList(pMap).totals.total]);
+equal('sin periodo, la columna "Antes de" (span) tambien entra en el listado de todo lo que deben', R.moraList(pMap).columns[0].key, 'older');
+
 // ───────── Saldo a favor (pedido del usuario el 2026-11-18) ─────────
 console.log('\nSaldo a favor: a que cuotas se aplica');
 const cov = (credit, fee, first) => R.creditCoverage(credit, fee, first);

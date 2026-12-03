@@ -134,8 +134,8 @@
     <script src="sisdel-core.js?v=20261202b"></script>
     <script src="vecino-config.js?v=20261202a"></script>
     <script src="finanzas-datos.js?v=20261112a"></script>
-    <script src="finanzas-sync.js?v=20261203a"></script>
-    <script src="finanzas-bloqueo.js?v=20261203a"></script>
+    <script src="finanzas-sync.js?v=20261203b"></script>
+    <script src="finanzas-bloqueo.js?v=20261203b"></script>
     <script src="finanzas-bancos.js?v=20261202a"></script>
     <script src="finanzas/sisdel-presupuesto.js?v=20261130a"></script>
     <script src="finanzas-presupuesto.js?v=20261130a"></script>
@@ -323,7 +323,7 @@
                 const prepare = () => {
                     if (!ready) {
                         ready = (async () => {
-                            for (const src of ['sisdel-busqueda.js?v=20261115a', 'reportes-export.js?v=20261115a', 'panico-qr.js?v=20261122a', 'rondas-core.js?v=20261125a', 'reportes-ui.js?v=20261201a']) await loadScript(src);
+                            for (const src of ['sisdel-busqueda.js?v=20261115a', 'reportes-export.js?v=20261115a', 'panico-qr.js?v=20261122a', 'rondas-core.js?v=20261125a', 'reportes-ui.js?v=20261203a']) await loadScript(src);
                             if (typeof SisdelRondas !== 'undefined' && SisdelRondas.init) SisdelRondas.init(session);
                             users = await SISDEL.getUsers(condoId);
                         })().catch((error) => { ready = null; throw error; });

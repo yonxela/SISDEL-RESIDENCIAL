@@ -1709,8 +1709,8 @@ async function run() {
             txs.push(pay('ml2', 600));
             [5, 4, 3, 2].forEach((b) => txs.push(fee('ml3', b)));
             txs.push(pay('ml3', 1200));
-            const mk = (id, name, unit, balance) => ({ id: id, name: name, unit: unit, balance: balance, status: 'active', waterUnits: 0 });
-            const residents = [mk('ml1', 'Ana Prueba', 'A002', -1500), mk('ml2', 'Beto Prueba', 'A010', -600), mk('ml3', 'Carla Alida', 'A001', 0)];
+            const mk = (id, name, unit, balance, contact) => ({ id: id, name: name, unit: unit, balance: balance, status: 'active', waterUnits: 0, contact: contact || '' });
+            const residents = [mk('ml1', 'Ana Prueba', 'A002', -1500, '55551111'), mk('ml2', 'Beto Prueba', 'A010', -600), mk('ml3', 'Carla Alida', 'A001', 0, '55553333')];
             window.__mlRealGet = Store.get;
             Store.get = function (k) { return k === 'transactions' ? txs : k === 'residents' ? residents : window.__mlRealGet.call(Store, k); };
         })()`);
@@ -1721,14 +1721,17 @@ async function run() {
             const txt = (c) => stripCellHtml(c);
             const money = (t) => { const m = /[\\d,]+\\.\\d{2}/.exec(String(t)); return m ? parseFloat(m[0].replace(/,/g, '')) : 0; };
             const iMeses = d.headers.indexOf('Meses');
-            const iMora = d.headers.indexOf('Mora a hoy');
+            const iMora = d.headers.indexOf('Mora');
+            const iCuotas = d.headers.indexOf('Cuotas adeudadas');
             const iTotal = d.headers.length - 1;
             const out = { headers: d.headers, n: d.rows.length, iMeses, iMora, iTotal };
-            out.redOk = d.rows.every((row, r) => { for (let c = 2; c < iMeses; c++) { if ((d.cellStatus[r][c] === 'owed') !== (txt(row[c]) !== '')) return false; } return true; });
-            out.rowTotalOk = d.rows.every((row) => { let sum = 0; for (let c = 2; c < iMeses; c++) sum += money(txt(row[c])); if (iMora >= 0) sum += money(txt(row[iMora])); return Math.abs(sum - money(txt(row[iTotal]))) < 0.006; });
+            out.redOk = d.rows.every((row, r) => { for (let c = 3; c < iMeses; c++) { if ((d.cellStatus[r][c] === 'owed') !== (txt(row[c]) !== '')) return false; } return true; });
+            out.rowTotalOk = d.rows.every((row) => { let sum = 0; for (let c = 3; c < iMeses; c++) sum += money(txt(row[c])); const cuotasOk = Math.abs(sum - money(txt(row[iCuotas]))) < 0.006; if (iMora >= 0) sum += money(txt(row[iMora])); return cuotasOk && Math.abs(sum - money(txt(row[iTotal]))) < 0.006; });
+            out.phones = d.rows.map((row) => txt(row[2]));
+            out.months = d.headers.slice(3, iMeses);
             const owedIds = d.rowsMeta.map((m) => m.residentId);
             out.onlyMorosos = owedIds.every((id) => { const r = Store.get('residents').find((x) => String(x.id) === String(id)); const o = r && sisdelOwedOf(r); return !!o && o.total > 0; });
-            out.footerOk = (() => { const t = d.totals.map(txt); let ok = Math.abs(money(t[iTotal]) - d.rows.reduce((a, row) => a + money(txt(row[iTotal])), 0)) < 0.006; for (let c = 2; c < iMeses; c++) ok = ok && Math.abs(money(t[c]) - d.rows.reduce((a, row) => a + money(txt(row[c])), 0)) < 0.006; return ok; })();
+            out.footerOk = (() => { const t = d.totals.map(txt); let ok = Math.abs(money(t[iTotal]) - d.rows.reduce((a, row) => a + money(txt(row[iTotal])), 0)) < 0.006; for (let c = 3; c < iMeses; c++) ok = ok && Math.abs(money(t[c]) - d.rows.reduce((a, row) => a + money(txt(row[c])), 0)) < 0.006; return ok; })();
             out.owedCells = d.cellStatus.reduce((a, row) => a + row.filter((x) => x === 'owed').length, 0);
             out.domRed = document.querySelectorAll('#rep-tbody td.bg-rose-600').length;
             const tds = document.querySelectorAll('#rep-tbody tr:first-child td');
@@ -1742,13 +1745,14 @@ async function run() {
             return out;
         })()`;
         const ml0 = await oikos(MLJS);
-        record('el reporte abre con sus filtros, lote y nombre primero, el total al final y al menos un vecino', ml0.n >= 1 && ml0.filtersShown && ml0.headers[0] === 'Lote / Casa' && ml0.headers[1] === 'Nombre' && ml0.headers[ml0.iTotal] === 'Total adeudado' && ml0.iMeses > 2, JSON.stringify(ml0.headers));
+        record('el reporte abre con sus filtros: lote, nombre y telefono primero, los meses, y al final meses, cuotas adeudadas, mora y total', ml0.n >= 1 && ml0.filtersShown && JSON.stringify(ml0.headers.slice(0, 3)) === JSON.stringify(['Lote / Casa', 'Nombre', 'Teléfono']) && JSON.stringify(ml0.headers.slice(-4)) === JSON.stringify(['Meses', 'Cuotas adeudadas', 'Mora', 'Total adeudado']) && ml0.iMeses > 3, JSON.stringify(ml0.headers));
+        record('cada vecino trae su telefono (o una raya si no tiene)', JSON.stringify(ml0.phones) === JSON.stringify(['55551111', '—']), JSON.stringify(ml0.phones));
         const mlFont = await oikos(`(() => { const tds = document.querySelectorAll('#rep-tbody tr:first-child td'); const a = getComputedStyle(tds[0]); const b = getComputedStyle(tds[1]); return { weight: b.fontWeight, loteWeight: a.fontWeight, ratio: parseFloat(b.fontSize) / parseFloat(a.fontSize) }; })()`);
         record('el nombre del vecino va en negrita y un 20 % mas grande que el lote', Number(mlFont.weight) >= 700 && Number(mlFont.loteWeight) < 700 && Math.abs(mlFont.ratio - 1.2) < 0.02, JSON.stringify(mlFont));
         record('solo salen los dos vecinos con morosidad (quien esta al dia no), con su total y sus meses', ml0.onlyMorosos && ml0.n === 2 && JSON.stringify(ml0.units) === JSON.stringify(['A002', 'A010']) && JSON.stringify(ml0.totals) === JSON.stringify([1500, 600]) && JSON.stringify(ml0.meses) === JSON.stringify([5, 2]), JSON.stringify([ml0.units, ml0.totals, ml0.meses]));
         record('cada mes que debe va en rojo con su monto y los demas en blanco', ml0.redOk && ml0.owedCells >= ml0.n, `${ml0.owedCells} celdas rojas`);
         record('la pantalla pinta de rojo esas celdas', ml0.domRed === ml0.owedCells, `${ml0.domRed} de ${ml0.owedCells}`);
-        record('el total de cada vecino es la suma de sus meses (y su mora) y la fila de totales suma las columnas', ml0.rowTotalOk && ml0.footerOk);
+        record('las cuotas adeudadas son la suma de sus meses, el total es cuotas mas mora y la fila de totales suma las columnas', ml0.rowTotalOk && ml0.footerOk);
         record('el lote y el nombre quedan fijos al desplazarse a la derecha', ml0.pinned);
         // Orden, minimo de meses y buscador
         const mlSet = async (id, value) => { await oikos(`(() => { const el = document.getElementById(${JSON.stringify(id)}); el.value = ${JSON.stringify(value)}; el.dispatchEvent(new Event(${JSON.stringify(id === 'ml-search' ? 'input' : 'change')})); })()`); await sleep(id === 'ml-search' ? 450 : 250); return oikos(MLJS); };
@@ -1822,6 +1826,59 @@ async function run() {
         record('WhatsApp: resumen con lote, nombre, meses y total adeudado', JSON.stringify(mlOut.waHeaders) === JSON.stringify(['Lote', 'Nombre', 'Meses', 'Total adeudado']) && /Listado de vecinos con morosidad/.test(mlOut.waText) && /Total adeudado/.test(mlOut.waText), mlOut.waText.slice(0, 120));
         record('Imprimir: titulo, leyenda de colores y las celdas adeudadas en rojo', mlOut.printHasTitle && mlOut.printLegend && mlOut.printRed >= ml0.owedCells, JSON.stringify([mlOut.printHasTitle, mlOut.printLegend, mlOut.printRed, ml0.owedCells]));
         record('PDF: se genera sin errores, con el nombre del reporte, la leyenda y "Pagina 1 de N" en el pie', !mlOut.pdfError && /listado-de-vecinos-con-morosidad/.test(mlOut.pdfSaved) && mlOut.pdfFooter && mlOut.pdfLegend && mlOut.pdfTitle, JSON.stringify([mlOut.pdfError, mlOut.pdfSaved, mlOut.pdfFooter, mlOut.pdfLegend, mlOut.pdfTitle]));
+        // Por periodo (pedido del usuario el 2026-12-03): solo los meses del rango, uno por columna, y las cifras de esos meses
+        const mlPk = (back) => oikos(`(() => { const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - ${back}); return localDayKey(d).slice(0, 7); })()`);
+        const old14 = await mlPk(14);
+        await oikos(`(() => { document.getElementById('ml-from').value = ${JSON.stringify(old14)}; document.getElementById('ml-to').value = ${JSON.stringify(old14)}; moraListFiltersChanged(); })()`);
+        await sleep(300);
+        const mlP1 = await oikos(MLJS);
+        record('un solo mes de otro ano: solo quien lo debe, con esa columna (un mes, no "Año ...") y sus cifras', mlP1.n === 1 && JSON.stringify(mlP1.units) === JSON.stringify(['A002']) && mlP1.months.length === 1 && /^[A-Z][a-z]{2} \d{4}$/.test(mlP1.months[0]) && JSON.stringify(mlP1.totals) === JSON.stringify([300]) && JSON.stringify(mlP1.meses) === JSON.stringify([1]) && mlP1.rowTotalOk, JSON.stringify([mlP1.units, mlP1.months, mlP1.totals]));
+        record('el periodo queda dicho arriba y en las cifras grandes', /período: solo /.test(await oikos(`currentReportData.summary`)) && /período: solo /.test(await oikos(`currentReportData.highlightsNote`)), '');
+        await oikos(`moraListPeriodPreset('6')`);
+        await sleep(300);
+        const mlP6 = await oikos(MLJS);
+        const preset6 = await oikos(`({ from: document.getElementById('ml-from').value, to: document.getElementById('ml-to').value, on: [...document.querySelectorAll('#rep-moralist-filters .ml-preset[aria-pressed="true"]')].map((b) => b.dataset.mlPreset) })`);
+        record('"Últimos 6 meses": de hace 5 meses a este, el atajo queda resaltado y el mes de hace 14 ya no cuenta', preset6.from === (await mlPk(5)) && preset6.to === (await mlPk(0)) && JSON.stringify(preset6.on) === JSON.stringify(['6']) && JSON.stringify(mlP6.units) === JSON.stringify(['A002', 'A010']) && JSON.stringify(mlP6.totals) === JSON.stringify([1200, 600]) && JSON.stringify(mlP6.meses) === JSON.stringify([4, 2]), JSON.stringify([preset6, mlP6.units, mlP6.totals]));
+        const cur = await mlPk(0);
+        await oikos(`(() => { document.getElementById('ml-from').value = ${JSON.stringify(cur)}; document.getElementById('ml-to').value = ${JSON.stringify(cur)}; moraListFiltersChanged(); })()`);
+        await sleep(300);
+        record('este mes (aun en su plazo) nadie lo debe: el listado queda vacio y lo dice', (await oikos(`currentReportData.rows.length`)) === 0 && /Ningún vecino debe cuotas vencidas solo /.test(await oikos(`document.getElementById('rep-empty-text').textContent`)), await oikos(`document.getElementById('rep-empty-text').textContent`));
+        await oikos(`moraListPeriodPreset('all')`);
+        await sleep(300);
+        record('"Todo" vuelve a todo lo que deben', JSON.stringify((await oikos(MLJS)).totals) === JSON.stringify([1500, 600]) && (await oikos(`document.getElementById('ml-from').value + '|' + document.getElementById('ml-to').value`)) === '|', '');
+        // Avisar a los vecinos del listado: el recuadro dice cuantos y cuantos sin telefono
+        const mlSendBox = await oikos(`({ info: document.getElementById('ml-send-info').textContent, off: document.getElementById('ml-send-official').textContent.trim(), mine: document.getElementById('ml-send-mine').textContent.trim(), hidden: document.getElementById('ml-send-official').classList.contains('hidden') })`);
+        record('el recuadro de avisar dice cuantos vecinos hay, cuantos sin telefono, y cada boton a cuantos va', /2 vecinos en el listado, 1 sin teléfono/.test(mlSendBox.info) && mlSendBox.off === 'Por el WhatsApp oficial (1)' && mlSendBox.mine === 'Desde mi WhatsApp (1)' && !mlSendBox.hidden, JSON.stringify(mlSendBox));
+        // Por el WhatsApp oficial: abre Mensajes masivos con el mensaje por morosidad y SOLO esos vecinos, espera a saber el canal (Meta,
+        // que tarda en responder) y el envio lleva los datos de la plantilla
+        const mlOfficial = await oikos(`(async () => {
+            const realWa = window.parent.sisdelWhatsApp; const realConfirm = window.confirm; const realAlert = window.alert;
+            const started = []; const asked = [];
+            const tpl = { name: 'aviso_mora', language: 'es', params: ['nombre', 'condominio', 'casa', 'saldo'], body: 'Hola {{1}}, le saluda la administración de {{2}}. Su lote {{3}} tiene un saldo pendiente de {{4}}.' };
+            window.parent.sisdelWhatsApp = Object.assign({}, realWa, {
+                status: () => new Promise((ok) => setTimeout(() => ok({ ok: true, connected: true, state: 'connected', message: '', queue: null, confirming: null, channel: 'meta', templates: { mora: tpl, general: null, estado: null }, meta: { cap: 220, used: 0, limit: 250, reserve: 30 } }), 500)),
+                start: async (d) => { started.push(d); return { ok: true, pending: d.items.length, estimatedMinutes: 1, skipped: 0 }; },
+                watch: () => () => {}
+            });
+            window.confirm = (m) => { asked.push(m); return true; }; window.alert = (m) => { asked.push('alert: ' + m); };
+            try { await moraListSend('oficial'); } finally { window.parent.sisdelWhatsApp = realWa; window.confirm = realConfirm; window.alert = realAlert; }
+            const modalOpen = !document.getElementById('modal-reminders').classList.contains('hidden');
+            closeModal('modal-reminders');
+            return { started, asked, modalOpen, mode: currentRemMode };
+        })()`);
+        const offStart = mlOfficial.started[0] || { items: [] };
+        record('por el WhatsApp oficial: abre Mensajes masivos con el mensaje por morosidad y confirma que va SOLO a los del listado con telefono', mlOfficial.modalOpen && mlOfficial.mode === 'mora' && mlOfficial.asked.length === 1 && /SOLO a los 1 residentes que seleccionó/.test(mlOfficial.asked[0]) && /WhatsApp oficial de Meta/.test(mlOfficial.asked[0]), JSON.stringify(mlOfficial.asked));
+        record('el envio sale con el mensaje por morosidad, al vecino del listado, y espera a saber el canal: lleva los datos de la plantilla de Meta', mlOfficial.started.length === 1 && offStart.mode === 'mora' && JSON.stringify(offStart.items.map((i) => i.residentId)) === JSON.stringify(['ml1']) && !!(offStart.items[0] && offStart.items[0].vars && offStart.items[0].vars.casa === 'A002' && offStart.items[0].vars.nombre === 'Ana Prueba'), JSON.stringify(offStart));
+        // Desde mi WhatsApp: la misma ventana, con la tanda uno por uno (aqui se cancela en la confirmacion)
+        const mlMine = await oikos(`(async () => {
+            const realConfirm = window.confirm; const asked = [];
+            window.confirm = (m) => { asked.push(m); return false; };
+            try { await moraListSend('mine'); } finally { window.confirm = realConfirm; }
+            const out = { asked, filter: currentRemFilter, selected: [...remSelected], onlySel: remOnlySelected, shown: remShownList.map((r) => r.id), modalOpen: !document.getElementById('modal-reminders').classList.contains('hidden') };
+            closeModal('modal-reminders');
+            return out;
+        })()`);
+        record('desde mi WhatsApp: la ventana queda en Por seleccion viendo solo al vecino del listado con telefono y pregunta antes de abrir los chats uno por uno', mlMine.modalOpen && mlMine.filter === 'seleccion' && mlMine.onlySel && JSON.stringify(mlMine.selected) === JSON.stringify(['ml1']) && JSON.stringify(mlMine.shown) === JSON.stringify(['ml1']) && mlMine.asked.length === 1 && /uno por uno/.test(mlMine.asked[0]) && /SU WhatsApp/.test(mlMine.asked[0]), JSON.stringify(mlMine));
         await oikos(`(() => { Store.get = window.__mlRealGet; renderCurrentReport(); })()`);
 
         console.log('\nImpresion de marbetes por fase');

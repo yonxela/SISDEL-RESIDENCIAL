@@ -21,7 +21,7 @@
     <script src="./sisdel-mora.js?v=20261120a"></script>
     <!-- SISDEL: calculos de los reportes (ingresos, egresos y saldo por mes) y su paso a Excel y WhatsApp con el modulo de
          reportes de SISDEL (reportes-export.js, el mismo del panel Reportes) -->
-    <script src="./sisdel-reportes.js?v=20261202a"></script>
+    <script src="./sisdel-reportes.js?v=20261203a"></script>
     <!-- SISDEL: bancos (que le toca a cada cuenta, libro y saldos) -->
     <script src="./sisdel-bancos.js?v=20261202a"></script>
     <script src="./sisdel-presupuesto.js?v=20261130a"></script>
@@ -889,7 +889,7 @@
                             </button>
                             <ul class="rep-cat-items hidden p-1.5 border-t border-slate-200 dark:border-slate-700">
                                 <li><button type="button" onclick="selectReport('morosos')" id="rep-tab-morosos" class="rep-tab w-full flex items-center justify-between gap-3 px-3 py-2.5 rounded-lg text-left text-[15px] font-medium text-slate-800 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-400/10 hover:text-blue-600 dark:hover:text-blue-400 transition" title="Cada residente en mora con los meses que debe y el total."><span>Morosos y meses adeudados</span><span class="text-lg leading-none text-slate-400 dark:text-slate-500">&rsaquo;</span></button></li>
-                                <li><button type="button" onclick="selectReport('mora-list')" id="rep-tab-mora-list" class="rep-tab w-full flex items-center justify-between gap-3 px-3 py-2.5 rounded-lg text-left text-[15px] font-medium text-slate-800 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-400/10 hover:text-blue-600 dark:hover:text-blue-400 transition" title="Solo los vecinos con morosidad: número de lote, nombre, una columna por cada mes que deben (en rojo) y el total que adeudan."><span>Listado de vecinos con morosidad</span><span class="text-lg leading-none text-slate-400 dark:text-slate-500">&rsaquo;</span></button></li>
+                                <li><button type="button" onclick="selectReport('mora-list')" id="rep-tab-mora-list" class="rep-tab w-full flex items-center justify-between gap-3 px-3 py-2.5 rounded-lg text-left text-[15px] font-medium text-slate-800 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-400/10 hover:text-blue-600 dark:hover:text-blue-400 transition" title="Solo los vecinos con morosidad, de todo lo que deben o de un período: lote, nombre, teléfono, una columna por cada mes que deben (en rojo), las cuotas, la mora y el total; y el aviso a cada uno por el WhatsApp oficial o desde el suyo."><span>Listado de vecinos con morosidad</span><span class="text-lg leading-none text-slate-400 dark:text-slate-500">&rsaquo;</span></button></li>
                                 <li><button type="button" onclick="selectReport('pay-map')" id="rep-tab-pay-map" class="rep-tab w-full flex items-center justify-between gap-3 px-3 py-2.5 rounded-lg text-left text-[15px] font-medium text-slate-800 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-400/10 hover:text-blue-600 dark:hover:text-blue-400 transition" title="Cada residente con sus años y meses: en rojo lo que debe, en verde lo que pagó. Arriba los que más tiempo llevan en mora; abajo los que están al día."><span>Tabla general</span><span class="text-lg leading-none text-slate-400 dark:text-slate-500">&rsaquo;</span></button></li>
                                 <li><button type="button" onclick="selectReport('adelantados')" id="rep-tab-adelantados" class="rep-tab w-full flex items-center justify-between gap-3 px-3 py-2.5 rounded-lg text-left text-[15px] font-medium text-slate-800 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-400/10 hover:text-blue-600 dark:hover:text-blue-400 transition" title="Los vecinos que pagaron de más o por adelantado: nombre, teléfono, lote, su saldo a favor, hasta qué mes les alcanza y su último pago."><span>Vecinos con pagos adelantados</span><span class="text-lg leading-none text-slate-400 dark:text-slate-500">&rsaquo;</span></button></li>
                                 <li><button type="button" onclick="selectReport('mora-discounts')" id="rep-tab-mora-discounts" class="rep-tab w-full flex items-center justify-between gap-3 px-3 py-2.5 rounded-lg text-left text-[15px] font-medium text-slate-800 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-400/10 hover:text-blue-600 dark:hover:text-blue-400 transition" title="Cada descuento de mora: fecha, residente, meses, mora descontada, saldo antes y después, motivo y quién lo hizo."><span>Descuentos de mora</span><span class="text-lg leading-none text-slate-400 dark:text-slate-500">&rsaquo;</span></button></li>
@@ -989,6 +989,33 @@
                                         <option value="6">6 meses o más</option>
                                         <option value="12">12 meses o más</option>
                                     </select>
+                                </div>
+                                <!-- SISDEL: el PERIODO (pedido del usuario el 2026-12-03, "listado de vecinos con morosidad por periodo"): solo
+                                     los meses de ese rango, uno por columna; en blanco, todo lo que deben -->
+                                <div>
+                                    <label for="ml-from" class="block text-[11px] font-semibold uppercase text-slate-500 dark:text-slate-400 mb-1">Período desde (mes)</label>
+                                    <input type="month" id="ml-from" onchange="moraListFiltersChanged()" class="px-3 py-2 bg-slate-50 dark:bg-slate-700 dark:text-white border border-slate-200 dark:border-slate-600 rounded-lg outline-none text-sm" />
+                                </div>
+                                <div>
+                                    <label for="ml-to" class="block text-[11px] font-semibold uppercase text-slate-500 dark:text-slate-400 mb-1">Hasta (mes)</label>
+                                    <input type="month" id="ml-to" onchange="moraListFiltersChanged()" class="px-3 py-2 bg-slate-50 dark:bg-slate-700 dark:text-white border border-slate-200 dark:border-slate-600 rounded-lg outline-none text-sm" />
+                                </div>
+                                <div class="flex flex-wrap gap-1.5 pb-0.5" role="group" aria-label="Períodos rápidos">
+                                    <button type="button" onclick="moraListPeriodPreset('all')" data-ml-preset="all" class="ml-preset px-3 py-2 rounded-lg text-xs font-bold transition" title="Todo lo que deben, de cualquier mes">Todo</button>
+                                    <button type="button" onclick="moraListPeriodPreset('year')" data-ml-preset="year" class="ml-preset px-3 py-2 rounded-lg text-xs font-bold transition" title="Los meses de este año">Este año</button>
+                                    <button type="button" onclick="moraListPeriodPreset('last')" data-ml-preset="last" class="ml-preset px-3 py-2 rounded-lg text-xs font-bold transition" title="Los doce meses del año pasado">Año pasado</button>
+                                    <button type="button" onclick="moraListPeriodPreset('6')" data-ml-preset="6" class="ml-preset px-3 py-2 rounded-lg text-xs font-bold transition" title="Los últimos seis meses, con este">Últimos 6 meses</button>
+                                </div>
+                                <!-- SISDEL: avisar a los vecinos del listado (2026-12-03): por el WhatsApp oficial del condominio (lo manda el servidor,
+                                     con la plantilla aprobada) o desde el WhatsApp de quien envia. Abre Mensajes masivos con el mensaje por
+                                     morosidad y SOLO estos vecinos marcados (el mismo envio, con su ritmo, horario, cupo y confirmacion) -->
+                                <div id="ml-send" class="basis-full w-full flex flex-wrap items-center gap-2 p-3 rounded-xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50/70 dark:bg-emerald-900/20">
+                                    <div class="mr-auto min-w-[14rem] text-sm text-slate-700 dark:text-slate-200">
+                                        <p class="font-bold"><i class="fab fa-whatsapp text-emerald-600 dark:text-emerald-400 mr-1"></i>Avisar a los vecinos de este listado</p>
+                                        <p id="ml-send-info" class="text-xs text-slate-600 dark:text-slate-300 mt-0.5"></p>
+                                    </div>
+                                    <button type="button" id="ml-send-official" onclick="moraListSend('oficial')" class="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold transition disabled:opacity-50 disabled:cursor-not-allowed" title="Lo manda el servidor desde el WhatsApp oficial del condominio, con el aviso de morosidad aprobado, de a poco"><i class="fab fa-whatsapp mr-1"></i>Por el WhatsApp oficial</button>
+                                    <button type="button" id="ml-send-mine" onclick="moraListSend('mine')" class="px-4 py-2 rounded-lg bg-sky-600 hover:bg-sky-700 text-white text-sm font-semibold transition disabled:opacity-50 disabled:cursor-not-allowed" title="Abre SU WhatsApp con el aviso de cada vecino ya escrito, uno por uno: usted pulsa Enviar"><i class="fas fa-mobile-screen-button mr-1"></i>Desde mi WhatsApp</button>
                                 </div>
                             </div>
                             <!-- SISDEL: filtros de la Tabla general (una linea por vecino; pedido del usuario el 2026-11-20): la fase, el orden
@@ -7793,10 +7820,18 @@
         // SISDEL: estado del WhatsApp del condominio. UltraMsg ACEPTA los mensajes aunque su instancia este desconectada y los deja en
         // cola (a las 24 horas vencen): el 2026-11-16 salieron 712 "enviados" que nunca llegaron. Se muestra arriba de los botones y,
         // si esta desconectado, no se deja enviar (el servidor tambien lo comprueba antes de mandar y cada 10 mensajes).
-        async function checkRemConnection() {
+        // SISDEL (2026-12-03): quien llama mientras ya se comprueba ESPERA ese mismo resultado (antes volvia al instante y "Enviar"
+        // justo al abrir la ventana armaba el envio sin saber si el canal es el oficial de Meta)
+        var remConnPromise = null;
+        function checkRemConnection() {
             const bridge = remBridge();
-            if (!bridge || typeof bridge.status !== 'function' || remConnBusy) return;
+            if (!bridge || typeof bridge.status !== 'function') return Promise.resolve();
+            if (remConnBusy && remConnPromise) return remConnPromise;
             remConnBusy = true;
+            remConnPromise = checkRemConnectionNow(bridge);
+            return remConnPromise;
+        }
+        async function checkRemConnectionNow(bridge) {
             remConn = { checking: true };
             paintRemConnection();
             let r = null;
@@ -10399,6 +10434,8 @@
                 // Una linea por vecino: los meses que ya cubre su saldo a favor (verde "Adelantado") y la mora de cada mes
                 coverageOf: extra.coverage ? (r) => { const ms = sisdelMoraOf(r.id, r.balance); const bal = ms ? ms.total : (parseFloat(r.balance) || 0); return bal > 0.004 ? creditCoverageOf(r, bal) : null; } : null,
                 moraByPeriodOf: extra.mora ? (r) => sisdelMoraByPeriod(r.id) : null,
+                // Listado de vecinos con morosidad por periodo: los meses uno por uno desde ese mes (no un ano por columna)
+                monthsFrom: extra.monthsFrom || '',
                 order: extra.order || 'debt'
             });
             map.rows.forEach(function (x) {
@@ -10574,6 +10611,11 @@
         var moraListFase = '';
         var moraListSearch = '';
         var moraListMin = 1;
+        // El periodo (2026-12-03): 'AAAA-MM' o '' (sin limite); los dos en blanco = todo lo que deben
+        var moraListFrom = '';
+        var moraListTo = '';
+        // Los vecinos que se ven ahora en el listado (ids, en su orden): a quienes se avisa con "Avisar a los vecinos"
+        var moraListShownIds = [];
         var moraListSearchTimer = null;
         function moraListSearchChanged() {
             clearTimeout(moraListSearchTimer);
@@ -10594,6 +10636,11 @@
             if (dir) dir.value = moraListDir;
             const min = document.getElementById('ml-min');
             if (min) min.value = String(moraListMin);
+            const fromEl = document.getElementById('ml-from');
+            if (fromEl) fromEl.value = moraListFrom;
+            const toEl = document.getElementById('ml-to');
+            if (toEl) toEl.value = moraListTo;
+            paintMoraListPresets();
             const select = document.getElementById('ml-fase');
             if (!select) return;
             const residents = Store.get('residents') || [];
@@ -10616,8 +10663,52 @@
             const dirEl = document.getElementById('ml-dir');
             if (dirEl) dirEl.value = moraListDir;
             moraListMin = [1, 2, 3, 6, 12].includes(Number(val('ml-min'))) ? Number(val('ml-min')) : 1;
+            // El periodo: un mes valido o nada; si "desde" queda despues de "hasta", se dan vuelta
+            const month = (v) => (/^\d{4}-(0[1-9]|1[0-2])$/.test(v) ? v : '');
+            moraListFrom = month(val('ml-from'));
+            moraListTo = month(val('ml-to'));
+            if (moraListFrom && moraListTo && moraListFrom > moraListTo) { const t = moraListFrom; moraListFrom = moraListTo; moraListTo = t; }
+            const fromEl = document.getElementById('ml-from');
+            if (fromEl) fromEl.value = moraListFrom;
+            const toEl = document.getElementById('ml-to');
+            if (toEl) toEl.value = moraListTo;
+            paintMoraListPresets();
             try { localStorage.setItem('sisdel_mora_orden', moraListOrder); localStorage.setItem('sisdel_mora_sentido', moraListDir); } catch (e) { /* solo se pierde la preferencia */ }
             renderCurrentReport();
+        }
+        // Los periodos rapidos: Todo, Este ano, Ano pasado y Ultimos 6 meses (con el que corre)
+        function moraListPresetRange(kind) {
+            const month = localDayKey(new Date()).slice(0, 7);
+            const year = Number(month.slice(0, 4));
+            if (kind === 'year') return [year + '-01', year + '-12'];
+            if (kind === 'last') return [(year - 1) + '-01', (year - 1) + '-12'];
+            if (kind === '6') return [SisdelReportesOikos.addMonths(month, -5), month];
+            return ['', ''];
+        }
+        function moraListPeriodPreset(kind) {
+            const [from, to] = moraListPresetRange(kind);
+            const fromEl = document.getElementById('ml-from');
+            const toEl = document.getElementById('ml-to');
+            if (fromEl) fromEl.value = from;
+            if (toEl) toEl.value = to;
+            moraListFiltersChanged();
+        }
+        // El periodo rapido que coincide con lo elegido va resaltado
+        function paintMoraListPresets() {
+            document.querySelectorAll('#rep-moralist-filters .ml-preset').forEach(function (b) {
+                const [from, to] = moraListPresetRange(b.dataset.mlPreset);
+                const on = from === moraListFrom && to === moraListTo;
+                b.className = 'ml-preset px-3 py-2 rounded-lg text-xs font-bold transition ' + (on ? 'bg-blue-600 text-white' : 'bg-slate-100 hover:bg-slate-200 dark:bg-slate-600 dark:hover:bg-slate-500 text-slate-700 dark:text-slate-200');
+                b.setAttribute('aria-pressed', String(on));
+            });
+        }
+        // El periodo en palabras: "de enero de 2026 a octubre de 2026", "desde ...", "hasta ..." o '' (todo)
+        function moraListPeriodText() {
+            const long = (m) => SisdelReportesOikos.monthLong(m);
+            if (moraListFrom && moraListTo) return moraListFrom === moraListTo ? 'solo ' + long(moraListFrom) : 'de ' + long(moraListFrom) + ' a ' + long(moraListTo);
+            if (moraListFrom) return 'desde ' + long(moraListFrom);
+            if (moraListTo) return 'hasta ' + long(moraListTo);
+            return '';
         }
         function moraListOrderText() {
             const desc = moraListDir === 'desc';
@@ -10629,57 +10720,66 @@
 
         function buildMoraListReport() {
             const esc = (v) => String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-            const { map, today } = sisdelPayMap({ fase: moraListFase, order: 'unit', search: moraListSearch });
-            const list = SisdelReportesOikos.moraList(map, { minMonths: moraListMin, order: moraListOrder, dir: moraListDir });
+            // Con un periodo, los meses van uno por uno desde "desde" (o desde el primero, si solo hay "hasta") y con la mora de cada mes
+            const ranged = !!(moraListFrom || moraListTo);
+            const { map, today } = sisdelPayMap({ fase: moraListFase, order: 'unit', search: moraListSearch, mora: ranged, monthsFrom: ranged ? (moraListFrom || '1900-01') : '' });
+            const list = SisdelReportesOikos.moraList(map, { minMonths: moraListMin, order: moraListOrder, dir: moraListDir, from: moraListFrom, to: moraListTo });
+            moraListShownIds = list.rows.map(function (x) { return String(x.row.resident.id); });
+            paintMoraListSend();
             // Con una busqueda, lo que coincide va resaltado (SisdelBusqueda.highlight escapa todo lo que viene de la base)
             const show = (text) => (moraListSearch ? SisdelBusqueda.highlight(String(text || ''), moraListSearch) : esc(text));
             const nameOf = (r) => show((r.name || '') + (isResidentActive(r) ? '' : ' (finiquitado)'));
             const money = (x) => (x > 0 ? formatMoney(x) : '');
             const n = list.columns.length;
+            // Lote, nombre, telefono, un mes por columna, meses, cuotas adeudadas, mora y total (pedido del usuario el 2026-12-03)
             const rows = list.rows.map(function (x) {
                 const r = x.row.resident;
-                return [show(r.unit || '—'), nameOf(r)].concat(x.amounts.map(money), [x.months ? String(x.months) : '—'], list.hasMora ? [money(x.mora)] : [], [formatMoney(x.total)]);
+                return [show(r.unit || '—'), nameOf(r), show(r.contact || '—')].concat(x.amounts.map(money), [x.months ? String(x.months) : '—', money(x.late) || '—', money(x.mora) || '—', formatMoney(x.total)]);
             });
             const total = list.totals;
             const count = list.rows.length;
             const pct = list.residents ? Math.round(count * 1000 / list.residents) / 10 : 0;
-            const filterText = (moraListFase ? ' · ' + (moraListFase === SisdelReportesOikos.NO_FASE ? 'sin fase' : faseLabel(moraListFase)) : '') + (moraListMin > 1 ? ' · ' + moraListMin + ' meses o más' : '') + (moraListSearch ? ' · búsqueda: «' + moraListSearch + '»' : '') + (repTypeFilter ? ' · ' + unitTypeFilterText(repTypeFilter) : '');
+            const period = moraListPeriodText();
+            const restText = (moraListFase ? ' · ' + (moraListFase === SisdelReportesOikos.NO_FASE ? 'sin fase' : faseLabel(moraListFase)) : '') + (moraListMin > 1 ? ' · ' + moraListMin + ' meses o más' : '') + (moraListSearch ? ' · búsqueda: «' + moraListSearch + '»' : '') + (repTypeFilter ? ' · ' + unitTypeFilterText(repTypeFilter) : '');
+            const filterText = (period ? ' · período: ' + period : '') + restText;
             const settings = Store.get('settings') || {};
-            const lead = 2;   // lote y nombre
+            const lead = 3;   // lote, nombre y telefono
             const moneyCols = [];
             for (let i = 0; i < n; i++) moneyCols.push(lead + i);
             const monthsIdx = lead + n;
-            const moraIdx = list.hasMora ? monthsIdx + 1 : -1;
-            const totalIdx = monthsIdx + (list.hasMora ? 2 : 1);
-            if (moraIdx >= 0) moneyCols.push(moraIdx);
-            moneyCols.push(totalIdx);
+            moneyCols.push(monthsIdx + 1, monthsIdx + 2, monthsIdx + 3);
             return {
                 title: 'Listado de vecinos con morosidad',
-                summary: count + ' de ' + list.residents + ' vecinos con morosidad (' + pct + ' %) · al ' + today + ' · ' + moraListOrderText() + filterText,
+                summary: count + ' de ' + list.residents + ' vecinos con morosidad (' + pct + ' %) · al ' + today + ' · ' + (period ? '' : 'todo lo que deben · ') + moraListOrderText() + filterText,
                 hideSummary: true,
                 kpisFromTotals: false,
                 highlights: [
                     { tone: 'owed', value: String(count), label: count === 1 ? 'vecino con morosidad' : 'vecinos con morosidad' },
                     { tone: 'none', value: String(total.months), label: total.months === 1 ? 'mes adeudado en total' : 'meses adeudados en total' },
-                ].concat(list.hasMora ? [{ tone: 'owed', value: formatMoney(total.late), label: 'cuotas vencidas' }, { tone: 'mora', value: formatMoney(total.mora), label: 'mora a hoy' }] : [], [{ tone: 'total', value: formatMoney(total.total), label: list.hasMora ? 'total adeudado (cuotas + mora)' : 'total adeudado' }]),
-                highlightsNote: (settings.name ? settings.name + ' · ' : '') + 'Al ' + today + ' · ' + moraListOrderText() + filterText + ' · ' + pct + ' % de los vecinos · no incluye la cuota que sigue en su plazo (el mes completo y hasta el día 5 del siguiente)',
+                    { tone: 'owed', value: formatMoney(total.late), label: 'cuotas adeudadas' },
+                    { tone: 'mora', value: formatMoney(total.mora), label: period ? 'mora de esos meses' : 'mora a hoy' },
+                    { tone: 'total', value: formatMoney(total.total), label: 'total adeudado (cuotas + mora)' }
+                ],
+                highlightsNote: (settings.name ? settings.name + ' · ' : '') + 'Al ' + today + (period ? ' · período: ' + period : ' · todo lo que deben') + ' · ' + moraListOrderText() + restText + ' · ' + pct + ' % de los vecinos · no incluye la cuota que sigue en su plazo (el mes completo y hasta el día 5 del siguiente)' + (period && settings.moraRules && settings.moraRules.length ? ' · la mora es la de las cuotas de esos meses' : ''),
                 legend: [
                     { tone: 'owed', text: 'Rojo: mes adeudado (ya venció), con lo que falta pagar de esa cuota' },
                     { tone: 'blank', text: 'En blanco: ese mes no lo debe' }
                 ],
                 hint: 'Toque un vecino para ver su estado de cuenta',
-                emptyText: moraListSearch || moraListMin > 1 || moraListFase ? 'Ningún vecino con morosidad coincide con los filtros.' : 'No hay vecinos con morosidad. Todos están al día en sus cuotas vencidas.',
-                headers: ['Lote / Casa', 'Nombre'].concat(list.columns.map(function (c) { return c.label; }), ['Meses'], list.hasMora ? ['Mora a hoy'] : [], ['Total adeudado']),
-                leftCols: [1],
+                emptyText: period
+                    ? 'Ningún vecino debe cuotas vencidas ' + period + (moraListSearch || moraListMin > 1 || moraListFase ? ' con esos filtros.' : '.')
+                    : moraListSearch || moraListMin > 1 || moraListFase ? 'Ningún vecino con morosidad coincide con los filtros.' : 'No hay vecinos con morosidad. Todos están al día en sus cuotas vencidas.',
+                headers: ['Lote / Casa', 'Nombre', 'Teléfono'].concat(list.columns.map(function (c) { return c.label; }), ['Meses', 'Cuotas adeudadas', 'Mora', 'Total adeudado']),
+                leftCols: [1, 2],
                 pinCols: 2,
-                nowrapCols: [0, 1],
+                nowrapCols: [0, 1, 2],
                 emphasisCols: [1],
                 rows: rows,
                 rowsMeta: list.rows.map(function (x) { return { kind: 'resident', residentId: x.row.resident.id }; }),
                 cellStatus: list.rows.map(function (x) {
-                    return [null, null].concat(x.amounts.map(function (a) { return a > 0 ? 'owed' : null; }), [null], list.hasMora ? [null] : [], [null]);
+                    return [null, null, null].concat(x.amounts.map(function (a) { return a > 0 ? 'owed' : null; }), [null, null, null, null]);
                 }),
-                totals: ['TOTAL', count + (count === 1 ? ' vecino' : ' vecinos')].concat(total.byColumn.map(money), [String(total.months)], list.hasMora ? [formatMoney(total.mora)] : [], [formatMoney(total.total)]),
+                totals: ['TOTAL', count + (count === 1 ? ' vecino' : ' vecinos'), ''].concat(total.byColumn.map(money), [String(total.months), formatMoney(total.late), formatMoney(total.mora), formatMoney(total.total)]),
                 numericCols: [monthsIdx].concat(moneyCols),
                 // WhatsApp: lote, nombre, meses y total (las columnas de cada mes no caben en un mensaje)
                 compact: {
@@ -10695,6 +10795,53 @@
                 chartColors: 'rgba(220,38,38,0.7)',
                 chartColorsBorder: '#DC2626'
             };
+        }
+        // El recuadro "Avisar a los vecinos de este listado": cuantos son, cuantos tienen telefono y los dos botones
+        function paintMoraListSend() {
+            const info = document.getElementById('ml-send-info');
+            if (!info) return;
+            const ids = new Set(moraListShownIds);
+            const list = (Store.get('residents') || []).filter(function (r) { return ids.has(String(r.id)); });
+            const phones = reminderSendable(list).length;
+            const wa = list.filter(function (r) { return remWaPhone(r.contact); }).length;
+            const official = document.getElementById('ml-send-official');
+            const mine = document.getElementById('ml-send-mine');
+            // Sin el puente del servidor (OIKOS fuera de SISDEL) no hay WhatsApp oficial: queda "Desde mi WhatsApp"
+            if (official) {
+                official.classList.toggle('hidden', !remBridge());
+                official.disabled = !phones;
+                official.innerHTML = '<i class="fab fa-whatsapp mr-1"></i>Por el WhatsApp oficial' + (phones ? ' (' + phones + ')' : '');
+            }
+            if (mine) {
+                mine.disabled = !wa;
+                mine.innerHTML = '<i class="fas fa-mobile-screen-button mr-1"></i>Desde mi WhatsApp' + (wa ? ' (' + wa + ')' : '');
+            }
+            const missing = list.length - phones;
+            info.textContent = !list.length
+                ? 'No hay vecinos en el listado.'
+                : (list.length === 1 ? '1 vecino' : list.length + ' vecinos') + ' en el listado' + (missing ? ', ' + missing + ' sin teléfono (a ellos no les llega)' : '') + '. A cada uno le llega SU aviso de morosidad, con su nombre y lo que debe hoy; antes de enviar se ve el mensaje y se confirma.';
+        }
+        // Avisar a los vecinos del listado: abre Mensajes masivos con el mensaje por morosidad y SOLO estos vecinos marcados ("Por
+        // seleccion", viendo solo los marcados) y empieza el envio: por el WhatsApp oficial (el servidor, con su ritmo, horario y cupo
+        // de Meta, y la confirmacion de siempre) o desde el WhatsApp de quien envia (uno por uno: la persona pulsa Enviar)
+        async function moraListSend(kind) {
+            const official = kind === 'oficial';
+            const ids = new Set(moraListShownIds);
+            const list = (Store.get('residents') || []).filter(function (r) { return ids.has(String(r.id)); });
+            if (!list.length) return alert('No hay vecinos en este listado.');
+            if (official && !remBridge()) return alert('OIKOS no está conectado al servidor de SISDEL: use «Desde mi WhatsApp».');
+            const usable = official ? reminderSendable(list) : list.filter(function (r) { return remWaPhone(r.contact); });
+            if (!usable.length) return alert('Ningún vecino de este listado tiene un teléfono registrado para WhatsApp.');
+            openReminders();
+            if (currentRemMode !== 'mora') setReminderMode('mora');
+            usable.forEach(function (r) { remSelected.add(String(r.id)); });
+            remOnlySelected = true;
+            const only = document.getElementById('rem-only-selected');
+            if (only) only.checked = true;
+            renderRemindersList('seleccion');
+            if (usable.length < list.length) showToast((list.length - usable.length) + ' vecino(s) del listado no tienen teléfono para WhatsApp: no se les envía.');
+            if (official) await sendRemindersToAll();
+            else remManualStart();
         }
 
         // ─── SISDEL: Reporte 8: Listado general de propietarios ────────────

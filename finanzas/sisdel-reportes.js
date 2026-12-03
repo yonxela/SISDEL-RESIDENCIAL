@@ -214,6 +214,8 @@
     // desde una cartera que solo traia lo que se debe: lo que no aparece, estaba pagado),
     // coverageOf(r) -> creditCoverage del residente o null (su saldo a favor y a que meses llega),
     // moraByPeriodOf(r) -> Map('AAAA-MM' -> mora que debe hoy de la cuota de ese mes) o null,
+    // monthsFrom 'AAAA-MM' (Listado de vecinos con morosidad por periodo, 2026-12-03): una columna por MES desde ese mes (o desde el
+    // primer mes con movimientos, si es despues) en lugar de un ano por columna; lo anterior va junto en "Antes de ...",
     // order: 'debt' (por defecto), 'unit' (por lote o casa, como una hoja: A001, A002... B053, BA001) o 'name' }.
     // Orden por defecto: de mayor a menor total que debe (con totalOf, el saldo con mora; si no, lo vencido mas lo por
     // vencer); a igual, mas meses en mora; al final los que estan al dia, en su orden.
@@ -306,11 +308,26 @@
 
         // Columnas: los anos anteriores (los mas viejos juntos) y los meses del ano en curso hasta hoy
         const columns = [];
-        const lastYear = curYear - 1;
-        const fromYear = Math.max(firstYear, lastYear - maxYears + 1);
-        if (firstYear < fromYear) columns.push({ key: 'older', kind: 'years', label: `Antes de ${fromYear}`, years: [firstYear, fromYear - 1] });
-        for (let y = fromYear; y <= lastYear; y++) columns.push({ key: String(y), kind: 'years', label: `Año ${y}`, years: [y, y] });
-        for (let key = `${curYear}-01`; key <= curMonth; key = nextMonth(key)) columns.push({ key, kind: 'month', label: periodLabel(key) });
+        const monthsFrom = validMonth(String(options.monthsFrom || '')) && options.monthsFrom < `${curYear}-01` ? String(options.monthsFrom) : '';
+        if (monthsFrom) {
+            // Mes por mes desde monthsFrom (nunca antes del primer ano con movimientos); lo anterior, junto
+            const start = monthsFrom > `${firstYear}-01` ? monthsFrom : `${firstYear}-01`;
+            if (`${firstYear}-01` < start) columns.push({ key: 'older', kind: 'span', label: `Antes de ${periodLabel(start)}`, from: `${firstYear}-01`, to: addMonths(start, -1) });
+            for (let key = start; key <= curMonth; key = nextMonth(key)) columns.push({ key, kind: 'month', label: periodLabel(key) });
+        } else {
+            const lastYear = curYear - 1;
+            const fromYear = Math.max(firstYear, lastYear - maxYears + 1);
+            if (firstYear < fromYear) columns.push({ key: 'older', kind: 'years', label: `Antes de ${fromYear}`, years: [firstYear, fromYear - 1] });
+            for (let y = fromYear; y <= lastYear; y++) columns.push({ key: String(y), kind: 'years', label: `Año ${y}`, years: [y, y] });
+            for (let key = `${curYear}-01`; key <= curMonth; key = nextMonth(key)) columns.push({ key, kind: 'month', label: periodLabel(key) });
+        }
+        // Si un periodo 'AAAA-MM' cae en una columna (un mes, unos meses seguidos o unos anos)
+        const inColumn = (c, period) => {
+            if (c.kind === 'month') return period === c.key;
+            if (c.kind === 'span') return period >= c.from && period <= c.to;
+            const y = Number(period.slice(0, 4));
+            return y >= c.years[0] && y <= c.years[1];
+        };
         // Despues de hoy, solo lo que alguien adelanto: los meses que quedan del ano, uno por uno; los anos siguientes, juntos
         const ahead = new Set();
         computed.forEach((x) => x.advance.forEach((v, period) => { if (period > curMonth) ahead.add(period); }));
@@ -346,8 +363,7 @@
                 let pending = 0;
                 x.periods.forEach((p, period) => {
                     if (period > curMonth) return;
-                    const inColumn = c.kind === 'month' ? period === c.key : (Number(period.slice(0, 4)) >= c.years[0] && Number(period.slice(0, 4)) <= c.years[1]);
-                    if (!inColumn) return;
+                    if (!inColumn(c, period)) return;
                     charged += p.charged;
                     const status = statusOf(period, p.owed);
                     if (status === 'owed') late += p.owed;
@@ -356,8 +372,8 @@
                 // Meses dados por pagados: anteriores a paidBefore, ya llegados y sin ninguna cuota ni cargo
                 let assumed = 0;
                 if (x.paidBefore) {
-                    const fromKey = c.kind === 'month' ? c.key : `${c.years[0]}-01`;
-                    const toKey = c.kind === 'month' ? c.key : `${c.years[1]}-12`;
+                    const fromKey = c.kind === 'month' ? c.key : c.kind === 'span' ? c.from : `${c.years[0]}-01`;
+                    const toKey = c.kind === 'month' ? c.key : c.kind === 'span' ? c.to : `${c.years[1]}-12`;
                     for (let key = fromKey; key <= toKey && key <= curMonth && key < x.paidBefore; key = nextMonth(key)) {
                         if (!x.periods.has(key)) assumed++;
                     }
@@ -366,8 +382,7 @@
                 let mora = 0;
                 x.moraBy.forEach((v, period) => {
                     if (period > curMonth) return;
-                    const y = Number(period.slice(0, 4));
-                    if (c.kind === 'month' ? period === c.key : (y >= c.years[0] && y <= c.years[1])) mora += v;
+                    if (inColumn(c, period)) mora += v;
                 });
                 // Un mes ya llegado sin cuota que el saldo a favor cubre (la cuota del mes aun no se carga): pagado por adelantado
                 const advanced = c.kind === 'month' && charged === 0 && assumed === 0 && x.advance.has(c.key) && x.advance.get(c.key).full;
@@ -416,18 +431,33 @@
     // opts.order ('unit' | 'name' | 'months' | 'debt') y opts.dir ('asc' | 'desc') ordenan a los vecinos (ver abajo).
     // Devuelve { columns, rows: [{ row, amounts, months, late, mora, total }], totals, hasMora, residents }: `amounts` va
     // paralelo a `columns` (0 = no debe ese periodo); total = cuotas vencidas + mora, que es lo que dicen Morosos y la Tabla general.
+    // POR PERIODO (pedido del usuario el 2026-12-03, "listado de vecinos con morosidad por periodo"): opts.from y/o opts.to
+    // ('AAAA-MM') dejan solo los MESES de ese rango; cuotas, meses y mora salen solo de esos meses (la mora de cada mes es la de
+    // las celdas: el mapa se arma con moraByPeriodOf) y quien no debe nada de ese rango no sale. El mapa debe traer esos meses
+    // uno por uno (paymentMap con monthsFrom <= from); una columna de anos o de "Antes de" no entra en un periodo.
     function moraList(map, opts) {
         const options = opts || {};
         const minMonths = Math.max(1, Math.floor(Number(options.minMonths) || 1));
         const all = (map && map.rows) || [];
-        const lateOf = (x) => cents(x.late !== undefined && x.late !== null ? x.late : x.lateTotal);
-        const moraOf = (x) => cents(x.owed && x.owed.mora !== undefined ? x.owed.mora : (x.mora || 0));
-        const kept = all.filter((x) => (lateOf(x) > 0 || moraOf(x) > 0) && (minMonths <= 1 || (x.lateMonths || 0) >= minMonths));
+        let from = validMonth(String(options.from || '')) ? String(options.from) : '';
+        let to = validMonth(String(options.to || '')) ? String(options.to) : '';
+        if (from && to && from > to) { const t = from; from = to; to = t; }
+        const ranged = !!(from || to);
+        const inRange = (key) => (!from || key >= from) && (!to || key <= to);
         const cellOf = (x, col) => { const c = x.cells && x.cells[col.key]; return c && c.status === 'owed' ? cents(c.late) : 0; };
-        const columns = ((map && map.columns) || []).filter((col) => (col.kind === 'month' || col.kind === 'years') && kept.some((x) => cellOf(x, col) > 0));
+        const rangeCols = ranged ? ((map && map.columns) || []).filter((col) => col.kind === 'month' && inRange(col.key)) : [];
+        const rangeLate = (x) => rangeCols.reduce((a, col) => a + cellOf(x, col), 0);
+        const rangeMora = (x) => rangeCols.reduce((a, col) => { const c = x.cells && x.cells[col.key]; return a + (c ? cents(c.mora) : 0); }, 0);
+        const rangeMonths = (x) => rangeCols.filter((col) => cellOf(x, col) > 0).length;
+        const lateOf = ranged ? rangeLate : (x) => cents(x.late !== undefined && x.late !== null ? x.late : x.lateTotal);
+        const moraOf = ranged ? rangeMora : (x) => cents(x.owed && x.owed.mora !== undefined ? x.owed.mora : (x.mora || 0));
+        const monthsOf = ranged ? rangeMonths : (x) => x.lateMonths || 0;
+        const kept = all.filter((x) => (lateOf(x) > 0 || moraOf(x) > 0) && (minMonths <= 1 || monthsOf(x) >= minMonths));
+        const candidates = ranged ? rangeCols : ((map && map.columns) || []).filter((col) => col.kind === 'month' || col.kind === 'years' || col.kind === 'span');
+        const columns = candidates.filter((col) => kept.some((x) => cellOf(x, col) > 0));
         const rows = kept.map((x) => {
             const amounts = columns.map((col) => cellOf(x, col));
-            return { row: x, amounts: amounts.map(fromCents), months: x.lateMonths || 0, late: fromCents(lateOf(x)), mora: fromCents(moraOf(x)), total: fromCents(lateOf(x) + moraOf(x)) };
+            return { row: x, amounts: amounts.map(fromCents), months: monthsOf(x), late: fromCents(lateOf(x)), mora: fromCents(moraOf(x)), total: fromCents(lateOf(x) + moraOf(x)) };
         });
         // Orden (opts.order + opts.dir): 'unit' (numero de lote o casa, natural: A2 antes que A10), 'name' (alfabetico), 'months'
         // (morosidad: meses adeudados) o 'debt' (total adeudado); dir 'asc' o 'desc'. Los empates se resuelven siempre igual,
@@ -454,12 +484,12 @@
         const sumOf = (get) => kept.reduce((a, x) => a + get(x), 0);
         const totals = {
             byColumn: columns.map((col) => fromCents(sumOf((x) => cellOf(x, col)))),
-            months: sumOf((x) => x.lateMonths || 0),
+            months: sumOf(monthsOf),
             late: fromCents(sumOf(lateOf)),
             mora: fromCents(sumOf(moraOf)),
             total: fromCents(sumOf((x) => lateOf(x) + moraOf(x)))
         };
-        return { columns, rows, totals, hasMora: totals.mora > 0, residents: all.length };
+        return { columns, rows, totals, hasMora: totals.mora > 0, residents: all.length, from, to };
     }
 
     // ── Estado de cuenta de un residente: lo que debe hoy ──

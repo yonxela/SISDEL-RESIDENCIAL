@@ -130,8 +130,9 @@
     <script src="https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/12.19.0/firebase-functions-compat.js"></script>
     <script src="firebase-client.js?v=20260929"></script>
-    <script src="privilegios.js?v=20261202a"></script>
-    <script src="sisdel-core.js?v=20261202a"></script>
+    <script src="privilegios.js?v=20261202b"></script>
+    <script src="sisdel-core.js?v=20261202b"></script>
+    <script src="vecino-config.js?v=20261202a"></script>
     <script src="finanzas-datos.js?v=20261112a"></script>
     <script src="finanzas-sync.js?v=20261202a"></script>
     <script src="finanzas-bloqueo.js?v=20261202a"></script>
@@ -620,6 +621,31 @@
             // las crea por window.parent.sisdelResidentVisits. Solo con el reporte de marbetes (a quien lo usa se le ofrece), poder ver y crear
             // visitas y ver residentes: las reglas de la coleccion visitas tambien lo exigen (visitas.ver, visitas.crear y, para cancelar una
             // pendiente, visitas.eliminar). Es el mismo pase que valida la garita (qrCode, vale solo su dia y una vez).
+            // Limites de los pases de visita de los vecinos (pedido del usuario el 2026-12-02): OIKOS > Configuracion los muestra y los
+            // cambia por window.parent.sisdelVisitLimits. Viven en vecino_config/general (el mismo documento de Configuracion > Panel del
+            // vecino, que el portal del vecino y las reglas ya leen) y solo los cambia quien tiene "Configurar el panel del vecino"
+            // (vecino.configurar, que tambien exigen las reglas). Guardar conserva lo demas del documento (interruptores y mensajes)
+            window.sisdelVisitLimits = null;
+            if (window.SisdelVecinoConfig && SISDEL.can('vecino.configurar')) {
+                const C = window.SisdelVecinoConfig;
+                const vlDb = () => window.sisdelFirebase.db;
+                window.sisdelVisitLimits = {
+                    limits: C.LIMITS, message: C.LIMIT_MESSAGE,
+                    // { maxAcompanantes, maxPasesDia, updatedAt, updatedBy }; lanza el error si no se pudo leer
+                    async read() {
+                        const r = await C.read(vlDb(), condoId);
+                        return { maxAcompanantes: r.config.maxAcompanantes, maxPasesDia: r.config.maxPasesDia, updatedAt: r.updatedAt, updatedBy: r.updatedBy };
+                    },
+                    // Guarda los dos limites (null = sin limite) sin tocar lo demas; devuelve lo guardado
+                    async save(limits) {
+                        const r = await C.read(vlDb(), condoId);
+                        const next = { ...r.config, maxAcompanantes: C.cleanLimit(limits && limits.maxAcompanantes, 'maxAcompanantes'), maxPasesDia: C.cleanLimit(limits && limits.maxPasesDia, 'maxPasesDia') };
+                        const doc = await C.save(vlDb(), condoId, next, { id: String(session.userId || ''), name: session.userName || '' });
+                        return { maxAcompanantes: doc.maxAcompanantes, maxPasesDia: doc.maxPasesDia, updatedAt: doc.updatedAt, updatedBy: doc.updatedBy };
+                    }
+                };
+            }
+
             window.sisdelResidentVisits = null;
             if (SISDEL.can('visitas.ver') && SISDEL.can('visitas.crear') && SISDEL.can('finanzas.reportes_marbetes') && SISDEL.can('finanzas.residentes_ver')) {
                 const visitsRef = () => window.sisdelFirebase.db.collection('condominios').doc(condoId).collection('visitas');
@@ -637,7 +663,10 @@
                         const date = /^\d{4}-\d{2}-\d{2}$/.test(String(v.date || '')) ? String(v.date) : '';
                         if (!v.userId || name.length < 2 || !date) return null;
                         const time = /^\d{2}:\d{2}$/.test(String(v.time || '')) ? String(v.time) : '';
-                        return SISDEL.createVisit(condoId, String(v.userId), name, cleanText(v.info, 200), cleanText(v.plate, 15), date, time, cleanText(v.casa, 40));
+                        const extra = {};
+                        if (cleanText(v.color, 30)) extra.vehicleColor = cleanText(v.color, 30);
+                        if (Number.isInteger(v.acompanantes) && v.acompanantes >= 0 && v.acompanantes <= 99) extra.acompanantes = v.acompanantes;
+                        return SISDEL.createVisit(condoId, String(v.userId), name, cleanText(v.info, 200), cleanText(v.plate, 15), date, time, cleanText(v.casa, 40), extra);
                     },
                     // Cancela (borra) una visita; true si se borro
                     async remove(visitId) {

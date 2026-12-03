@@ -690,7 +690,12 @@ const SISDEL = (() => {
         });
     }
 
-    async function createVisit(condominioId, userId, visitorName, visitorInfo, vehiclePlate, visitDate, visitTime, casa) {
+    // extra (opcional): { vehicleColor, acompanantes, aPie, visitType: 'temporal', endDate, cupo }. Desde el 2026-12-02 el pase de un
+    // vecino lleva el color del vehiculo, cuantas personas acompanan al visitante y si viene a pie. Con `cupo` (el limite de pases por
+    // dia del condominio, vecino_config/general.maxPasesDia) el pase y su contador (visitas_cupo/{vecino}_{dia}, n + 1) se escriben
+    // juntos: las reglas rechazan el pase si el contador pasa del limite. El acceso temporal se guarda de una vez (antes en dos pasos)
+    async function createVisit(condominioId, userId, visitorName, visitorInfo, vehiclePlate, visitDate, visitTime, casa, extra) {
+        const x = extra || {};
         try {
             await authReady();
             const visitCode = 'VIS' + Date.now().toString(36).toUpperCase() + uniqueSuffix();
@@ -698,18 +703,49 @@ const SISDEL = (() => {
             if (timeFormatted && timeFormatted.length === 5) timeFormatted = timeFormatted + ':00';
 
             const ref = sub(condominioId, COL.visits).doc();
-            const plate = (vehiclePlate || '').toUpperCase();
+            const plate = x.aPie ? '' : (vehiclePlate || '').toUpperCase();
+            const temporal = x.visitType === 'temporal' && /^\d{4}-\d{2}-\d{2}$/.test(String(x.endDate || ''));
             const data = {
                 id: ref.id, condominioId, userId, visitorName: visitorName.trim(), visitorInfo: visitorInfo || '',
                 vehiclePlate: plate, plateNorm: normalizePlate(plate),
                 visitDate: visitDate || localToday(), visitTime: timeFormatted || null,
                 casa: casa || '', qrCode: visitCode, status: VISIT_STATUS.PENDING,
-                visitType: null, endDate: null, enteredAt: null, createdAt: nowIso()
+                visitType: temporal ? 'temporal' : null, endDate: temporal ? x.endDate : null, enteredAt: null, createdAt: nowIso()
             };
-            await ref.set(data);
+            if (x.vehicleColor !== undefined && !x.aPie) data.vehicleColor = String(x.vehicleColor || '').trim().slice(0, 30);
+            if (x.acompanantes !== undefined) data.acompanantes = Math.max(0, Math.min(99, parseInt(x.acompanantes, 10) || 0));
+            if (x.aPie) data.aPie = true;
+            if (x.cupo) {
+                const cupoRef = sub(condominioId, 'visitas_cupo').doc(`${userId}_${data.visitDate}`);
+                const snap = await cupoRef.get(SERVER);
+                const used = snap.exists ? Number(snap.data().n) || 0 : 0;
+                const batch = db().batch();
+                batch.set(ref, data);
+                batch.set(cupoRef, { userId, day: data.visitDate, n: used + 1, updatedAt: nowIso() });
+                await batch.commit();
+            } else {
+                await ref.set(data);
+            }
             refCache.set(`${COL.visits}:${ref.id}`, ref);
             return data;
-        } catch (error) { reportError('createVisit', error); return null; }
+        } catch (error) {
+            // El pase de un vecino que el servidor rechaza por los limites (alguien genero otro pase al mismo tiempo, o la pagina tenia
+            // la configuracion vieja): se dice eso y no "sesion vencida"
+            if (x.limited && String((error && error.code) || '').includes('permission-denied')) {
+                console.warn('createVisit: rechazado por los limites de los pases', error.code);
+                showToast('No se pudo generar el pase: pasa de los límites del condominio. Comuníquese con la administración para autorizar sus visitas.', 'warning');
+                return null;
+            }
+            reportError('createVisit', error); return null;
+        }
+    }
+    // Cuantos pases genero un vecino para un dia (el contador de los pases por dia); null si no se pudo leer
+    async function getVisitQuotaUsed(condominioId, userId, day) {
+        try {
+            await authReady();
+            const snap = await sub(condominioId, 'visitas_cupo').doc(`${userId}_${day}`).get(SERVER);
+            return snap.exists ? Number(snap.data().n) || 0 : 0;
+        } catch (error) { console.warn('getVisitQuotaUsed', error && error.code); return null; }
     }
 
     async function updateVisit(visitId, updates) {
@@ -1308,7 +1344,7 @@ const SISDEL = (() => {
         setUserAccess, getPrivilegeTemplates, savePrivilegeTemplate, deletePrivilegeTemplate,
         getUsers, getUserByCode, getUserById, createUser, updateUser, deleteUser, hasFinanceMovements, getUsersByPaymentStatus, generateAccessCode, isValidCodeFormat,
         getFinanceResident, getFinanceResidents, saveFinanceResident, ownerGroupOf,
-        getVisits, getVisitsByUser, getVisitsBetween, getTodayVisits, createVisit, updateVisit, getVisitByQR, markVisitAsEntered, markVisitAsExited, isVisitInside,
+        getVisits, getVisitsByUser, getVisitsBetween, getTodayVisits, createVisit, getVisitQuotaUsed, updateVisit, getVisitByQR, markVisitAsEntered, markVisitAsExited, isVisitInside,
         getVehicles, createVehicle, getVehicleByQR, deleteVehicle,
         getMessages, createMessage, markMessageRead, deleteMessage,
         createCameraLog, getCameraLogsToday, getCameraLogsBetween, subscribeCameraLogs,

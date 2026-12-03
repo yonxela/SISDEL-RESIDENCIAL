@@ -139,7 +139,7 @@ Dónde se usa: en `admin.html`, botón **Configuración** (`admin.html#configura
 | `vecino.contactos` | Editar sus contactos de emergencia. Los familiares a quienes avisa su botón de pánico. | `vecino` | Reglas |
 | `panico.activar` | Usar el botón de pánico. Enviar una alerta de pánico a la garita y a la administración. | `vecino`, `policia`, `supervisor` | Reglas |
 | `panico.cancelar` | Cancelar su alerta. El vecino anula su alerta de pánico mientras siga activa. | los de su paraguas | Reglas |
-| `vecino.configurar` | Encender o apagar el marbete y los pases de visita del vecino **(sensible)**. Configuración > Panel del vecino: decide, para todos los vecinos del condominio, si al entrar con su clave pueden ver y descargar el marbete de sus vehículos y si pueden generar pases de visita (y accesos temporales). Apagado vale aunque el vecino tenga el privilegio. Solo un administrador o un operador puede tenerlo. | `admin` | Reglas |
+| `vecino.configurar` | Encender o apagar el marbete y los pases de visita del vecino **(sensible)**. Configuración > Panel del vecino: decide, para todos los vecinos del condominio, si al entrar con su clave pueden ver y descargar el marbete de sus vehículos y si pueden generar pases de visita (y accesos temporales). Apagado vale aunque el vecino tenga el privilegio. También fija los límites de los pases (máximo de acompañantes por pase y pases por día para cada vecino), en Finanzas > Configuración. Solo un administrador o un operador puede tenerlo. | `admin` | Reglas |
 
 ### Alertas de pánico
 

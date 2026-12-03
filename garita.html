@@ -439,10 +439,10 @@
     <script src="https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/12.19.0/firebase-functions-compat.js"></script>
     <script src="firebase-client.js?v=20260929"></script>
-    <script src="privilegios.js?v=20261202a"></script>
+    <script src="privilegios.js?v=20261202b"></script>
     <script src="accesos.js?v=20261123c"></script>
     <script src="lector-codigos.js?v=20261202a"></script>
-    <script src="sisdel-core.js?v=20261202a"></script>
+    <script src="sisdel-core.js?v=20261202b"></script>
     <script src="rondas-core.js?v=20261125a"></script>
     <script src="sirena.js?v=20261125c"></script>
     <script src="audio-panico.js?v=20261125s"></script>
@@ -473,6 +473,10 @@
             document.getElementById('guardName').textContent = session.userName || '-';
             // Nombres y mensajes los escriben otros usuarios (con privilegios menores): siempre se escapan
             const esc = (v) => String(v == null ? '' : v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+            // Lo que el vecino anoto del pase (2026-12-02): cuantas personas acompanan al visitante y el color del vehiculo, o si viene a
+            // pie. Texto plano (quien lo pinta lo escapa); '' en los pases de antes, que no lo traen
+            const visitCompanions = (v) => { const n = Number(v && v.acompanantes); return v && v.acompanantes !== undefined && Number.isFinite(n) ? (n === 0 ? 'Viene solo' : n === 1 ? '1 acompañante' : n + ' acompañantes') : ''; };
+            const visitVehicle = (v) => (v && v.aPie ? 'A pie' : [v && v.vehiclePlate, v && v.vehicleColor].filter(Boolean).join(' '));
 
             // Botones hacia los demas paneles a los que este usuario puede entrar
             const PANEL_ICONS = {
@@ -677,7 +681,7 @@
                         : inside ? '<span class="cg-tag in">DENTRO</span>' : `<span class="cg-tag out">SALIÓ ${esc(v.exitedAt ? hhmm(v.exitedAt) : '')}</span>`;
                     const action = !entered ? `<button class="cg-mini" data-visit="${esc(v.id)}">Validar</button>`
                         : inside && g.salida ? `<button class="cg-mini" data-visit="${esc(v.id)}">Registrar salida</button>` : '';
-                    const detail = `Visita a ${v.casa || 'N/A'} · ${v.vehiclePlate ? v.vehiclePlate : (v.visitTime || 'Todo el día')}`;
+                    const detail = [`Visita a ${v.casa || 'N/A'}`, visitVehicle(v) || v.visitTime || 'Todo el día', visitCompanions(v)].filter(Boolean).join(' · ');
                     return `<div class="cg-row"><div class="who"><b>${esc(v.visitorName)}</b><span>${esc(detail)}</span></div>${tag}${action}</div>`;
                 }).join('');
             }
@@ -753,7 +757,8 @@
                     info.innerHTML = `
                         <p><strong>Invitado:</strong> ${esc(obj.visitorName)}</p>
                         <p><strong>Casa:</strong> ${esc(obj.casa || 'N/A')}</p>
-                        <p><strong>Placa:</strong> ${esc(obj.vehiclePlate || 'N/A')}</p>
+                        <p><strong>${obj.aPie ? 'Vehículo' : 'Placa'}:</strong> ${esc(visitVehicle(obj) || 'N/A')}</p>
+                        ${visitCompanions(obj) ? `<p><strong>Personas:</strong> ${esc(visitCompanions(obj))}</p>` : ''}
                         <hr style="margin:0.5rem 0; opacity:0.1;">
                         <p>Ingresó a las ${esc(entered)} — confirme su salida al retirarse.</p>
                     `;
@@ -811,7 +816,8 @@
                             <p><strong>Invitado:</strong> ${esc(obj.visitorName)}</p>
                             <p><strong>Casa:</strong> ${esc(obj.casa || 'N/A')}</p>
                             <p><strong>Asunto:</strong> ${esc(obj.visitorInfo || 'No especificado')}</p>
-                            <p><strong>Placa:</strong> ${esc(obj.vehiclePlate || 'N/A')}</p>
+                            <p><strong>${obj.aPie ? 'Vehículo' : 'Placa'}:</strong> ${esc(visitVehicle(obj) || 'N/A')}</p>
+                            ${visitCompanions(obj) ? `<p><strong>Personas:</strong> ${esc(visitCompanions(obj))}</p>` : ''}
                             ${dates}
                         `;
                         showBigStatusScreen('success', 'AL DÍA', `Visita: ${esc(obj.visitorName)}`);
@@ -1334,7 +1340,7 @@
                     if (SISDEL.isVisitInside(obj)) {
                         const entered = hhmm(obj.enteredAt);
                         return { ...base, tone: 'ok', icon: '↩', word: 'SALIDA', name: obj.visitorName, plate: obj.vehiclePlate || '',
-                            info: `Visita para ${obj.casa || 'N/A'} · ingresó a las ${entered}`, rec: g.salida ? makeRec('visit', obj, 'salida') : null };
+                            info: [`Visita para ${obj.casa || 'N/A'}`, visitCompanions(obj), `ingresó a las ${entered}`].filter(Boolean).join(' · '), rec: g.salida ? makeRec('visit', obj, 'salida') : null };
                     }
                     const resident = await SISDEL.getUserById(obj.userId);
                     const isMoroso = resident && resident.paymentStatus === SISDEL.PAYMENT_STATUS.MOROSO;
@@ -1350,7 +1356,7 @@
                     if (problem) return bad('PASE NO VÁLIDO', obj.visitorName, problem, obj.vehiclePlate, true);
                     if (isMoroso) return bad('DENEGADO', obj.visitorName, `El residente ${resident.name} tiene pagos pendientes: no se permite el ingreso de visitas.`, obj.vehiclePlate);
                     return { ...base, tone: 'ok', icon: '✓', word: 'VISITA AUTORIZADA', long: true, name: obj.visitorName, plate: obj.vehiclePlate || '',
-                        info: `Visita para ${obj.casa || 'N/A'}${obj.visitorInfo ? ' · ' + obj.visitorInfo : ''}`, rec: g.ingreso ? makeRec('visit', obj, 'entrada') : null };
+                        info: [`Visita para ${obj.casa || 'N/A'}`, visitCompanions(obj), obj.aPie ? 'A pie' : obj.vehicleColor || '', obj.visitorInfo || ''].filter(Boolean).join(' · '), rec: g.ingreso ? makeRec('visit', obj, 'entrada') : null };
                 }
 
                 async function handleLectorScan(scan) {

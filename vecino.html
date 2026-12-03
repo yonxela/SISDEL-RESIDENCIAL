@@ -299,6 +299,13 @@
         </div>
     </div>
 
+    <style>
+        /* Pase de visita (2026-12-02): limites del condominio y "viene a pie" */
+        .visit-limit { border-radius: 10px; padding: .7rem .9rem; margin-bottom: 1rem; font-size: .9rem; line-height: 1.4; background: rgba(59, 130, 246, .12); border: 1px solid rgba(59, 130, 246, .35); }
+        .visit-limit.full { background: rgba(245, 158, 11, .14); border-color: rgba(245, 158, 11, .5); font-weight: 600; }
+        .visit-onfoot { display: flex; align-items: center; gap: .5rem; cursor: pointer; font-weight: 500; margin: .25rem 0 .75rem; }
+        .visit-onfoot input { width: 18px; height: 18px; accent-color: var(--primary-light); }
+    </style>
     <!-- Modal Registrar Visita -->
     <div class="modal-overlay" id="modalNewVisit" style="display:none;">
         <div class="modal" style="max-width:400px;">
@@ -306,20 +313,37 @@
                 <h3>Registrar Nueva Visita</h3>
                 <button class="btn btn-ghost btn-icon modal-close" id="btnCloseNewVisit">&times;</button>
             </div>
-            <form id="visitForm" style="padding-top:1.5rem;">
+            <form id="visitForm" style="padding-top:1.5rem;" novalidate>
+                <!-- Los limites del condominio (pases por dia): cuantos le quedan o, si ya llego, que se comunique con la administracion -->
+                <div id="vLimitNote" class="visit-limit" style="display:none;" role="status"></div>
                 <div class="form-group">
-                    <label>Nombre del Invitado</label>
-                    <input type="text" class="form-input" id="vName" placeholder="Nombre completo" required>
+                    <label for="vName">Nombre del visitante</label>
+                    <input type="text" class="form-input" id="vName" placeholder="Nombre completo" maxlength="80" required>
                 </div>
                 <div class="form-group">
-                    <label>Finalidad / Empresa</label>
-                    <input type="text" class="form-input" id="vInfo"
+                    <label for="vCompanions">Personas que lo acompañan</label>
+                    <input type="number" class="form-input" id="vCompanions" min="0" max="99" step="1" inputmode="numeric" placeholder="0" required>
+                    <p class="text-xs text-muted" id="vCompanionsHelp" style="margin-top:0.3rem;">Sin contar al visitante. Escriba 0 si viene solo.</p>
+                </div>
+                <div class="form-group">
+                    <label for="vInfo">Finalidad / Empresa</label>
+                    <input type="text" class="form-input" id="vInfo" maxlength="200"
                         placeholder="Ej. Familiar, Delivery, Visita técnica">
                 </div>
-                <div class="form-group">
-                    <label>Número de Placa (Opcional)</label>
-                    <input type="text" class="form-input" id="vPlate" placeholder="Ej. P-123ABC"
-                        style="text-transform:uppercase;">
+                <label class="visit-onfoot">
+                    <input type="checkbox" id="vOnFoot">
+                    <span>Viene a pie (sin vehículo)</span>
+                </label>
+                <div class="date-time-row" id="vVehicleRow">
+                    <div class="form-group">
+                        <label for="vPlate">Placa del vehículo</label>
+                        <input type="text" class="form-input" id="vPlate" placeholder="Ej. P-123ABC" maxlength="15"
+                            style="text-transform:uppercase;" required>
+                    </div>
+                    <div class="form-group">
+                        <label for="vColor">Color del vehículo</label>
+                        <input type="text" class="form-input" id="vColor" placeholder="Ej. Gris" maxlength="30" required>
+                    </div>
                 </div>
                 <div class="date-time-row">
                     <div class="form-group">
@@ -432,12 +456,12 @@
     <script src="https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/12.19.0/firebase-functions-compat.js"></script>
     <script src="firebase-client.js?v=20260929"></script>
-    <script src="privilegios.js?v=20261202a"></script>
-    <script src="sisdel-core.js?v=20261202a"></script>
+    <script src="privilegios.js?v=20261202b"></script>
+    <script src="sisdel-core.js?v=20261202b"></script>
     <script src="sisdel-actualizaciones.js?v=20261123a"></script>
     <script src="rondas-core.js?v=20261125a"></script>
     <script src="audio-panico.js?v=20261125s"></script>
-    <script src="vecino-config.js?v=20261124a"></script>
+    <script src="vecino-config.js?v=20261202a"></script>
     <script src="gps-ayuda.js?v=20261120a"></script>
     <script src="panico-boton.js?v=20261120b"></script>
     <script src="panico-prueba.js?v=20261125a"></script>
@@ -979,7 +1003,7 @@
                                 ${isExtended ? '<span class="badge badge-info" style="font-size:0.6rem; margin-left:0.25rem;">TEMPORAL</span>' : ''}
                                 ${isExpired ? '<span class="badge badge-danger" style="font-size:0.6rem; margin-left:0.25rem;">VENCIDO</span>' : ''}
                             </div>
-                            <div class="item-detail">${dateInfo} · Placa: ${v.vehiclePlate || 'N/A'}</div>
+                            <div class="item-detail">${dateInfo} · ${escHtml(visitWho(v))}</div>
                         </div>
                         <div style="display:flex; gap:0.5rem;">
                             <button class="btn btn-ghost btn-icon btn-sm" onclick="repeatVisit('${v.id}')" title="Reutilizar datos de visita" style="color:var(--text-secondary); background:var(--bg-item);">
@@ -999,6 +1023,47 @@
             // --- New Visit Handler ---
             const modalNewVisit = document.getElementById('modalNewVisit');
 
+            // "A pie" o "P123ABC gris", y cuantos acompanan al visitante (lista de visitas y pase)
+            function visitWho(v) {
+                const car = v.aPie ? 'A pie' : [v.vehiclePlate ? 'Placa ' + v.vehiclePlate : 'Sin placa', v.vehicleColor || ''].filter(Boolean).join(' ');
+                const n = Number(v.acompanantes);
+                return car + (Number.isFinite(n) && v.acompanantes !== undefined ? ` · ${n === 0 ? 'viene solo' : n === 1 ? '1 acompañante' : n + ' acompañantes'}` : '');
+            }
+
+            // Limites del condominio para los pases (OIKOS > Configuracion, vecino_config/general): acompanantes por pase y pases por
+            // dia. Las reglas los hacen cumplir; aqui se dice antes de llenar el formulario cuantos pases le quedan para ese dia y, si ya
+            // llego, que se comunique con la administracion para autorizar sus visitas
+            const limitsCfg = () => SisdelVecinoConfig.clean(portalCfg || {});
+            let quotaUsed = 0, quotaDay = '', quotaSeq = 0;
+            async function refreshVisitLimits() {
+                const cfg = limitsCfg();
+                const note = document.getElementById('vLimitNote');
+                const companions = document.getElementById('vCompanions');
+                companions.max = cfg.maxAcompanantes !== null ? String(cfg.maxAcompanantes) : '99';
+                document.getElementById('vCompanionsHelp').textContent = 'Sin contar al visitante. Escriba 0 si viene solo.' + (cfg.maxAcompanantes !== null ? ` Máximo ${cfg.maxAcompanantes} por pase.` : '');
+                const submit = document.querySelector('#visitForm button[type="submit"]');
+                const day = document.getElementById('vDate').value || SISDEL.localToday();
+                if (cfg.maxPasesDia === null) { note.style.display = 'none'; submit.disabled = false; quotaUsed = 0; quotaDay = day; return; }
+                const seq = ++quotaSeq;
+                const used = await SISDEL.getVisitQuotaUsed(session.condominioId, session.userId, day);
+                if (seq !== quotaSeq) return;   // cambio la fecha mientras se leia
+                quotaUsed = used === null ? 0 : used; quotaDay = day;
+                const left = cfg.maxPasesDia - quotaUsed;
+                const dayText = day === SISDEL.localToday() ? 'hoy' : 'el ' + SISDEL.formatDate(day);
+                note.classList.toggle('full', left <= 0);
+                note.textContent = left <= 0
+                    ? `Ya generó ${cfg.maxPasesDia === 1 ? 'el pase permitido' : `los ${cfg.maxPasesDia} pases permitidos`} para ${dayText}. ${SisdelVecinoConfig.LIMIT_MESSAGE}`
+                    : `Puede generar ${left === 1 ? '1 pase más' : left + ' pases más'} para ${dayText} (máximo ${cfg.maxPasesDia} por día).`;
+                note.style.display = '';
+                submit.disabled = left <= 0;
+            }
+            function paintOnFoot() {
+                const onFoot = document.getElementById('vOnFoot').checked;
+                document.getElementById('vVehicleRow').style.display = onFoot ? 'none' : '';
+                if (onFoot) { document.getElementById('vPlate').value = ''; document.getElementById('vColor').value = ''; }
+            }
+            document.getElementById('vOnFoot').addEventListener('change', paintOnFoot);
+
             window.repeatVisit = async function (visitId) {
                 if (!canVisits) return;
                 const visits = await SISDEL.getVisitsByUser(session.userId);
@@ -1007,11 +1072,16 @@
 
                 document.getElementById('vName').value = v.visitorName;
                 document.getElementById('vInfo').value = v.visitorInfo || '';
+                document.getElementById('vOnFoot').checked = !!v.aPie;
                 document.getElementById('vPlate').value = v.vehiclePlate || '';
+                document.getElementById('vColor').value = v.vehicleColor || '';
+                document.getElementById('vCompanions').value = v.acompanantes !== undefined ? String(v.acompanantes) : '';
+                paintOnFoot();
                 document.getElementById('vDate').value = SISDEL.localToday();
                 document.getElementById('vTime').value = v.visitTime ? String(v.visitTime).slice(0, 5) : '';
 
                 modalNewVisit.style.display = 'flex';
+                refreshVisitLimits();
                 SISDEL.showToast('Datos de visita cargados', 'info');
             };
 
@@ -1020,7 +1090,9 @@
                 document.getElementById('visitForm').reset();
                 document.getElementById('vDate').value = SISDEL.localToday();
                 document.getElementById('extendedOptions').style.display = 'none';
+                paintOnFoot();
                 modalNewVisit.style.display = 'flex';
+                refreshVisitLimits();
             });
             document.getElementById('btnCloseNewVisit').addEventListener('click', () => modalNewVisit.style.display = 'none');
 
@@ -1040,6 +1112,7 @@
 
             // Update end date min when start date changes
             document.getElementById('vDate').addEventListener('change', () => {
+                refreshVisitLimits();
                 const startDate = document.getElementById('vDate').value;
                 const endDateInput = document.getElementById('vEndDate');
                 if (endDateInput) endDateInput.min = startDate;
@@ -1048,36 +1121,66 @@
                 }
             });
 
+            // El pase pide (pedido del usuario el 2026-12-02): nombre del visitante, cuantas personas lo acompanan y la placa y el color del
+            // vehiculo (o "viene a pie"). Con los limites del condominio, no pasa del maximo de acompanantes ni de los pases del dia
+            let visitBusy = false;
             document.getElementById('visitForm').addEventListener('submit', async (e) => {
                 e.preventDefault();
-                const name = document.getElementById('vName').value;
-                const info = document.getElementById('vInfo').value;
-                const plate = document.getElementById('vPlate').value;
+                if (visitBusy) return;
+                const val = (id) => document.getElementById(id).value.trim();
+                const name = val('vName');
+                const info = val('vInfo');
+                const onFoot = document.getElementById('vOnFoot').checked;
+                const plate = onFoot ? '' : val('vPlate');
+                const color = onFoot ? '' : val('vColor');
+                const companionsText = val('vCompanions');
                 const date = document.getElementById('vDate').value;
                 const time = document.getElementById('vTime').value;
                 const isExtended = document.getElementById('vExtended').checked;
                 const endDate = isExtended ? document.getElementById('vEndDate').value : null;
+                const fail = (id, text) => { SISDEL.showToast(text, 'warning'); const el = document.getElementById(id); if (el) el.focus(); };
 
-                if (isExtended && !endDate) {
-                    SISDEL.showToast('Seleccione la fecha de fin de acceso', 'warning');
+                if (name.length < 2) return fail('vName', 'Escriba el nombre del visitante');
+                if (!/^\d{1,2}$/.test(companionsText)) return fail('vCompanions', 'Escriba cuántas personas acompañan al visitante (0 si viene solo)');
+                if (!onFoot && plate.replace(/[^A-Za-z0-9]/g, '').length < 3) return fail('vPlate', 'Escriba la placa del vehículo o marque "Viene a pie"');
+                if (!onFoot && color.length < 3) return fail('vColor', 'Escriba el color del vehículo');
+                if (!date) return fail('vDate', 'Seleccione la fecha de la visita');
+                if (isExtended && !endDate) return fail('vEndDate', 'Seleccione la fecha de fin de acceso');
+                const companions = parseInt(companionsText, 10);
+
+                // Los limites del condominio: se vuelve a contar justo antes (otro equipo pudo generar un pase mientras tanto)
+                const cfg = limitsCfg();
+                let used = 0;
+                if (cfg.maxPasesDia !== null) {
+                    const n = await SISDEL.getVisitQuotaUsed(session.condominioId, session.userId, date);
+                    used = n === null ? (quotaDay === date ? quotaUsed : 0) : n;
+                }
+                const check = SisdelVecinoConfig.checkVisit(cfg, { acompanantes: companions }, used);
+                if (!check.ok) {
+                    const note = document.getElementById('vLimitNote');
+                    note.textContent = check.message; note.classList.add('full'); note.style.display = '';
+                    SISDEL.showToast(check.message, 'warning');
+                    if (check.reason === 'cupo') document.querySelector('#visitForm button[type="submit"]').disabled = true;
                     return;
                 }
 
-                const visit = await SISDEL.createVisit(session.condominioId, session.userId, name, info, plate, date, time, session.userCasa);
+                visitBusy = true;
+                const visit = await SISDEL.createVisit(session.condominioId, session.userId, name, info, plate, date, time, session.userCasa, {
+                    vehicleColor: color, acompanantes: companions, aPie: onFoot,
+                    visitType: isExtended && endDate ? 'temporal' : null, endDate: isExtended ? endDate : null,
+                    cupo: cfg.maxPasesDia !== null, limited: true
+                });
+                visitBusy = false;
                 if (visit) {
-                    // Update with extended visit fields
-                    if (isExtended && endDate) {
-                        await SISDEL.updateVisit(visit.id, {
-                            visitType: 'temporal',
-                            endDate: endDate
-                        });
-                    }
                     SISDEL.showToast(isExtended ? '📅 Acceso temporal generado' : 'Pase de visita generado', 'success');
                     modalNewVisit.style.display = 'none';
                     e.target.reset();
                     document.getElementById('extendedOptions').style.display = 'none';
+                    paintOnFoot();
                     await renderVisits();
                     showQR(visit.id, 'visit');
+                } else {
+                    refreshVisitLimits();
                 }
             });
 
@@ -1151,7 +1254,7 @@
                     if (!v_obj) return;
                     codeText = v_obj.qrCode;
                     titleText = v_obj.visitorName;
-                    detailText = `Visita para ${session.userCasa}. Válido: ${SISDEL.formatDate(v_obj.visitDate)}`;
+                    detailText = `Visita para ${session.userCasa}. Válido: ${SISDEL.formatDate(v_obj.visitDate)}. ${visitWho(v_obj)}`;
                     typeLabel = 'INVITACIÓN DIGITAL';
                 } else {
                     if (!canMarbete) return;

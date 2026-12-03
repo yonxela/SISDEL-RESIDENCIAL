@@ -893,6 +893,8 @@
             const days = daysBetween(day, endDay) + 1;
             items.push({
                 id: text(v.id), resident, visitor: text(v.visitorName), plate: text(v.vehiclePlate).toUpperCase(), day, endDay,
+                // Desde el 2026-12-02 el vecino anota el color del vehiculo, si viene a pie y cuantas personas lo acompanan (null en los de antes)
+                color: text(v.vehicleColor), onFoot: v.aPie === true, companions: Number.isInteger(v.acompanantes) && v.acompanantes >= 0 ? v.acompanantes : null,
                 time: /^\d{1,2}:\d{2}/.test(text(v.visitTime)) ? text(v.visitTime).slice(0, 5) : '', temporal, days,
                 authorized: temporal ? `${days} días (${dayLabel(day).slice(0, 5)} al ${dayLabel(endDay)})` : 'Un día (una entrada)',
                 entered, exited, stay: entered && exited ? Math.round((exited.ms - entered.ms) / 60000) : null, status,

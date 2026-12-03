@@ -1953,6 +1953,38 @@ async function run() {
         await denied('panel del vecino: no se borra', () => deleteDoc(pcRef(admin)));
         await allowed('panel del vecino: queda todo encendido otra vez', () => setDoc(pcRef(admin), pc(admin)));
         await allowed('panel del vecino: encendido, el vecino genera accesos temporales como siempre', () => setDoc(rref(ana, 'visitas', 'vis-ana-t3'), visitaVecino('u-ana', 'vis-ana-t3', { visitType: 'temporal', endDate: localDate(5) })));
+        // Limites de los pases de los vecinos (2026-12-02, OIKOS > Configuracion): acompanantes por pase y pases por dia; la oficina no
+        // tiene limite. Con pases por dia, el pase y su contador (visitas_cupo/{vecino}_{dia}) se escriben juntos
+        {
+            const cupoRef = (c, uid, day) => rref(c, 'visitas_cupo', `${uid}_${day}`);
+            const dia = localDate(3), otroDia = localDate(4);
+            const cupoDoc = (uid, day, n) => ({ userId: uid, day, n, updatedAt: new Date().toISOString() });
+            const conCupo = async (c, uid, id, n, extra = {}, day = dia) => { const b = writeBatch(c.db); b.set(rref(c, 'visitas', id), visitaVecino(uid, id, { visitDate: day, ...extra })); b.set(cupoRef(c, uid, day), cupoDoc(uid, day, n)); await b.commit(); };
+            await denied('limites de los pases: no mas de 30 acompanantes', () => setDoc(pcRef(admin), pc(admin, { maxAcompanantes: 31 })));
+            await denied('limites de los pases: al menos un pase por dia (para no dar pases se apagan)', () => setDoc(pcRef(admin), pc(admin, { maxPasesDia: 0 })));
+            await denied('limites de los pases: son numeros enteros', () => setDoc(pcRef(admin), pc(admin, { maxPasesDia: '2' })));
+            await denied('limites de los pases: el vecino no los cambia', () => setDoc(pcRef(ana), pc(ana, { maxPasesDia: 50 })));
+            await allowed('limites de los pases: el administrador fija 2 acompanantes y 2 pases por dia', () => setDoc(pcRef(admin), pc(admin, { maxAcompanantes: 2, maxPasesDia: 2 })));
+            await denied('limites de los pases: un pase con 3 acompanantes no', () => conCupo(ana, 'u-ana', 'vis-lim-3', 1, { acompanantes: 3 }));
+            await denied('limites de los pases: un pase sin su contador no', () => setDoc(rref(ana, 'visitas', 'vis-lim-sin'), visitaVecino('u-ana', 'vis-lim-sin', { visitDate: dia, acompanantes: 1 })));
+            await denied('limites de los pases: un contador sin su pase tampoco cuenta como pase (y un contador que no empieza en 1 no)', () => setDoc(cupoRef(ana, 'u-ana', dia), cupoDoc('u-ana', dia, 0)));
+            await allowed('limites de los pases: el primer pase del dia, con 2 acompanantes y el contador en 1', () => conCupo(ana, 'u-ana', 'vis-lim-1', 1, { acompanantes: 2 }));
+            await denied('limites de los pases: el contador no se queda igual (otro pase con el contador en 1)', () => conCupo(ana, 'u-ana', 'vis-lim-x', 1, { acompanantes: 0 }));
+            await allowed('limites de los pases: el segundo pase del dia (contador en 2)', () => conCupo(ana, 'u-ana', 'vis-lim-2', 2, { acompanantes: 0 }));
+            await denied('limites de los pases: el tercer pase del dia no (pasa de 2)', () => conCupo(ana, 'u-ana', 'vis-lim-4', 3, { acompanantes: 0 }));
+            await denied('limites de los pases: el vecino no baja su contador', () => setDoc(cupoRef(ana, 'u-ana', dia), cupoDoc('u-ana', dia, 1)));
+            await denied('limites de los pases: ni lo borra', () => deleteDoc(cupoRef(ana, 'u-ana', dia)));
+            await denied('limites de los pases: no escribe el contador de otro vecino', () => setDoc(cupoRef(ana, 'u-v34', dia), cupoDoc('u-v34', dia, 1)));
+            await allowed('limites de los pases: el vecino lee su contador, aunque todavia no exista', () => getDoc(cupoRef(ana, 'u-ana', localDate(9))));
+            await denied('limites de los pases: el vecino no lee el contador de otro', () => getDoc(cupoRef(ana, 'u-v34', dia)));
+            equal('limites de los pases: el contador dice cuantos pases genero ese dia', ((await getDoc(cupoRef(admin, 'u-ana', dia))).data() || {}).n, 2);
+            await denied('limites de los pases: no cambia el dia de un pase ya generado (asi no se salta el limite)', () => updateDoc(rref(ana, 'visitas', 'vis-lim-1'), { visitDate: otroDia }));
+            await denied('limites de los pases: ni sus acompanantes', () => updateDoc(rref(ana, 'visitas', 'vis-lim-1'), { acompanantes: 9 }));
+            await allowed('limites de los pases: la oficina si genera mas pases para ese dia, sin limite de acompanantes', () => setDoc(rref(admin, 'visitas', 'vis-lim-ofi'), visitaVecino('u-ana', 'vis-lim-ofi', { visitDate: dia, acompanantes: 8 })));
+            await allowed('limites de los pases: otro dia vuelve a empezar', () => conCupo(ana, 'u-ana', 'vis-lim-5', 1, { acompanantes: 1, aPie: true }, otroDia));
+            await allowed('limites de los pases: se quitan (sin limite)', () => setDoc(pcRef(admin), pc(admin, { maxAcompanantes: null, maxPasesDia: null })));
+            await allowed('limites de los pases: sin limites el vecino genera pases como siempre (sin contador)', () => setDoc(rref(ana, 'visitas', 'vis-lim-libre'), visitaVecino('u-ana', 'vis-lim-libre', { visitDate: dia, acompanantes: 12 })));
+        }
         await waitFor('panel del vecino: cada cambio queda en la bitacora', async () => {
             const snap = await getDocs(query(rcol(admin, 'bitacora'), where('collection', '==', 'vecino_config')));
             return snap.docs.filter((d) => d.data().docId === 'general').length >= 2;

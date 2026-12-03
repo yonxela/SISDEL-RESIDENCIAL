@@ -772,7 +772,7 @@ yes('admin.html carga la pantalla de privilegios', /privilegios-ui\.js/.test(rea
     yes('el ingreso dice a que meses llega el saldo a favor que deja el pago (o el que ya tiene), dentro de la caja del saldo', /id="inc-bal-cover"/.test(oikos) && oikos.indexOf('id="inc-bal-cover"') > oikos.indexOf('id="inc-balance-box"') && oikos.indexOf('id="inc-bal-cover"') < oikos.indexOf('id="inc-tabs"') && /creditLeft = left > 0\.004 \? left : 0;/.test(oikos) && /creditCoverText\(creditCoverageOf\(r, creditLeft\)\)/.test(oikos));
     yes('el pago que deja saldo a favor lo anota (creditAfter, creditNote) y el comprobante, sus opciones y el detalle del movimiento lo dicen', /if \(creditInfo\) \{ tx\.creditAfter = creditInfo\.after; if \(creditInfo\.note\) tx\.creditNote = creditInfo\.note; \}/.test(oikos) && /doc\.text\('Saldo a favor después de este pago:'/.test(oikos) && /deja un saldo a favor de ' \+ formatMoney\(tx\.creditAfter\)/.test(oikos) && /Dejó un saldo a favor de \$\{esc\(formatMoney\(tx\.creditAfter\)\)\}/.test(oikos));
     yes('la lista de Residentes dice hasta que mes cubre un saldo a favor y el estado de cuenta (pantalla, PDF, impresion, Excel y WhatsApp) a que meses llega', /a favor · \$\{esc\(creditCov\.until\)\}/.test(oikos) && /id="ec-credit-cover"/.test(oikos) && (oikos.match(/ecCreditCover\(r\)/g) || []).length >= 4 && /label: 'Aplicación del saldo a favor'/.test(oikos) && /\$\{creditHtml\}/.test(oikos) && !/if \(d\.credit > 0\) kpis\.push/.test(oikos));
-    yes('OIKOS carga la version nueva de sisdel-reportes.js (con creditCoverage, cashMonths y la Tabla general en una linea por vecino)', /sisdel-reportes\.js\?v=20261201a/.test(oikos));
+    yes('OIKOS carga la version nueva de sisdel-reportes.js (con creditCoverage, cashMonths y la Tabla general en una linea por vecino)', /sisdel-reportes\.js\?v=20261202a/.test(oikos));
     // Las tres graficas del tablero (pedido del usuario, 2026-11-18): Ingresos, Gastos y Saldo del mes de 3 meses, con flechas
     // Plazo de pago de 35 dias (pedido del dueno el 2026-11-19, para todos los condominios): la cuota de un mes se paga durante
     // ese mes y hasta el dia 5 del siguiente; hasta entonces no es mora ni sale en los morosos, y en la Tabla general va en blanco
@@ -1726,7 +1726,7 @@ console.log('\nVisitas autorizadas por residente');
     yes('el bloqueo de OIKOS lo pide (pestana, filtros y abrir el reporte) y Reportes se abre con el aunque sea el unico',
         /visitas: 'reportes_visitas'/.test(blo) && /\[\/\^selectReport\\\('visitas'\\\)\/, \['reportes_visitas'\]\]/.test(blo) && /\[\['reportes_visitas'\], \['#rep-tab-visitas', '#rep-visitas-filters'\]\]/.test(blo) && /'reportes_marbetes', 'reportes_visitas', 'reportes_presupuesto'\];/.test(blo));
     yes('lo que viene de la base se escapa (o se resalta escapado) al pintarlo', /const show = \(text\) => \(visitsSearch \? SisdelBusqueda\.highlight\(String\(text \|\| ''\), visitsSearch\) : esc\(text\)\);/.test(oik)
-        && /x\.plate \? show\(x\.plate\) : muted\('Sin placa'\)/.test(oik) && /show\(x\.visitor \|\| '—'\)/.test(oik));
+        && /x\.plate \? show\(x\.plate\) \+ \(x\.color \? ' ' \+ esc\(x\.color\) : ''\) : muted\('Sin placa'\)/.test(oik) && /show\(x\.visitor \|\| '—'\) \+ \(x\.companions \? ' \(\+' \+ x\.companions \+ '\)' : ''\)/.test(oik));
 }
 
 // ───────── Panel del vecino: marbete y pases encendidos o apagados para todos (2026-11-24) ─────────
@@ -1753,15 +1753,53 @@ console.log('\nPanel del vecino: marbete y pases para todos los vecinos');
         && C.noteFor({}, 'marbete') === C.DEFAULT_NOTES.marbete && C.noteFor({ visitasNote: '  Llame a la oficina\n ' }, 'visitas') === 'Llame a la oficina' && C.clean({ marbeteNote: 'x'.repeat(500) }).marbeteNote.length === C.NOTE_MAX);
     const doc = C.toDoc({ marbete: false, visitas: true, extra: 1 }, { id: 'u1', name: 'Ana' }, '2026-11-24T00:00:00.000Z');
     yes('el documento que se guarda trae solo las claves que piden las reglas, con quien lo guardo',
-        JSON.stringify(Object.keys(doc).sort()) === JSON.stringify(['marbete', 'marbeteNote', 'temporal', 'updatedAt', 'updatedBy', 'visitas', 'visitasNote'])
-        && doc.updatedBy.id === 'u1' && doc.marbete === false && /d\.keys\(\)\.hasOnly\(\['marbete', 'visitas', 'temporal', 'marbeteNote', 'visitasNote', 'updatedAt', 'updatedBy'\]\)/.test(rules));
+        JSON.stringify(Object.keys(doc).sort()) === JSON.stringify(['marbete', 'marbeteNote', 'maxAcompanantes', 'maxPasesDia', 'temporal', 'updatedAt', 'updatedBy', 'visitas', 'visitasNote'])
+        && doc.updatedBy.id === 'u1' && doc.marbete === false && doc.maxAcompanantes === null && doc.maxPasesDia === null && /d\.keys\(\)\.hasOnly\(\['marbete', 'visitas', 'temporal', 'marbeteNote', 'visitasNote', 'maxAcompanantes', 'maxPasesDia', 'updatedAt', 'updatedBy'\]\)/.test(rules));
     yes('reglas: la lee cualquier miembro (el portal la necesita), la escribe vecino.configurar, no se borra',
         /match \/vecino_config\/\{docId\}/.test(rules) && /allow read: if docId == 'general' && \(isMaster\(\) \|\| isMember\(condoId\)\);\s*allow create, update: if pVecinoConfigurar\(condoId\) && vecinoConfigOk\(\);\s*allow delete: if false;/.test(rules)
         && /get\('updatedBy', \{\}\)\.get\('id', ''\) == request\.auth\.uid/.test(rules));
     yes('reglas: con los pases apagados el vecino no crea ni cambia pases (ni temporales con temporal apagado); la oficina no cambia',
         /function vecinoOpcion\(condoId, opcion\) \{\s*let path = \/databases\/\$\(database\)\/documents\/condominios\/\$\(condoId\)\/vecino_config\/general;\s*return !exists\(path\) \|\| get\(path\)\.data\.get\(opcion, true\) != false;/.test(rules)
         && /return vecinoOpcion\(c, 'visitas'\)\s*&& \(request\.resource\.data\.get\('visitType', null\) != 'temporal' \|\| \(pVecinoTemporal\(c\) && vecinoOpcion\(c, 'temporal'\)\)\);/.test(rules)
-        && /\|\| pVisitasCrear\(condoId\)\s*\|\| \(isResident\(condoId\) && pVecinoVisitas\(condoId\) && willOwn\(condoId\) && residentVisitOk\(condoId\)\);/.test(rules));
+        && /\|\| pVisitasCrear\(condoId\)\s*\|\| \(isResident\(condoId\) && pVecinoVisitas\(condoId\) && willOwn\(condoId\) && residentVisitOk\(condoId\) && residentLimitsOk\(condoId\)\);/.test(rules));
+    // Limites de los pases de visita de los vecinos (pedido del usuario el 2026-12-02)
+    {
+        const VC = require('../vecino-config.js');
+        yes('limites: acompanantes de 0 a 30 y pases por dia de 1 a 50; en blanco, invalido o fuera de rango = sin limite (null)',
+            JSON.stringify([VC.cleanLimit('4', 'maxAcompanantes'), VC.cleanLimit(0, 'maxAcompanantes'), VC.cleanLimit(31, 'maxAcompanantes'), VC.cleanLimit('', 'maxPasesDia'), VC.cleanLimit(0, 'maxPasesDia'), VC.cleanLimit(2.5, 'maxPasesDia'), VC.cleanLimit(50, 'maxPasesDia')]) === JSON.stringify([4, 0, null, null, null, null, 50])
+            && VC.clean({}).maxAcompanantes === null && VC.clean({}).maxPasesDia === null);
+        const over = VC.checkVisit({ maxAcompanantes: 2 }, { acompanantes: 3 }, 0);
+        const full = VC.checkVisit({ maxPasesDia: 2 }, { acompanantes: 9 }, 2);
+        yes('pasado un limite se le dice que se comunique con la administracion para autorizar sus visitas; sin limites, siempre se puede',
+            !over.ok && over.reason === 'acompanantes' && over.message.endsWith(VC.LIMIT_MESSAGE) && /máximo 2 acompañantes/.test(over.message)
+            && !full.ok && full.reason === 'cupo' && /los 2 pases permitidos/.test(full.message) && VC.LIMIT_MESSAGE === 'Comuníquese con la administración para autorizar sus visitas.'
+            && VC.checkVisit({}, { acompanantes: 25 }, 40).ok && VC.checkVisit({ maxAcompanantes: 2, maxPasesDia: 2 }, { acompanantes: 2 }, 1).ok && VC.cupoId('u-ana', '2026-12-02') === 'u-ana_2026-12-02');
+        yes('reglas: el pase de un vecino no pasa del maximo de acompanantes y, con pases por dia, suma uno en su contador en la misma escritura sin pasar del limite',
+            /function residentLimitsOk\(c\) \{[\s\S]*?cfg\.get\('maxAcompanantes', null\)[\s\S]*?d\.get\('acompanantes', 0\) <= maxAc\)\)[\s\S]*?maxDia == null \|\| residentCupoOk\(c, d, maxDia\)/.test(rules)
+            && /return existsAfter\(p\) && getAfter\(p\)\.data\.n <= maxDia && getAfter\(p\)\.data\.n == \(exists\(p\) \? get\(p\)\.data\.n : 0\) \+ 1;/.test(rules)
+            && /visitas_cupo\/\$\(request\.auth\.uid \+ '_' \+ d\.visitDate\)/.test(rules) && /affectedKeys\(\)\.hasAny\(\['visitDate', 'acompanantes'\]\)/.test(rules)
+            && /limitOk\(d\.get\('maxAcompanantes', null\), 0, 30\) && limitOk\(d\.get\('maxPasesDia', null\), 1, 50\)/.test(rules));
+        yes('reglas: el contador (visitas_cupo/{vecino}_{dia}) lo escribe el propio vecino solo sumando uno; no baja ni se borra',
+            /match \/visitas_cupo\/\{cupoId\}/.test(rules) && /allow create: if isResident\(condoId\) && pVecinoVisitas\(condoId\) && cupoDocOk\(\) && request\.resource\.data\.n == 1;/.test(rules)
+            && /request\.resource\.data\.n == resource\.data\.n \+ 1;\s*allow delete: if false;/.test(rules) && /cupoId == request\.auth\.uid \+ '_' \+ d\.day/.test(rules));
+        const vec = read('vecino.html');
+        yes('vecino.html: el pase pide nombre, personas que acompanan, placa y color (o "viene a pie") y avisa los limites antes de generar',
+            ['vName', 'vCompanions', 'vPlate', 'vColor', 'vOnFoot', 'vLimitNote'].every((id) => vec.includes(`id="${id}"`))
+            && /SisdelVecinoConfig\.checkVisit\(cfg, \{ acompanantes: companions \}, used\)/.test(vec) && /cupo: cfg\.maxPasesDia !== null, limited: true/.test(vec)
+            && /SisdelVecinoConfig\.LIMIT_MESSAGE/.test(vec) && /Escriba el color del vehículo/.test(vec) && !/SISDEL\.updateVisit\(visit\.id, \{\s*visitType: 'temporal'/.test(vec));
+        const coreJs = read('sisdel-core.js');
+        yes('sisdel-core: el pase guarda color, acompanantes y a pie; con cupo escribe el pase y su contador juntos (batch)',
+            /if \(x\.cupo\) \{[\s\S]*?batch\.set\(ref, data\);\s*batch\.set\(cupoRef, \{ userId, day: data\.visitDate, n: used \+ 1, updatedAt: nowIso\(\) \}\);/.test(coreJs) && /async function getVisitQuotaUsed\(/.test(coreJs) && /data\.acompanantes = /.test(coreJs) && /if \(x\.aPie\) data\.aPie = true;/.test(coreJs));
+        const fin = read('finanzas.html');
+        const oik = read('finanzas/index.html');
+        yes('OIKOS > Configuracion: la tarjeta de los limites sale solo con el puente (vecino.configurar) y guarda sin tocar lo demas del documento',
+            /<div id="cfg-visit-limits" class="hidden/.test(oik) && ['cfg-vl-companions', 'cfg-vl-perday', 'cfg-vl-save', 'cfg-vl-status'].every((id) => oik.includes(`id="${id}"`))
+            && /if \(v === 'settings'\) \{ renderSettings\(\); renderVisitLimits\(\); \}/.test(oik) && /function saveVisitLimits\(\)/.test(oik)
+            && /if \(window\.SisdelVecinoConfig && SISDEL\.can\('vecino\.configurar'\)\) \{/.test(fin) && /const next = \{ \.\.\.r\.config, maxAcompanantes:/.test(fin)
+            && ['admin.html', 'vecino.html', 'finanzas.html'].every((f) => read(f).includes('vecino-config.js?v=20261202a')));
+        const gar = read('garita.html');
+        yes('garita: la visita dice cuantas personas acompanan y el vehiculo (placa y color) o "A pie"', /const visitCompanions = \(v\) =>/.test(gar) && /const visitVehicle = \(v\) =>/.test(gar) && (gar.match(/visitCompanions\(obj\)/g) || []).length >= 4);
+    }
     yes('admin.html: la pestana "Panel del vecino" sale con su privilegio, se abre con #configuracion/vecino y avisa si queda un mensaje sin guardar',
         /data-cfg="vecino">Panel del vecino</.test(admin) && /<section id="cfgVecino"/.test(admin) && /vecino: SISDEL\.can\('vecino\.configurar'\) \};/.test(admin)
         && /SisdelVecinoConfigUI\.mount\(document\.getElementById\('cfgVecino'\), \{ condominioId: condoId, session \}\)/.test(admin) && /\(vecinoTab && vecinoTab\.isDirty\(\)\)/.test(admin)

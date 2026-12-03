@@ -21,7 +21,7 @@
     <script src="./sisdel-mora.js?v=20261120a"></script>
     <!-- SISDEL: calculos de los reportes (ingresos, egresos y saldo por mes) y su paso a Excel y WhatsApp con el modulo de
          reportes de SISDEL (reportes-export.js, el mismo del panel Reportes) -->
-    <script src="./sisdel-reportes.js?v=20261201a"></script>
+    <script src="./sisdel-reportes.js?v=20261202a"></script>
     <!-- SISDEL: bancos (que le toca a cada cuenta, libro y saldos) -->
     <script src="./sisdel-bancos.js?v=20261202a"></script>
     <script src="./sisdel-presupuesto.js?v=20261130a"></script>
@@ -727,6 +727,18 @@
                         </div>
                         <div class="mt-8 pt-6 border-t border-slate-100 dark:border-slate-700"><h4 class="font-semibold text-rose-600 mb-4" id="lbl-set-data">Gestión de Datos</h4><div class="flex space-x-4"><button onclick="exportCSV()" class="px-4 py-2 bg-slate-100 dark:bg-slate-700 hover:bg-slate-200 dark:hover:bg-slate-600 text-slate-800 dark:text-white rounded-lg font-medium transition" id="btn-export">Exportar CSV</button></div></div>
                         <div class="mt-8 flex justify-end"><button onclick="saveSettings()" class="px-6 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg font-semibold shadow-md" id="btn-save-cfg">Guardar Cambios</button></div>
+                    </div>
+                    <!-- SISDEL (2026-12-02): limites de los pases de visita que generan los vecinos desde su panel; solo con "Configurar el panel
+                         del vecino" (el puente window.parent.sisdelVisitLimits de finanzas.html). Se guarda aparte de la configuracion de OIKOS -->
+                    <div id="cfg-visit-limits" class="hidden bg-white dark:bg-slate-800 rounded-2xl shadow-sm border border-slate-100 dark:border-slate-700 p-6 max-w-2xl">
+                        <h3 class="text-lg font-bold mb-1 dark:text-white"><i class="fas fa-id-card-clip mr-2 text-blue-500"></i>Pases de visita de los vecinos</h3>
+                        <p class="text-sm text-slate-500 dark:text-slate-400 mb-4">Lo que cada vecino puede generar desde su panel en garita.app. Al llegar al límite se le dice: <span class="font-semibold text-slate-700 dark:text-slate-200">«Comuníquese con la administración para autorizar sus visitas»</span>. La administración sí puede generar más pases (Residentes &gt; Más opciones &gt; Gestionar visita). En blanco: sin límite.</p>
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                            <div><label class="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1" for="cfg-vl-companions">Máximo de acompañantes por pase</label><input type="number" min="0" max="30" step="1" inputmode="numeric" id="cfg-vl-companions" placeholder="Sin límite" oninput="visitLimitsChanged()" class="w-full px-4 py-2 bg-white dark:bg-slate-700 dark:text-white border border-slate-200 dark:border-slate-600 rounded-lg outline-none"><p class="text-xs text-slate-500 dark:text-slate-400 mt-1">Personas que vienen con el visitante, sin contarlo a él (de 0 a 30).</p></div>
+                            <div><label class="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1" for="cfg-vl-perday">Pases por día para cada vecino</label><input type="number" min="1" max="50" step="1" inputmode="numeric" id="cfg-vl-perday" placeholder="Sin límite" oninput="visitLimitsChanged()" class="w-full px-4 py-2 bg-white dark:bg-slate-700 dark:text-white border border-slate-200 dark:border-slate-600 rounded-lg outline-none"><p class="text-xs text-slate-500 dark:text-slate-400 mt-1">Cuántos pases puede generar un vecino para un mismo día (de 1 a 50).</p></div>
+                        </div>
+                        <p id="cfg-vl-status" class="text-xs text-slate-500 dark:text-slate-400 mt-4"></p>
+                        <div class="mt-4 flex justify-end"><button type="button" id="cfg-vl-save" onclick="saveVisitLimits()" class="px-5 py-2.5 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed text-white rounded-lg font-semibold shadow-md">Guardar límites</button></div>
                     </div>
                 </div>
                 <!-- SISDEL: VISTA CHATS WHATSAPP. Las conversaciones con los residentes viven en Firestore (whatsapp_chats y wa_mensajes):
@@ -1661,6 +1673,8 @@
                     <div><label class="block text-xs font-bold text-slate-400 uppercase mb-1" for="vsm-date">Fecha de la visita *</label><input type="date" id="vsm-date" class="w-full px-3 py-2 bg-slate-50 dark:bg-slate-700 dark:text-white border border-slate-200 dark:border-slate-600 rounded-lg text-sm"></div>
                     <div><label class="block text-xs font-bold text-slate-400 uppercase mb-1" for="vsm-time">Hora (opcional)</label><input type="time" id="vsm-time" class="w-full px-3 py-2 bg-slate-50 dark:bg-slate-700 dark:text-white border border-slate-200 dark:border-slate-600 rounded-lg text-sm"></div>
                     <div><label class="block text-xs font-bold text-slate-400 uppercase mb-1" for="vsm-plate">Placa del vehículo (opcional)</label><input type="text" id="vsm-plate" maxlength="15" autocomplete="off" class="w-full px-3 py-2 bg-slate-50 dark:bg-slate-700 dark:text-white border border-slate-200 dark:border-slate-600 rounded-lg text-sm uppercase"></div>
+                    <div><label class="block text-xs font-bold text-slate-400 uppercase mb-1" for="vsm-color">Color del vehículo (opcional)</label><input type="text" id="vsm-color" maxlength="30" autocomplete="off" class="w-full px-3 py-2 bg-slate-50 dark:bg-slate-700 dark:text-white border border-slate-200 dark:border-slate-600 rounded-lg text-sm"></div>
+                    <div><label class="block text-xs font-bold text-slate-400 uppercase mb-1" for="vsm-companions">Personas que lo acompañan</label><input type="number" id="vsm-companions" min="0" max="99" step="1" inputmode="numeric" placeholder="0" class="w-full px-3 py-2 bg-slate-50 dark:bg-slate-700 dark:text-white border border-slate-200 dark:border-slate-600 rounded-lg text-sm"></div>
                     <div><label class="block text-xs font-bold text-slate-400 uppercase mb-1" for="vsm-note">Asunto (opcional)</label><input type="text" id="vsm-note" maxlength="200" autocomplete="off" class="w-full px-3 py-2 bg-slate-50 dark:bg-slate-700 dark:text-white border border-slate-200 dark:border-slate-600 rounded-lg text-sm"></div>
                     <div class="sm:col-span-2 flex justify-end"><button type="submit" id="vsm-create" class="px-4 py-2 bg-teal-600 hover:bg-teal-700 text-white rounded-lg font-semibold text-sm transition disabled:opacity-50"><i class="fas fa-ticket mr-1"></i>Crear pase de visita</button></div>
                 </form>
@@ -3480,7 +3494,7 @@
             if (v === 'residents') renderResidents();
             if (v === 'accounting') renderAccounting();
             if (v === 'reports') initReports();
-            if (v === 'settings') renderSettings();
+            if (v === 'settings') { renderSettings(); renderVisitLimits(); }
             oikosMenu(false);   // SISDEL: en el celular, al elegir una opcion se ve solo esa pantalla
         }
         // SISDEL: abre o cierra el menu en el celular (en pantallas anchas siempre se ve y esto no cambia nada)
@@ -4381,6 +4395,73 @@
                 fail(e && e.code === 'permission-denied' ? 'No tiene permiso para cambiar el presupuesto.' : ((e && e.message) || 'No se pudo copiar. Revise su conexión e intente de nuevo.'));
             } finally {
                 btn.disabled = false;
+            }
+        }
+
+        // ========== SISDEL: LIMITES DE LOS PASES DE VISITA DE LOS VECINOS (2026-12-02) ==========
+        // Pedido del usuario: "en el modulo de configuracion de OIKOS tendra la opcion de establecer cual es el maximo permitido por marbete
+        // para visitas y cuantos marbetes por dia, y si topa su limite saldra un mensaje comuniquese con administracion para autorizar sus
+        // visitas". Los guarda finanzas.html en vecino_config/general (window.parent.sisdelVisitLimits); el portal del vecino y las reglas
+        // los aplican. Con var y function (no let/const): OIKOS pinta pantallas al arrancar, antes de llegar a estas lineas
+        var visitLimitsSaved = null;
+        var visitLimitsBusy = false;
+        function visitLimitsApi() {
+            try { return window.parent && window.parent !== window && window.parent.sisdelVisitLimits ? window.parent.sisdelVisitLimits : null; } catch (e) { return null; }
+        }
+        function visitLimitsField(id) { const v = String(document.getElementById(id).value || '').trim(); return v === '' ? null : Number(v); }
+        function visitLimitsText(n, one, many, none) { return n === null || n === undefined ? none : n + ' ' + (n === 1 ? one : many); }
+        async function renderVisitLimits() {
+            const box = document.getElementById('cfg-visit-limits');
+            const api = visitLimitsApi();
+            if (!box) return;
+            box.classList.toggle('hidden', !api);
+            if (!api) return;
+            const status = document.getElementById('cfg-vl-status');
+            status.textContent = 'Leyendo los límites...';
+            try {
+                visitLimitsSaved = await api.read();
+                document.getElementById('cfg-vl-companions').value = visitLimitsSaved.maxAcompanantes === null ? '' : String(visitLimitsSaved.maxAcompanantes);
+                document.getElementById('cfg-vl-perday').value = visitLimitsSaved.maxPasesDia === null ? '' : String(visitLimitsSaved.maxPasesDia);
+                visitLimitsChanged();
+            } catch (e) {
+                console.error('Limites de los pases', e);
+                visitLimitsSaved = null;
+                status.textContent = 'No se pudieron leer los límites de los pases. Revise la conexión y vuelva a abrir Configuración.';
+                document.getElementById('cfg-vl-save').disabled = true;
+            }
+        }
+        function visitLimitsChanged() {
+            const status = document.getElementById('cfg-vl-status');
+            const btn = document.getElementById('cfg-vl-save');
+            if (!visitLimitsSaved) return;
+            const a = visitLimitsField('cfg-vl-companions'), d = visitLimitsField('cfg-vl-perday');
+            const dirty = a !== visitLimitsSaved.maxAcompanantes || d !== visitLimitsSaved.maxPasesDia;
+            btn.disabled = visitLimitsBusy || !dirty;
+            const who = visitLimitsSaved.updatedBy && visitLimitsSaved.updatedBy.name ? ' por ' + visitLimitsSaved.updatedBy.name : '';
+            const when = visitLimitsSaved.updatedAt ? ' (guardado el ' + new Date(visitLimitsSaved.updatedAt).toLocaleString('es-MX') + who + ')' : '';
+            status.textContent = dirty ? 'Hay cambios sin guardar.'
+                : 'Hoy: ' + visitLimitsText(visitLimitsSaved.maxAcompanantes, 'acompañante', 'acompañantes', 'acompañantes sin límite') + ' por pase y '
+                    + visitLimitsText(visitLimitsSaved.maxPasesDia, 'pase', 'pases', 'pases sin límite') + ' por día para cada vecino' + when + '.';
+        }
+        async function saveVisitLimits() {
+            const api = visitLimitsApi();
+            if (!api || visitLimitsBusy) return;
+            const a = visitLimitsField('cfg-vl-companions'), d = visitLimitsField('cfg-vl-perday');
+            if (a !== null && !(Number.isInteger(a) && a >= 0 && a <= 30)) { showToast('El máximo de acompañantes va de 0 a 30 (o en blanco: sin límite).'); document.getElementById('cfg-vl-companions').focus(); return; }
+            if (d !== null && !(Number.isInteger(d) && d >= 1 && d <= 50)) { showToast('Los pases por día van de 1 a 50 (o en blanco: sin límite). Para que los vecinos no generen pases, apáguelos en Configuración > Panel del vecino.'); document.getElementById('cfg-vl-perday').focus(); return; }
+            const text = 'Los vecinos podrán generar pases con ' + visitLimitsText(a, 'acompañante', 'acompañantes', 'acompañantes sin límite') + ' y ' + visitLimitsText(d, 'pase', 'pases', 'pases sin límite') + ' por día. Al llegar al límite se les dirá que se comuniquen con la administración. ¿Guardar?';
+            if (!confirm(text)) return;
+            visitLimitsBusy = true;
+            document.getElementById('cfg-vl-save').disabled = true;
+            try {
+                visitLimitsSaved = await api.save({ maxAcompanantes: a, maxPasesDia: d });
+                showToast('Límites de los pases guardados.');
+            } catch (e) {
+                console.error('Limites de los pases', e);
+                showToast('No se pudieron guardar los límites. Revise su privilegio «Encender o apagar el marbete y los pases de visita del vecino» o la conexión.');
+            } finally {
+                visitLimitsBusy = false;
+                visitLimitsChanged();
             }
         }
 
@@ -10916,7 +10997,7 @@
             const rowOf = (x) => [
                 show(x.resident.unit || '—'), x.resident.known ? show(x.resident.name) : muted(x.resident.name),
                 esc(R.dayLabel(x.day)), x.time ? esc(R.hourLabel(x.time)) : muted('Sin hora'),
-                show(x.visitor || '—'), x.plate ? show(x.plate) : muted('Sin placa'),
+                show(x.visitor || '—') + (x.companions ? ' (+' + x.companions + ')' : ''), x.onFoot ? muted('A pie') : x.plate ? show(x.plate) + (x.color ? ' ' + esc(x.color) : '') : muted('Sin placa'),
                 esc(x.authorized),
                 x.entered ? esc(R.stampLabel(x.entered)) : muted('—'),
                 x.exited ? esc(R.stampLabel(x.exited)) + (x.stay != null ? '<span class="block text-xs text-slate-500 dark:text-slate-400"> (estuvo ' + esc(R.stayLabel(x.stay)) + ')</span>' : '')
@@ -10982,7 +11063,7 @@
                 // WhatsApp: el vecino, la fecha, el visitante, la placa y el estado
                 compact: {
                     headers: ['Vecino', 'Fecha', 'Visitante', 'Placa', 'Estado'],
-                    rows: data.rows.map(x => [esc((x.resident.unit ? x.resident.unit + ' ' : '') + x.resident.name), esc(R.dayLabel(x.day) + (x.time ? ' ' + R.hourLabel(x.time) : '')), esc(x.visitor || '—'), esc(x.plate || '—'), esc(R.VISIT_STATUS[x.status] + (x.exited ? ' ' + R.stampLabel(x.exited) : ''))]),
+                    rows: data.rows.map(x => [esc((x.resident.unit ? x.resident.unit + ' ' : '') + x.resident.name), esc(R.dayLabel(x.day) + (x.time ? ' ' + R.hourLabel(x.time) : '')), esc((x.visitor || '—') + (x.companions ? ' (+' + x.companions + ')' : '')), esc(x.onFoot ? 'A pie' : [x.plate || '—', x.color].filter(Boolean).join(' ')), esc(R.VISIT_STATUS[x.status] + (x.exited ? ' ' + R.stampLabel(x.exited) : ''))]),
                     totals: ['TOTAL', '', plural(t.visits, 'visita', 'visitas'), '', t.entered + ' ingresaron'],
                     numericCols: []
                 },
@@ -11870,11 +11951,13 @@
             vsmBusy = true;
             const btn = document.getElementById('vsm-create'); btn.disabled = true;
             try {
-                const visit = await bridge.create({ userId: r.id, name: name, info: val('vsm-note'), plate: val('vsm-plate'), date: date, time: val('vsm-time'), casa: r.unit || '' });
+                // La oficina no tiene los limites de los pases del vecino (autoriza las visitas de mas); el color y los acompanantes se anotan
+                const companions = /^\d{1,2}$/.test(val('vsm-companions')) ? parseInt(val('vsm-companions'), 10) : undefined;
+                const visit = await bridge.create({ userId: r.id, name: name, info: val('vsm-note'), plate: val('vsm-plate'), color: val('vsm-color'), acompanantes: companions, date: date, time: val('vsm-time'), casa: r.unit || '' });
                 if (!visit) { showToast('No se pudo crear el pase de visita. Revise su privilegio «Crear visitas» o la conexión.'); return; }
                 vsmPass = visit;
                 vsmVisits.push(visit);
-                ['vsm-name', 'vsm-plate', 'vsm-note', 'vsm-time'].forEach(id => { document.getElementById(id).value = ''; });
+                ['vsm-name', 'vsm-plate', 'vsm-color', 'vsm-companions', 'vsm-note', 'vsm-time'].forEach(id => { document.getElementById(id).value = ''; });
                 vsmPaintPass(); vsmPaintList();
                 showToast('Pase de visita creado para ' + visit.visitorName + '. Ya puede imprimirlo o enviarlo.');
             } finally { vsmBusy = false; btn.disabled = false; }

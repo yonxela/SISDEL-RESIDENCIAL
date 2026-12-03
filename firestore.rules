@@ -407,19 +407,40 @@ service cloud.firestore {
           return vecinoOpcion(c, 'visitas')
             && (request.resource.data.get('visitType', null) != 'temporal' || (pVecinoTemporal(c) && vecinoOpcion(c, 'temporal')));
         }
+        // Limites de los pases de un vecino (2026-12-02, se configuran en OIKOS > Configuracion; vecino_config/general): como mucho
+        // maxAcompanantes personas con el visitante y, con maxPasesDia, el pase suma uno en visitas_cupo/{vecino}_{dia} en la misma
+        // escritura y ese contador no pasa del limite. Sin limites (null o sin el documento), como siempre. La oficina no tiene limite.
+        function residentLimitsOk(c) {
+          let p = /databases/$(database)/documents/condominios/$(c)/vecino_config/general;
+          let cfg = exists(p) ? get(p).data : {};
+          let d = request.resource.data;
+          let maxAc = cfg.get('maxAcompanantes', null);
+          let maxDia = cfg.get('maxPasesDia', null);
+          return (maxAc == null || (d.get('acompanantes', 0) is int && d.get('acompanantes', 0) >= 0 && d.get('acompanantes', 0) <= maxAc))
+            && (maxDia == null || residentCupoOk(c, d, maxDia));
+        }
+        function residentCupoOk(c, d, maxDia) {
+          return d.visitDate is string && d.visitDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+            && cupoAfterOk(/databases/$(database)/documents/condominios/$(c)/visitas_cupo/$(request.auth.uid + '_' + d.visitDate), maxDia);
+        }
+        function cupoAfterOk(p, maxDia) {
+          return existsAfter(p) && getAfter(p).data.n <= maxDia && getAfter(p).data.n == (exists(p) ? get(p).data.n : 0) + 1;
+        }
         allow read: if isMaster()
           || pVisitasVer(condoId)
           || (isResident(condoId) && pVecinoHistorial(condoId) && isOwner());
         allow create: if isMaster()
           || pVisitasCrear(condoId)
-          || (isResident(condoId) && pVecinoVisitas(condoId) && willOwn(condoId) && residentVisitOk(condoId));
+          || (isResident(condoId) && pVecinoVisitas(condoId) && willOwn(condoId) && residentVisitOk(condoId) && residentLimitsOk(condoId));
         allow update: if isMaster()
           || pVisitasEditar(condoId)
           || (pGaritaIngreso(condoId) && onlyChanges(['status', 'enteredAt']))
           // Salida de una visita que ya ingreso: la garita solo agrega la hora (exitedAt)
           || (pGaritaSalida(condoId) && onlyChanges(['exitedAt']) && resource.data.status == 'entered'
               && request.resource.data.exitedAt is string)
-          || (isResident(condoId) && pVecinoVisitas(condoId) && isOwner() && willOwn(condoId) && residentVisitOk(condoId));
+          // El vecino no cambia el dia ni los acompanantes de un pase ya generado (asi no se salta los limites)
+          || (isResident(condoId) && pVecinoVisitas(condoId) && isOwner() && willOwn(condoId) && residentVisitOk(condoId)
+              && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['visitDate', 'acompanantes']));
         // Al eliminar un usuario se borran tambien sus visitas y vehiculos (usuarios.eliminar solo sirve para eso)
         allow delete: if isMaster()
           || pVisitasEliminar(condoId)
@@ -844,10 +865,12 @@ service cloud.firestore {
       // documento ('general'), no se borra y cada cambio queda en la bitacora (auditVecinoConfig). Los pases los hacen cumplir
       // estas reglas (vecinoOpcion en visitas); el marbete es de pantalla (vecino.html).
       match /vecino_config/{docId} {
+        function limitOk(v, lo, hi) { return v == null || (v is int && v >= lo && v <= hi); }
         function vecinoConfigOk() {
           let d = request.resource.data;
           return docId == 'general'
-            && d.keys().hasOnly(['marbete', 'visitas', 'temporal', 'marbeteNote', 'visitasNote', 'updatedAt', 'updatedBy'])
+            && d.keys().hasOnly(['marbete', 'visitas', 'temporal', 'marbeteNote', 'visitasNote', 'maxAcompanantes', 'maxPasesDia', 'updatedAt', 'updatedBy'])
+            && limitOk(d.get('maxAcompanantes', null), 0, 30) && limitOk(d.get('maxPasesDia', null), 1, 50)
             && d.get('marbete', true) is bool && d.get('visitas', true) is bool && d.get('temporal', true) is bool
             && d.get('marbeteNote', '') is string && d.get('marbeteNote', '').size() <= 200
             && d.get('visitasNote', '') is string && d.get('visitasNote', '').size() <= 200
@@ -858,6 +881,25 @@ service cloud.firestore {
         }
         allow read: if docId == 'general' && (isMaster() || isMember(condoId));
         allow create, update: if pVecinoConfigurar(condoId) && vecinoConfigOk();
+        allow delete: if false;
+      }
+
+      // Cuantos pases genero un vecino para un dia (visitas_cupo/{vecino}_{AAAA-MM-DD} = { userId, day, n, updatedAt }), con el
+      // limite de pases por dia (vecino_config/general.maxPasesDia). Lo escribe el propio vecino en la misma escritura que su pase,
+      // sumando uno (las reglas de visitas comprueban que no pase del limite); no baja ni se borra. Lo leen el vecino y la oficina.
+      match /visitas_cupo/{cupoId} {
+        function cupoDocOk() {
+          let d = request.resource.data;
+          return d.keys().hasOnly(['userId', 'day', 'n', 'updatedAt'])
+            && d.userId == request.auth.uid && d.day is string && d.day.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+            && cupoId == request.auth.uid + '_' + d.day && d.n is int
+            && d.updatedAt is string && d.updatedAt.size() <= 40;
+        }
+        allow read: if isMaster() || pVisitasVer(condoId)
+          || (isResident(condoId) && cupoId.matches('^' + request.auth.uid + '_[0-9]{4}-[0-9]{2}-[0-9]{2}$'));
+        allow create: if isResident(condoId) && pVecinoVisitas(condoId) && cupoDocOk() && request.resource.data.n == 1;
+        allow update: if isResident(condoId) && pVecinoVisitas(condoId) && cupoDocOk()
+          && resource.data.userId == request.auth.uid && request.resource.data.n == resource.data.n + 1;
         allow delete: if false;
       }
 

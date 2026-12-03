@@ -992,13 +992,21 @@
                                 </div>
                                 <!-- SISDEL: el PERIODO (pedido del usuario el 2026-12-03, "listado de vecinos con morosidad por periodo"): solo
                                      los meses de ese rango, uno por columna; en blanco, todo lo que deben -->
-                                <div>
-                                    <label for="ml-from" class="block text-[11px] font-semibold uppercase text-slate-500 dark:text-slate-400 mb-1">Período desde (mes)</label>
-                                    <input type="month" id="ml-from" onchange="moraListFiltersChanged()" class="px-3 py-2 bg-slate-50 dark:bg-slate-700 dark:text-white border border-slate-200 dark:border-slate-600 rounded-lg outline-none text-sm" />
+                                <!-- Mes y año en dos listas (2026-12-03: con el campo de mes del navegador se escribia el año cifra por cifra y el
+                                     listado salia con el año 0002); solo el año = el año completo; solo el mes = de este año -->
+                                <div role="group" aria-labelledby="ml-from-label">
+                                    <span id="ml-from-label" class="block text-[11px] font-semibold uppercase text-slate-500 dark:text-slate-400 mb-1">Período desde</span>
+                                    <div class="flex gap-1.5">
+                                        <select id="ml-from-m" onchange="moraListFiltersChanged()" aria-label="Mes desde" class="px-2.5 py-2 bg-slate-50 dark:bg-slate-700 dark:text-white border border-slate-200 dark:border-slate-600 rounded-lg outline-none text-sm cursor-pointer"></select>
+                                        <select id="ml-from-y" onchange="moraListFiltersChanged()" aria-label="Año desde" class="px-2.5 py-2 bg-slate-50 dark:bg-slate-700 dark:text-white border border-slate-200 dark:border-slate-600 rounded-lg outline-none text-sm cursor-pointer"></select>
+                                    </div>
                                 </div>
-                                <div>
-                                    <label for="ml-to" class="block text-[11px] font-semibold uppercase text-slate-500 dark:text-slate-400 mb-1">Hasta (mes)</label>
-                                    <input type="month" id="ml-to" onchange="moraListFiltersChanged()" class="px-3 py-2 bg-slate-50 dark:bg-slate-700 dark:text-white border border-slate-200 dark:border-slate-600 rounded-lg outline-none text-sm" />
+                                <div role="group" aria-labelledby="ml-to-label">
+                                    <span id="ml-to-label" class="block text-[11px] font-semibold uppercase text-slate-500 dark:text-slate-400 mb-1">Hasta</span>
+                                    <div class="flex gap-1.5">
+                                        <select id="ml-to-m" onchange="moraListFiltersChanged()" aria-label="Mes hasta" class="px-2.5 py-2 bg-slate-50 dark:bg-slate-700 dark:text-white border border-slate-200 dark:border-slate-600 rounded-lg outline-none text-sm cursor-pointer"></select>
+                                        <select id="ml-to-y" onchange="moraListFiltersChanged()" aria-label="Año hasta" class="px-2.5 py-2 bg-slate-50 dark:bg-slate-700 dark:text-white border border-slate-200 dark:border-slate-600 rounded-lg outline-none text-sm cursor-pointer"></select>
+                                    </div>
                                 </div>
                                 <div class="flex flex-wrap gap-1.5 pb-0.5" role="group" aria-label="Períodos rápidos">
                                     <button type="button" onclick="moraListPeriodPreset('all')" data-ml-preset="all" class="ml-preset px-3 py-2 rounded-lg text-xs font-bold transition" title="Todo lo que deben, de cualquier mes">Todo</button>
@@ -10636,11 +10644,7 @@
             if (dir) dir.value = moraListDir;
             const min = document.getElementById('ml-min');
             if (min) min.value = String(moraListMin);
-            const fromEl = document.getElementById('ml-from');
-            if (fromEl) fromEl.value = moraListFrom;
-            const toEl = document.getElementById('ml-to');
-            if (toEl) toEl.value = moraListTo;
-            paintMoraListPresets();
+            paintMoraListPeriod();
             const select = document.getElementById('ml-fase');
             if (!select) return;
             const residents = Store.get('residents') || [];
@@ -10663,15 +10667,20 @@
             const dirEl = document.getElementById('ml-dir');
             if (dirEl) dirEl.value = moraListDir;
             moraListMin = [1, 2, 3, 6, 12].includes(Number(val('ml-min'))) ? Number(val('ml-min')) : 1;
-            // El periodo: un mes valido o nada; si "desde" queda despues de "hasta", se dan vuelta
-            const month = (v) => (/^\d{4}-(0[1-9]|1[0-2])$/.test(v) ? v : '');
-            moraListFrom = month(val('ml-from'));
-            moraListTo = month(val('ml-to'));
+            // El periodo, de las listas de mes y año: solo el año = el año completo (enero en "desde", diciembre en "hasta");
+            // solo el mes = de este año; nada = sin limite. Si "desde" queda despues de "hasta", se dan vuelta
+            const thisYear = localDayKey(new Date()).slice(0, 4);
+            const pick = (mId, yId, end) => {
+                const m = /^(0[1-9]|1[0-2])$/.test(val(mId)) ? val(mId) : '';
+                const y = /^\d{4}$/.test(val(yId)) ? val(yId) : '';
+                if (!m && !y) return '';
+                return (y || thisYear) + '-' + (m || (end ? '12' : '01'));
+            };
+            moraListFrom = pick('ml-from-m', 'ml-from-y', false);
+            moraListTo = pick('ml-to-m', 'ml-to-y', true);
+            // Las listas quedan como la persona las dejo (aun a medio elegir: darlas vuelta aqui movia lo siguiente que elegia a la
+            // otra lista); el reporte usa el periodo en orden y lo dice arriba
             if (moraListFrom && moraListTo && moraListFrom > moraListTo) { const t = moraListFrom; moraListFrom = moraListTo; moraListTo = t; }
-            const fromEl = document.getElementById('ml-from');
-            if (fromEl) fromEl.value = moraListFrom;
-            const toEl = document.getElementById('ml-to');
-            if (toEl) toEl.value = moraListTo;
             paintMoraListPresets();
             try { localStorage.setItem('sisdel_mora_orden', moraListOrder); localStorage.setItem('sisdel_mora_sentido', moraListDir); } catch (e) { /* solo se pierde la preferencia */ }
             renderCurrentReport();
@@ -10687,11 +10696,48 @@
         }
         function moraListPeriodPreset(kind) {
             const [from, to] = moraListPresetRange(kind);
-            const fromEl = document.getElementById('ml-from');
-            const toEl = document.getElementById('ml-to');
-            if (fromEl) fromEl.value = from;
-            if (toEl) toEl.value = to;
-            moraListFiltersChanged();
+            moraListSetPeriod(from, to);
+        }
+        // Fija el periodo ('AAAA-MM' o '' en cada punta), lo pinta en las listas y vuelve a armar el reporte
+        function moraListSetPeriod(from, to) {
+            const month = (v) => (/^\d{4}-(0[1-9]|1[0-2])$/.test(String(v || '')) ? String(v) : '');
+            moraListFrom = month(from);
+            moraListTo = month(to);
+            if (moraListFrom && moraListTo && moraListFrom > moraListTo) { const t = moraListFrom; moraListFrom = moraListTo; moraListTo = t; }
+            paintMoraListPeriod();
+            renderCurrentReport();
+        }
+        // Los años que se ofrecen: de este año hacia atras hasta el primero con cuotas o cargos (como mucho 30), y los del periodo elegido
+        function moraListYears() {
+            const cur = Number(localDayKey(new Date()).slice(0, 4));
+            let first = cur;
+            (Store.get('transactions') || []).forEach(function (t) {
+                if (!t || t.deleted || t.type !== 'charge') return;
+                const y = Number(String(t.period || (t.date ? localDayKey(t.date) : '')).slice(0, 4));
+                if (y >= cur - 30 && y < first) first = y;
+            });
+            const years = [];
+            for (let y = cur; y >= first; y--) years.push(String(y));
+            [moraListFrom, moraListTo].forEach(function (k) { const y = String(k || '').slice(0, 4); if (y && years.indexOf(y) < 0) years.push(y); });
+            return years.sort().reverse();
+        }
+        // Las cuatro listas (mes y año de "desde" y "hasta") con lo elegido, y el atajo que coincide resaltado
+        function paintMoraListPeriod() {
+            const MONTHS = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
+            const years = moraListYears();
+            const fill = (id, options, value) => {
+                const el = document.getElementById(id);
+                if (!el) return;
+                el.innerHTML = options.map(function (o) { return '<option value="' + o[0] + '">' + o[1] + '</option>'; }).join('');
+                el.value = value;
+            };
+            const monthOpts = [['', 'Mes']].concat(MONTHS.map(function (m, i) { return [String(i + 1).padStart(2, '0'), m]; }));
+            const yearOpts = [['', 'Año']].concat(years.map(function (y) { return [y, y]; }));
+            fill('ml-from-m', monthOpts, moraListFrom.slice(5, 7));
+            fill('ml-from-y', yearOpts, moraListFrom.slice(0, 4));
+            fill('ml-to-m', monthOpts, moraListTo.slice(5, 7));
+            fill('ml-to-y', yearOpts, moraListTo.slice(0, 4));
+            paintMoraListPresets();
         }
         // El periodo rapido que coincide con lo elegido va resaltado
         function paintMoraListPresets() {

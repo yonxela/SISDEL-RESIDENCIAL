@@ -2017,9 +2017,11 @@
                     <p id="inc-date-msg" class="hidden mt-1 text-xs font-semibold text-amber-700 dark:text-amber-300"></p>
                 </div>
                 <div class="border-t border-slate-200 dark:border-slate-700 pt-4 mt-2">
-                    <label class="block text-xs font-bold text-slate-400 uppercase mb-2"><i class="fas fa-file-alt mr-1"></i>Documento de Pago</label>
-                    <input type="text" id="inc-receipt-num" oninput="checkIncomeDoc()" class="w-full px-4 py-2 bg-slate-50 dark:bg-slate-700 dark:text-white border border-slate-200 dark:border-slate-600 rounded-lg mb-3" placeholder="No. de Documento (Opcional)" autocomplete="off">
-                    <p id="inc-doc-msg" class="hidden -mt-1 mb-3 text-xs font-bold text-rose-600 dark:text-rose-400" role="alert"></p>
+                    <!-- SISDEL: el No. de documento es OBLIGATORIO y no se repite (pedido del usuario el 2026-12-02): ver checkIncomeDoc -->
+                    <label for="inc-receipt-num" class="block text-xs font-bold text-slate-400 uppercase mb-2"><i class="fas fa-file-alt mr-1"></i>Documento de Pago <span class="text-rose-500" title="Obligatorio">*</span></label>
+                    <input type="text" id="inc-receipt-num" oninput="checkIncomeDoc()" onblur="checkIncomeDoc(true)" maxlength="60" aria-required="true" aria-describedby="inc-doc-help inc-doc-msg" class="w-full px-4 py-2 bg-slate-50 dark:bg-slate-700 dark:text-white border border-slate-200 dark:border-slate-600 rounded-lg mb-1" placeholder="No. de boleta o documento (obligatorio)" autocomplete="off">
+                    <p id="inc-doc-help" class="mb-3 text-xs text-slate-400">Obligatorio. Un mismo número no se puede registrar dos veces.</p>
+                    <p id="inc-doc-msg" class="hidden -mt-2 mb-3 text-xs font-bold text-rose-600 dark:text-rose-400" role="alert"></p>
                     <div class="flex items-center space-x-3">
                         <label class="flex-1 cursor-pointer flex items-center justify-center px-4 py-2.5 bg-slate-100 hover:bg-slate-200 dark:bg-slate-700 dark:hover:bg-slate-600 border-2 border-dashed border-slate-300 dark:border-slate-500 rounded-lg text-sm font-medium text-slate-600 dark:text-slate-300 transition">
                             <i class="fas fa-camera mr-2"></i>Subir Documento
@@ -8406,18 +8408,24 @@
         }
 
         // ========== TRANSACTION SUBMIT ==========
-        function handleTransactionSubmit(e, type) {
+        // SISDEL: again = segunda vuelta despues de comprobar el documento en la nube (lo ya confirmado no se vuelve a preguntar)
+        function handleTransactionSubmit(e, type, again) {
             e.preventDefault();
             const amt = parseFloat(document.getElementById(`${type.substring(0, 3)}-amount`).value);
             // SISDEL: el monto debe ser mayor que cero (un pago negativo seria un cargo escondido) y el pago lleva residente
             if (!(amt > 0)) { alert('El monto debe ser mayor que cero.'); return; }
             if (type === 'income' && !document.getElementById('inc-resident').value) { alert('Seleccione un residente.'); return; }
             if (type === 'income') {
+                // SISDEL: el No. de documento es obligatorio y tiene que ser un numero de verdad (pedido del usuario el 2026-12-02);
+                // lo que falta se dice bajo el campo, en la pestana Pago
+                const docEl = document.getElementById('inc-receipt-num');
+                const docValue = docEl ? docEl.value : '';
+                if (docNumProblem(docValue)) { checkIncomeDoc('submit'); setIncTab('pago'); if (docEl) docEl.focus(); return; }
                 // SISDEL: una boleta no se registra dos veces (se mira antes de numerar el recibo o de guardar nada)
                 const dup = checkIncomeDoc();
-                if (dup) { alert(duplicateDocText(dup)); const el = document.getElementById('inc-receipt-num'); if (el) el.focus(); return; }
+                if (dup) { alert(duplicateDocText(dup)); if (docEl) docEl.focus(); return; }
                 const same = findRecentSamePayment(document.getElementById('inc-resident').value, amt);
-                if (same && !confirm(`Ya se registró un pago de ${formatMoney(amt)} para este residente hace ${same.minutes} minuto(s) (Ref. ${same.tx.receiptNum || 's/n'}).\n\n¿Registrar otro igual?`)) return;
+                if (same && !again && !confirm(`Ya se registró un pago de ${formatMoney(amt)} para este residente hace ${same.minutes} minuto(s) (Ref. ${same.tx.receiptNum || 's/n'}).\n\n¿Registrar otro igual?`)) return;
             }
             // SISDEL: con el reparto anotado a mano en el Detalle por concepto, el pago queda dirigido a esos conceptos (alloc) y debe sumar el monto
             let alloc = null;
@@ -8456,6 +8464,9 @@
             // SISDEL: la fecha del pago (solo la cambia quien tiene el privilegio de gerente; sin el, el campo no se ve y queda hoy)
             const payDate = type === 'income' ? incomePayDate() : null;
             if (payDate === false) { const el = document.getElementById('inc-date'); if (el) el.focus(); return; }
+            // SISDEL: con todo lo demas en orden, la boleta tampoco puede estar ya en la nube (otro equipo acaba de registrarla):
+            // se pregunta y, si no esta, se vuelve a registrar (incomeDocCloudCheck)
+            if (type === 'income' && incomeDocCloudCheck(document.getElementById('inc-receipt-num').value, () => handleTransactionSubmit(e, type, true))) return;
             History.push();
             let tx = { id: Date.now().toString(), date: payDate || new Date().toISOString(), type, amount: amt, concept: conceptVal };
             if (alloc) tx.alloc = alloc;
@@ -8464,6 +8475,8 @@
             const prefix = type.substring(0, 3);
             const docNum = document.getElementById(prefix + '-receipt-num').value.trim();
             if (docNum) tx.docNum = docNum;
+            // SISDEL: la clave del documento (normDocNum): con ella la nube encuentra un documento repetido (incomeDocCloudCheck)
+            if (docNum && type === 'income') tx.docKey = normDocNum(docNum);
             // Observations / notes — texto libre opcional para auditoría
             const notesEl = document.getElementById(prefix + '-notes');
             const notes = notesEl ? notesEl.value.trim() : '';
@@ -12776,11 +12789,28 @@
         // en otro pago y no deja guardar. Se compara sin importar mayusculas, espacios, guiones ni ceros a la izquierda
         // ("B-123", "b 123" y "0123" son la misma). Un pago ANULADO no cuenta: su boleta se puede registrar de nuevo. Tampoco
         // se repite un pago igual (mismo residente y monto) registrado hace pocos minutos sin avisar (un doble clic).
-        // Solo mira lo que ya esta en este equipo (OIKOS baja todos los movimientos de la nube y los de otros equipos llegan solos).
+        // Mira lo que ya esta en este equipo (OIKOS baja todos los movimientos de la nube y los de otros equipos llegan solos) y,
+        // justo antes de guardar, tambien la nube (incomeDocCloudCheck: un pago que otro equipo acaba de registrar).
+        // Desde el 2026-12-02 (pedido del usuario: "el numero de documento debe ser obligatorio y no se permite el mismo numero de
+        // documento dos veces") el numero es OBLIGATORIO y tiene que ser un numero de verdad (docNumProblem): en Delco II se
+        // habian registrado pagos con el documento en blanco, "0" o "1".
+        // "No. 123", "Boleta 123" y "123" son la misma: se quitan esas palabras del principio (no las letras de una serie: A-045)
         function normDocNum(v) {
-            let t = String(v == null ? '' : v).toUpperCase().replace(/[\s\-_./\\]+/g, '');
+            let t = String(v == null ? '' : v).toUpperCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[\s\-_./\\#:,;'"°º()]+/g, '');
+            t = t.replace(/^(?:NUMERO|NUM|NRO|NO|BOLETA|DOCUMENTO|DOC)+(?=\d)/, '');
             if (/^\d+$/.test(t)) t = t.replace(/^0+(?=\d)/, '');
             return t;
+        }
+        // Por que un numero de documento no sirve ('' = sirve): en blanco, sin cifras ("S/N", "efectivo"), muy corto ("0", "1")
+        // o un solo caracter repetido ("000", "1111")
+        function docNumProblem(v) {
+            const raw = String(v == null ? '' : v).trim();
+            if (!raw) return 'Escriba el número de la boleta o del documento del pago: es obligatorio.';
+            if (raw.length > 60) return 'El número de documento es demasiado largo (60 caracteres como máximo).';
+            const compact = raw.toUpperCase().replace(/[\s\-_./\\#:,;'"\u00b0\u00ba()]+/g, '');
+            if (!/\d/.test(compact)) return 'El número de documento debe llevar cifras. "S/N", "efectivo" o un nombre no sirven: si el pago fue en efectivo, escriba el número del recibo que se le entregó.';
+            if (compact.length < 3 || /^(.)\1*$/.test(compact)) return 'Ese número no parece un documento (muy corto o repetido). Escriba el número completo de la boleta o del recibo; si es un recibo de talonario, con su serie (por ejemplo A-045).';
+            return '';
         }
         function incomeDocIndex() {
             const build = (list) => {
@@ -12839,15 +12869,76 @@
             return null;
         }
         // El aviso bajo el numero de documento y el boton Registrar apagado mientras la boleta este repetida
-        function checkIncomeDoc() {
+        // SISDEL: lo que falta o no sirve (docNumProblem) se dice al salir del campo con algo escrito o al intentar registrar
+        // (strict deja el campo "tocado" y desde ahi se revisa al escribir): no mientras se empieza a escribir
+        function checkIncomeDoc(strict) {
             const input = document.getElementById('inc-receipt-num');
             const msg = document.getElementById('inc-doc-msg');
+            const help = document.getElementById('inc-doc-help');
             const btn = document.getElementById('btn-inc-reg');
-            const dup = findDuplicateDoc(input ? input.value : '');
-            if (msg) { msg.classList.toggle('hidden', !dup); msg.textContent = dup ? duplicateDocText(dup) : ''; }
-            if (input) input.classList.toggle('border-rose-500', !!dup);
-            if (btn) { btn.disabled = !!dup; btn.classList.toggle('opacity-50', !!dup); btn.classList.toggle('cursor-not-allowed', !!dup); }
+            const value = input ? input.value : '';
+            if (input && (strict === 'submit' || (strict && String(value).trim()))) input.dataset.touched = '1';
+            const dup = findDuplicateDoc(value) || incomeDocCloudDup(value);
+            const problem = !dup && input && input.dataset.touched === '1' ? docNumProblem(value) : '';
+            const text = dup ? duplicateDocText(dup) : problem;
+            if (msg) { msg.classList.toggle('hidden', !text); msg.textContent = text; }
+            if (help) help.classList.toggle('hidden', !!text);
+            // (el borde rojo va en linea y con important: los campos del tema oscuro de SISDEL fijan su borde con !important)
+            if (input) {
+                input.classList.toggle('border-rose-500', !!text);
+                if (text) input.style.setProperty('border-color', '#f43f5e', 'important'); else input.style.removeProperty('border-color');
+                input.setAttribute('aria-invalid', text ? 'true' : 'false');
+            }
+            if (btn && !incDocCloudBusy) { btn.disabled = !!dup; btn.classList.toggle('opacity-50', !!dup); btn.classList.toggle('cursor-not-allowed', !!dup); }
             return dup;
+        }
+        // SISDEL: la nube, justo antes de guardar. OIKOS ya compara con todo lo que bajo a este equipo; aqui se pregunta tambien
+        // a la nube por los pagos con la misma clave (docKey, que se guarda en cada pago desde el 2026-12-02) por el puente
+        // window.parent.sisdelDocCheck de finanzas.html: asi se ve tambien el pago que otro equipo registro hace un momento y que
+        // todavia no llego a este. Sin conexion no se puede saber: se pregunta si se registra igual (en este equipo no esta).
+        // Con var: se lee al abrir el formulario, que puede ser antes de que el script llegue hasta aqui
+        var incDocCloud = null;        // { key, verified: true } (la nube no lo tiene) o { key, tx } (ya esta en un pago)
+        var incDocCloudBusy = false;   // preguntando a la nube: el boton Registrar espera
+        function incomeDocCloudBridge() {
+            try { const b = window.parent && window.parent !== window ? window.parent.sisdelDocCheck : null; return b && typeof b.find === 'function' ? b : null; } catch (e) { return null; }
+        }
+        function incomeDocCloudDup(value) {
+            const k = normDocNum(value);
+            return k && incDocCloud && incDocCloud.key === k && incDocCloud.tx ? incDocCloud.tx : null;
+        }
+        // Pregunta a la nube y, si el numero no esta en ningun pago vivo, vuelve a registrar (retry). Devuelve true si hay que esperar
+        function incomeDocCloudCheck(docNum, retry) {
+            const bridge = incomeDocCloudBridge();
+            const key = normDocNum(docNum);
+            if (!bridge || !key || (incDocCloud && incDocCloud.key === key && incDocCloud.verified)) return false;
+            if (incDocCloudBusy) return true;
+            incDocCloudBusy = true;
+            const btn = document.getElementById('btn-inc-reg');
+            const label = btn ? btn.textContent : '';
+            if (btn) { btn.disabled = true; btn.textContent = 'Comprobando el documento...'; }
+            const done = () => { incDocCloudBusy = false; if (btn) { btn.textContent = label || 'Registrar'; btn.disabled = false; } };
+            const timeout = new Promise((resolve, reject) => setTimeout(() => reject(new Error('tiempo')), 8000));
+            Promise.race([Promise.resolve(bridge.find(key)), timeout]).then((list) => {
+                done();
+                const hit = (list || []).find((t) => t && t.type === 'income' && !t.deleted && normDocNum(t.docNum) === key);
+                incDocCloud = hit ? { key, tx: hit } : { key, verified: true };
+                if (hit) {
+                    checkIncomeDoc('submit');
+                    alert(duplicateDocText(hit));
+                    setIncTab('pago');
+                    const el = document.getElementById('inc-receipt-num'); if (el) el.focus();
+                    return;
+                }
+                checkIncomeDoc();
+                retry();
+            }, () => {
+                done();
+                checkIncomeDoc();
+                if (!confirm('No se pudo comprobar en la nube si el documento ' + String(docNum).trim() + ' ya está registrado (sin conexión o la nube no respondió). En este equipo no está registrado.\n\n¿Registrar el pago de todos modos?')) return;
+                incDocCloud = { key, verified: true };
+                retry();
+            });
+            return true;
         }
         // El saldo del residente elegido: lo que debe hoy (cuotas y cargos + mora), o al dia / saldo a favor, y como quedaria
         function renderIncomeBalance() {
@@ -13314,7 +13405,8 @@
                 const cus = s.customIncomeConcepts || [];
                 document.getElementById('inc-concept-type').innerHTML = `<option value="" disabled selected>Seleccione...</option><option value="fee" id="inc-opt-fee">${ds}</option>${incomeConceptOptions(cus)}<option value="custom">Personalizar...</option>`;
                 document.getElementById('inc-concept-custom').classList.add('hidden'); document.getElementById('inc-concept-custom').value = ''; document.getElementById('inc-amount').value = '';
-                document.getElementById('inc-receipt-num').value = ''; clearReceiptImg('inc');
+                document.getElementById('inc-receipt-num').value = ''; delete document.getElementById('inc-receipt-num').dataset.touched; clearReceiptImg('inc');
+                incDocCloud = null; incDocCloudBusy = false;   // SISDEL: el documento se vuelve a comprobar en la nube
                 const incNotes = document.getElementById('inc-notes'); if (incNotes) incNotes.value = '';
                 incAlloc = { rid: null, rows: [], own: [], manual: false, driving: false }; setIncTab('pago');   // SISDEL: sin detalle anotado, en la pestana Pago
                 const incDate = document.getElementById('inc-date');   // SISDEL: la fecha del pago empieza en hoy y no pasa de hoy

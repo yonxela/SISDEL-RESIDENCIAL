@@ -284,6 +284,26 @@
                 };
             }
 
+            // El No. de documento de un pago no se repite (pedido del usuario el 2026-12-02). OIKOS ya lo compara con lo que bajo
+            // a este equipo; justo antes de guardar un pago pregunta aqui a la NUBE por los movimientos con la misma clave (docKey,
+            // que OIKOS guarda en cada pago desde ese dia): asi tambien ve el pago que otro equipo acaba de registrar. Solo lee,
+            // siempre del servidor (no de la copia del navegador), y solo lo que OIKOS necesita para decir quien lo tiene.
+            window.sisdelDocCheck = null;
+            if (session.role === 'master' || SISDEL.can('finanzas.ver')) {
+                const movimientos = window.sisdelFirebase.db.collection('condominios').doc(condoId).collection('finanzas_movimientos');
+                window.sisdelDocCheck = {
+                    find: async (key) => {
+                        const k = String(key || '').slice(0, 80);
+                        if (!k) return [];
+                        const snap = await movimientos.where('docKey', '==', k).limit(10).get({ source: 'server' });
+                        return snap.docs.map((d) => {
+                            const t = d.data();
+                            return { id: d.id, type: t.type, deleted: t.deleted === true, resiId: t.resiId, amount: t.amount, date: t.date, receiptNum: t.receiptNum, docNum: t.docNum };
+                        });
+                    }
+                };
+            }
+
             // Reporte "QR de pánico por vecino" dentro de Finanzas (pedido del usuario el 2026-11-22: un operador de oficina con el
             // privilegio del reporte trabaja solo en Finanzas y no lo veia: vive en Administracion > Reportes, a donde no entra).
             // OIKOS lo ofrece en Reportes > Seguridad y llama aqui. Es el mismo reporte (reportes-ui.js, con su interruptor de entrega

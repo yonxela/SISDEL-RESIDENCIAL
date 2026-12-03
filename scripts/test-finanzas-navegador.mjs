@@ -110,7 +110,8 @@ async function run() {
             w.document.getElementById('inc-resident').value = 'u-ana'; w.eval('updateIncomeConcepts()');
             w.document.getElementById('inc-concept-type').value = 'fee'; w.document.getElementById('inc-amount').value = '500';
             w.document.getElementById('inc-receipt-num').value = 'TRF-0001';
-            w.eval("handleTransactionSubmit({ preventDefault() {} }, 'income')");`);
+            w.eval("handleTransactionSubmit({ preventDefault() {} }, 'income')");
+            for (let i = 0; i < 400 && w.eval('incDocCloudBusy'); i++) await new Promise((r) => setTimeout(r, 25));`);
         const payment = await oikos(`(() => { const t = Store.get('transactions').filter(x => x.type === 'income' && x.docNum === 'TRF-0001').pop(); return t ? { id: t.id, amount: t.amount, resiId: t.resiId, receiptNum: t.receiptNum, updated_at: t.updated_at, created_at: t.created_at } : null; })()`);
         record('el pago queda en OIKOS con su numero de recibo y sus fechas', !!payment && payment.amount === 500 && payment.resiId === 'u-ana' && /^[A-Z]{2}\d{4,}$/.test(payment.receiptNum) && !!payment.updated_at && !!payment.created_at, JSON.stringify(payment));
         equal('el saldo del residente sube en ese monto', await oikos(`Store.get('residents').find(r => r.id === 'u-ana').balance`), before + 500);
@@ -837,7 +838,9 @@ async function run() {
         equal('Poner el total llena el monto con todo lo que debe y la nota dice que queda al dia', await oikos(`(() => { document.getElementById('inc-bal-fill').click(); const r = Store.get('residents').find((x) => x.id === 'u-ana'); return [document.getElementById('inc-amount').value === sisdelOwedOf(r).total.toFixed(2), document.getElementById('inc-bal-after').textContent]; })()`), [true, 'Con este pago queda al día']);
         equal('la boleta se compara sin importar mayusculas, espacios, guiones ni ceros a la izquierda', await oikos(`[normDocNum('B-123'), normDocNum('b 123'), normDocNum('0123'), normDocNum('00'), normDocNum('')]`), ['B123', 'B123', '123', '0', '']);
         // Un pago con su boleta
-        const payWith = (resident, doc, amount) => `(() => { openModal('modal-income'); document.getElementById('inc-resident').value = '${resident}'; updateIncomeConcepts(); document.getElementById('inc-concept-type').value = 'custom'; handleIncomeConceptChange(); document.getElementById('inc-concept-custom').value = 'Pago de prueba'; document.getElementById('inc-amount').value = '${amount}'; document.getElementById('inc-receipt-num').value = '${doc}'; checkIncomeDoc(); handleTransactionSubmit({ preventDefault() {} }, 'income'); })()`;
+        // Desde el 2026-12-02 el pago pregunta a la nube por su documento antes de guardarse: se espera esa respuesta
+        const waitDocCheck = () => oikos(`(async () => { for (let i = 0; i < 400 && incDocCloudBusy; i++) await new Promise((r) => setTimeout(r, 25)); return incDocCloudBusy; })()`);
+        const payWith = (resident, doc, amount) => `(async () => { openModal('modal-income'); document.getElementById('inc-resident').value = '${resident}'; updateIncomeConcepts(); document.getElementById('inc-concept-type').value = 'custom'; handleIncomeConceptChange(); document.getElementById('inc-concept-custom').value = 'Pago de prueba'; document.getElementById('inc-amount').value = '${amount}'; document.getElementById('inc-receipt-num').value = '${doc}'; checkIncomeDoc(); handleTransactionSubmit({ preventDefault() {} }, 'income'); for (let i = 0; i < 400 && incDocCloudBusy; i++) await new Promise((r) => setTimeout(r, 25)); })()`;
         const paymentsNow = () => oikos(`Store.get('transactions').filter((t) => t.type === 'income').length`);
         const p0 = await paymentsNow();
         await oikos(payWith('u-maria', 'BOL-77', 40));
@@ -849,14 +852,72 @@ async function run() {
         equal('la boleta de un pago anulado se puede registrar otra vez', await oikos(`findDuplicateDoc('TRF-0001') === null`), true);
         await oikos(payWith('u-ana', 'BOL-78', 25));
         equal('otra boleta del mismo residente se registra y el boton Registrar queda apagado hasta abrir el formulario', [await paymentsNow(), await oikos(`document.getElementById('btn-inc-reg').disabled`)], [p0 + 2, true]);
-        // Un doble clic (mismo residente y monto, sin boleta) pide confirmar
-        await oikos(`(() => { window.__confirms.length = 0; window.__confirmAnswer = false; document.getElementById('inc-receipt-num').value = ''; handleTransactionSubmit({ preventDefault() {} }, 'income'); })()`);
+        // Un pago igual (mismo residente y monto) con otra boleta, hace un momento, pide confirmar
+        await oikos(`(() => { window.__confirms.length = 0; window.__confirmAnswer = false; document.getElementById('inc-receipt-num').value = 'BOL-79'; handleTransactionSubmit({ preventDefault() {} }, 'income'); })()`);
         equal('un pago igual de hace un momento pide confirmar y, si se dice que no, no se registra', [await paymentsNow(), (await oikos(`window.__confirms`)).length === 1 && (await oikos(`window.__confirms[0]`)).includes('Ya se registró un pago de Q25.00')], [p0 + 2, true]);
         await oikos(`(() => { window.__confirmAnswer = true; handleTransactionSubmit({ preventDefault() {} }, 'income'); })()`);
-        equal('si se confirma, se registra', await paymentsNow(), p0 + 3);
+        await waitDocCheck();
+        equal('si se confirma, se registra (y despues de comprobar en la nube no se vuelve a preguntar)', [await paymentsNow(), await oikos(`window.__confirms.length`)], [p0 + 3, 2]);
+        // El No. de documento es OBLIGATORIO y tiene que ser un numero de verdad (pedido del usuario el 2026-12-02)
+        const tryDoc = (doc) => oikos(`(async () => {
+            openModal('modal-income'); document.getElementById('inc-resident').value = 'u-maria'; updateIncomeConcepts();
+            document.getElementById('inc-concept-type').value = 'custom'; handleIncomeConceptChange(); document.getElementById('inc-concept-custom').value = 'Pago sin documento';
+            document.getElementById('inc-amount').value = '11'; setIncTab('detalle'); document.getElementById('inc-receipt-num').value = ${JSON.stringify(doc)};
+            const before = Store.get('transactions').length; window.__alerts.length = 0;
+            handleTransactionSubmit({ preventDefault() {} }, 'income');
+            for (let i = 0; i < 400 && incDocCloudBusy; i++) await new Promise((r) => setTimeout(r, 25));
+            const m = document.getElementById('inc-doc-msg');
+            return [Store.get('transactions').length - before, m.classList.contains('hidden') ? '' : m.textContent, !document.getElementById('inc-pane-pago').classList.contains('hidden'), document.getElementById('inc-doc-help').classList.contains('hidden'), document.getElementById('btn-inc-reg').disabled];
+        })()`);
+        equal('sin documento no se registra: lo dice bajo el campo y vuelve a la pestana Pago (Registrar sigue encendido)', await tryDoc(''), [0, 'Escriba el número de la boleta o del documento del pago: es obligatorio.', true, true, false]);
+        const sn = await tryDoc('S/N');
+        record('"S/N" no sirve: el documento debe llevar cifras', sn[0] === 0 && sn[1].includes('debe llevar cifras'), JSON.stringify(sn));
+        const zero = await tryDoc('0');
+        record('"0" (como en Delco II) no sirve: no parece un documento', zero[0] === 0 && zero[1].includes('no parece un documento'), JSON.stringify(zero));
+        equal('al corregirlo el aviso se quita al escribir', await oikos(`(() => { document.getElementById('inc-receipt-num').value = 'REC-4455'; checkIncomeDoc(); return [document.getElementById('inc-doc-msg').classList.contains('hidden'), document.getElementById('inc-doc-help').classList.contains('hidden')]; })()`), [true, false]);
+        equal('al abrir el formulario el campo dice que es obligatorio y no avisa nada hasta salir de el con algo escrito o intentar registrar', await oikos(`(() => { openModal('modal-income'); const el = document.getElementById('inc-receipt-num'); el.value = '1'; checkIncomeDoc(); const typing = document.getElementById('inc-doc-msg').classList.contains('hidden'); checkIncomeDoc(true); return [el.placeholder, typing, document.getElementById('inc-doc-msg').classList.contains('hidden')]; })()`), ['No. de boleta o documento (obligatorio)', true, false]);
+        // La nube: un documento que otro equipo acaba de registrar (el puente se simula) no se registra otra vez
+        const cloudDup = await oikos(`(async () => {
+            const real = window.parent.sisdelDocCheck;
+            window.parent.sisdelDocCheck = { find: async () => [{ id: 'otro-equipo', type: 'income', deleted: false, docNum: 'NUBE-555', resiId: 'u-ana', amount: 10, date: new Date().toISOString(), receiptNum: 'AN0999' }] };
+            try {
+                openModal('modal-income'); document.getElementById('inc-resident').value = 'u-maria'; updateIncomeConcepts();
+                document.getElementById('inc-concept-type').value = 'custom'; handleIncomeConceptChange(); document.getElementById('inc-concept-custom').value = 'Pago con boleta de otro equipo';
+                document.getElementById('inc-amount').value = '12'; document.getElementById('inc-receipt-num').value = 'nube 555';
+                const before = Store.get('transactions').length; window.__alerts.length = 0;
+                handleTransactionSubmit({ preventDefault() {} }, 'income');
+                const asked = incDocCloudBusy;
+                for (let i = 0; i < 400 && incDocCloudBusy; i++) await new Promise((r) => setTimeout(r, 25));
+                const m = document.getElementById('inc-doc-msg');
+                return [asked, Store.get('transactions').length - before, window.__alerts.some((a) => a.includes('Esta boleta ya está registrada')), m.textContent.includes('Q10.00'), document.getElementById('btn-inc-reg').disabled];
+            } finally { window.parent.sisdelDocCheck = real; }
+        })()`);
+        equal('antes de guardar pregunta a la nube; si otro equipo ya registro ese documento, no se registra, avisa quien lo tiene y apaga Registrar', cloudDup, [true, 0, true, true, true]);
+        // Sin conexion no se sabe: se pregunta si se registra igual
+        const offline = await oikos(`(async () => {
+            const real = window.parent.sisdelDocCheck;
+            window.parent.sisdelDocCheck = { find: async () => { throw new Error('sin red'); } };
+            const count = () => Store.get('transactions').filter((t) => t.type === 'income').length;
+            const wait = async () => { for (let i = 0; i < 400 && incDocCloudBusy; i++) await new Promise((r) => setTimeout(r, 25)); };
+            try {
+                openModal('modal-income'); document.getElementById('inc-resident').value = 'u-maria'; updateIncomeConcepts();
+                document.getElementById('inc-concept-type').value = 'custom'; handleIncomeConceptChange(); document.getElementById('inc-concept-custom').value = 'Pago sin conexion';
+                document.getElementById('inc-amount').value = '13'; document.getElementById('inc-receipt-num').value = 'SINRED-001';
+                const before = count(); window.__confirms.length = 0; window.__confirmAnswer = false;
+                handleTransactionSubmit({ preventDefault() {} }, 'income'); await wait();
+                const no = [count() - before, window.__confirms.some((c) => c.includes('No se pudo comprobar en la nube'))];
+                window.__confirmAnswer = true;
+                handleTransactionSubmit({ preventDefault() {} }, 'income'); await wait();
+                const t = Store.get('transactions').filter((x) => x.type === 'income' && x.docNum === 'SINRED-001').pop();
+                return no.concat([count() - before, t ? t.docKey : null]);
+            } finally { window.parent.sisdelDocCheck = real; window.__confirmAnswer = true; }
+        })()`);
+        equal('sin conexion pregunta si se registra igual: si no, nada; si si, se registra con la clave de su documento', offline, [0, true, 1, 'SINRED001']);
         equal('al abrir el formulario otra vez el boton Registrar vuelve a estar encendido y no hay saldo ni aviso', await oikos(`(() => { openModal('modal-income'); return [document.getElementById('btn-inc-reg').disabled, document.getElementById('inc-balance-box').classList.contains('hidden'), document.getElementById('inc-doc-msg').classList.contains('hidden')]; })()`), [false, true, true]);
         await oikos(`(() => { closeModal('modal-income'); closeModal('modal-voucher-options'); window.alert = window.__real.alert; window.confirm = window.__real.confirm; })()`);
         await idle();
+        equal('la nube (el puente de verdad) encuentra el pago por la clave de su documento, escrita como se escriba', await oikos(`(async () => (await window.parent.sisdelDocCheck.find(normDocNum(' b.o.l 77 '))).filter((t) => t.type === 'income' && !t.deleted).map((t) => t.docNum))()`), ['BOL-77']);
+        equal('en la nube el pago guarda la clave de su documento (docKey)', ((await txRef((await oikos(`Store.get('transactions').find((t) => t.docNum === 'BOL-77').id`))).get()).data() || {}).docKey, 'BOL77');
 
         console.log('\nEstado de cuenta desde el pago (boton del Ingreso y bloque del comprobante)');
         await oikos(`(() => { window.__real = { alert: window.alert, open: window.open, jsPdfSave: window.jspdf && window.jspdf.jsPDF.API.save }; window.__alerts = []; window.__opened = []; window.alert = (m) => { window.__alerts.push(String(m)); }; window.open = (u) => { window.__opened.push(String(u)); return { document: { write(h) { window.__printed = h; }, close() {} }, focus() {}, print() {} }; }; navigate('accounting'); openModal('modal-income'); document.getElementById('inc-resident').value = 'u-ana'; updateIncomeConcepts(); })()`);
@@ -879,7 +940,7 @@ async function run() {
         equal('al cerrar el estado de cuenta el pago sigue como estaba (el mismo residente elegido)', await oikos(`(() => { closeModal('modal-estado-cuenta'); return [document.getElementById('inc-resident').value, !document.getElementById('modal-income').classList.contains('hidden-section')]; })()`), ['u-ana', true]);
         equal('sin residente elegido no se envia nada y pide elegirlo', await oikos(`(() => { openModal('modal-income'); window.__alerts.length = 0; window.__opened.length = 0; ecQuickWhatsApp('inc'); return [window.__opened.length, window.__alerts[0] || '']; })()`), [0, 'Elija primero al residente.']);
         // El comprobante que sale al registrar el pago ofrece el estado de cuenta ya con ese pago
-        await oikos(`(() => { document.getElementById('inc-resident').value = 'u-ana'; updateIncomeConcepts(); document.getElementById('inc-concept-type').value = 'custom'; handleIncomeConceptChange(); document.getElementById('inc-concept-custom').value = 'Pago con estado de cuenta'; document.getElementById('inc-amount').value = '12.34'; document.getElementById('inc-receipt-num').value = 'EC-QUICK-1'; checkIncomeDoc(); handleTransactionSubmit({ preventDefault() {} }, 'income'); })()`);
+        await oikos(`(async () => { document.getElementById('inc-resident').value = 'u-ana'; updateIncomeConcepts(); document.getElementById('inc-concept-type').value = 'custom'; handleIncomeConceptChange(); document.getElementById('inc-concept-custom').value = 'Pago con estado de cuenta'; document.getElementById('inc-amount').value = '12.34'; document.getElementById('inc-receipt-num').value = 'EC-QUICK-1'; checkIncomeDoc(); handleTransactionSubmit({ preventDefault() {} }, 'income'); for (let i = 0; i < 400 && incDocCloudBusy; i++) await new Promise((r) => setTimeout(r, 25)); })()`);
         await sleep(500);
         equal('el comprobante del pago muestra el bloque del estado de cuenta con el residente', [await oikos(ecShown('voucher-ec')), await oikos(`document.getElementById('voucher-ec-who').textContent.includes('Ana')`)], [true, true]);
         // Sale la vista Cuotas pendientes: lo que debe DESPUES de este pago (el total de Residentes, que ya lo descuenta)
@@ -899,15 +960,16 @@ async function run() {
         const dateHint = await oikos(`(() => { document.getElementById('inc-resident').value = 'u-maria'; updateIncomeConcepts(); document.getElementById('inc-concept-type').value = 'custom'; handleIncomeConceptChange(); document.getElementById('inc-concept-custom').value = 'Pago con fecha cambiada'; document.getElementById('inc-amount').value = '33'; document.getElementById('inc-receipt-num').value = 'FECHA-1'; document.getElementById('inc-date').value = '${threeDaysAgo}'; checkIncomeDate(); const m = document.getElementById('inc-date-msg'); return [!m.classList.contains('hidden'), m.textContent]; })()`);
         record('al elegir otro dia avisa que la mora se calcula hasta ese dia', dateHint[0] && /quedará con fecha/.test(dateHint[1]) && /mora/.test(dateHint[1]), JSON.stringify(dateHint));
         await oikos(`handleTransactionSubmit({ preventDefault() {} }, 'income')`);
+        await waitDocCheck();
         const backTx = await oikos(`(() => { const t = Store.get('transactions').find((x) => x.docNum === 'FECHA-1'); return t ? { id: t.id, date: t.date, day: localDayKey(t.date), hour: new Date(t.date).getHours(), created: localDayKey(t.created_at), changed: txDateChanged(t) } : null; })()`);
         equal('el pago queda con esa fecha (a mediodia), registrado hoy', backTx && [backTx.day, backTx.hour, backTx.created, backTx.changed], [threeDaysAgo, 12, todayKey, true]);
         equal('se guarda en la nube (el administrador puede cambiar la fecha)', await idle(), 'ok');
         equal('la nube tiene la fecha elegida', backTx && ((await txRef(backTx.id).get()).data() || {}).date, backTx && backTx.date);
         equal('el detalle del movimiento dice que la fecha se cambio al registrarlo', await oikos(`(() => { closeModal('modal-voucher-options'); openTxDetail(${JSON.stringify(backTx && backTx.id)}); return document.getElementById('tx-detail-body').textContent.includes('Fecha del pago cambiada al registrarlo'); })()`), true);
         const paysBefore = await oikos(`Store.get('transactions').filter((t) => t.type === 'income').length`);
-        const future = await oikos(`(() => { closeModal('modal-tx-detail'); window.__alerts.length = 0; openModal('modal-income'); document.getElementById('inc-resident').value = 'u-maria'; updateIncomeConcepts(); document.getElementById('inc-concept-type').value = 'custom'; handleIncomeConceptChange(); document.getElementById('inc-concept-custom').value = 'Pago a futuro'; document.getElementById('inc-amount').value = '7'; document.getElementById('inc-date').value = localDayKey(new Date(Date.now() + 2 * 86400000)); handleTransactionSubmit({ preventDefault() {} }, 'income'); return [Store.get('transactions').filter((t) => t.type === 'income').length, window.__alerts[0] || '']; })()`);
+        const future = await oikos(`(() => { closeModal('modal-tx-detail'); window.__alerts.length = 0; openModal('modal-income'); document.getElementById('inc-resident').value = 'u-maria'; updateIncomeConcepts(); document.getElementById('inc-concept-type').value = 'custom'; handleIncomeConceptChange(); document.getElementById('inc-concept-custom').value = 'Pago a futuro'; document.getElementById('inc-amount').value = '7'; document.getElementById('inc-receipt-num').value = 'FUTURO-1'; document.getElementById('inc-date').value = localDayKey(new Date(Date.now() + 2 * 86400000)); handleTransactionSubmit({ preventDefault() {} }, 'income'); return [Store.get('transactions').filter((t) => t.type === 'income').length, window.__alerts[0] || '']; })()`);
         equal('una fecha posterior a hoy no se registra y avisa', future, [paysBefore, 'La fecha del pago no puede ser posterior a hoy.']);
-        const todayTx = await oikos(`(() => { document.getElementById('inc-date').value = localDayKey(new Date()); document.getElementById('inc-receipt-num').value = 'FECHA-HOY'; handleTransactionSubmit({ preventDefault() {} }, 'income'); const t = Store.get('transactions').find((x) => x.docNum === 'FECHA-HOY'); return t ? [txDateChanged(t), Math.abs(Date.parse(t.date) - Date.parse(t.created_at)) < 60000] : null; })()`);
+        const todayTx = await oikos(`(async () => { document.getElementById('inc-date').value = localDayKey(new Date()); document.getElementById('inc-receipt-num').value = 'FECHA-HOY-1'; handleTransactionSubmit({ preventDefault() {} }, 'income'); for (let i = 0; i < 400 && incDocCloudBusy; i++) await new Promise((r) => setTimeout(r, 25)); const t = Store.get('transactions').find((x) => x.docNum === 'FECHA-HOY-1'); return t ? [txDateChanged(t), Math.abs(Date.parse(t.date) - Date.parse(t.created_at)) < 60000] : null; })()`);
         equal('con la fecha de hoy queda la hora exacta del registro (no se marca como cambiada)', todayTx, [false, true]);
         await oikos(`(() => { closeModal('modal-income'); closeModal('modal-voucher-options'); window.alert = window.__real.alert; })()`);
         await idle();
@@ -924,6 +986,7 @@ async function run() {
             const amount = Math.round((target - shown) * 100) / 100;
             document.getElementById('inc-concept-type').value = 'custom'; handleIncomeConceptChange(); document.getElementById('inc-concept-custom').value = 'Pago adelantado';
             document.getElementById('inc-amount').value = amount.toFixed(2); renderIncomeBalance();
+            document.getElementById('inc-receipt-num').value = 'ADEL-0001';
             const first = creditFirstPeriod(r);
             const cover = document.getElementById('inc-bal-cover');
             const R = SisdelReportesOikos;
@@ -937,6 +1000,7 @@ async function run() {
         record('el primer mes es el que sigue a la ultima cuota cargada, nunca antes del mes en curso', over.first >= over.cur, JSON.stringify([over.first, over.cur]));
         const incBefore = await paymentsNow();
         await oikos(`handleTransactionSubmit({ preventDefault() {} }, 'income')`);
+        await waitDocCheck();
         await sleep(500);
         const saved = await oikos(`(() => { const tx = Store.get('transactions').filter((t) => t.type === 'income' && t.resiId === 'u-maria').pop(); return { creditAfter: tx.creditAfter, creditNote: tx.creditNote, id: tx.id, subtitle: document.getElementById('voucher-opts-subtitle').textContent }; })()`);
         equal('el pago se registra y anota el saldo a favor que dejo y a que meses llega (lo que dice el comprobante)', [await paymentsNow(), saved.creditAfter, saved.creditNote], [incBefore + 1, over.target, over.expected]);
@@ -1083,7 +1147,7 @@ async function run() {
         await oikos(`document.getElementById('inc-alloc-all').click()`);
         equal('Pagar todo es lo mismo que Poner el total: el monto es lo que debe', await oikos(`(() => { const r = Store.get('residents').find((x) => x.id === 'u-ana'); return document.getElementById('inc-amount').value === sisdelOwedOf(r).total.toFixed(2); })()`), true);
         // Registrar un pago dirigido (a mano) y ver que queda con su alloc, su concepto y lo que baja de cada concepto
-        const regs = await oikos(`(() => {
+        const regs = await oikos(`(async () => {
             incAllocClear();
             const r = Store.get('residents').find((x) => x.id === 'u-ana');
             const own = () => Store.get('transactions').filter((t) => String(t.resiId) === 'u-ana');
@@ -1092,8 +1156,10 @@ async function run() {
             const key = first.dataset.key, amount = Math.min(20, parseFloat(first.max));
             first.value = String(amount); incAllocInput(first);
             document.getElementById('inc-concept-type').value = '';
+            document.getElementById('inc-receipt-num').value = 'DIRIGIDO-0001';
             window.__alerts.length = 0;
             handleTransactionSubmit({ preventDefault() {} }, 'income');
+            for (let i = 0; i < 400 && incDocCloudBusy; i++) await new Promise((r) => setTimeout(r, 25));
             const tx = Store.get('transactions').filter((t) => t.type === 'income' && t.resiId === 'u-ana' && t.alloc).pop();
             const after = SisdelMora.stateOf('u-ana', own(), Store.get('settings'), localDayKey(new Date()));
             window.__allocTx = tx && tx.id;
@@ -1121,6 +1187,7 @@ async function run() {
             openModal('modal-income'); document.getElementById('inc-resident').value = 'u-ana'; updateIncomeConcepts();
             const first = document.querySelector('#inc-alloc-rows input'); first.value = '5'; incAllocInput(first);
             document.getElementById('inc-amount').value = '9';
+            document.getElementById('inc-receipt-num').value = 'DIRIGIDO-0002';
             incAlloc.manual = true;
             const before = Store.get('transactions').length; window.__alerts.length = 0;
             handleTransactionSubmit({ preventDefault() {} }, 'income');

@@ -89,6 +89,10 @@ function cleanFileName(name) {
     const base = String(name || '').normalize('NFC').replace(/[\\/:*?"<>|\u0000-\u001f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 90) || 'documento';
     return /\.pdf$/i.test(base) ? base : `${base}.pdf`;
 }
+// El nombre de cualquier archivo del chat (imagen, PDF, Word, Excel...): limpio y con su propia extension
+function cleanAnyFileName(name) {
+    return String(name || '').normalize('NFC').replace(/[\\/:*?"<>|\u0000-\u001f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120) || 'archivo';
+}
 
 async function post(config, payload, fetchImpl) {
     const controller = new AbortController();
@@ -123,7 +127,7 @@ async function uploadMedia(config, file, fetchImpl = fetch) {
         const form = new FormData();
         form.append('messaging_product', 'whatsapp');
         form.append('type', mime);
-        form.append('file', new Blob([file.buffer], { type: mime }), cleanFileName(file.fileName));
+        form.append('file', new Blob([file.buffer], { type: mime }), mime === 'application/pdf' ? cleanFileName(file.fileName) : cleanAnyFileName(file.fileName));
         const res = await fetchImpl(`${API}/${encodeURIComponent(config.metaPhoneId)}/media`, {
             method: 'POST', headers: { Authorization: `Bearer ${config.metaToken}` }, body: form, signal: controller.signal
         });
@@ -142,6 +146,51 @@ async function sendTemplateWithDocument(config, to, tpl, params, file, fetchImpl
     const up = await uploadMedia(config, file, fetchImpl);
     if (!up.ok) return up;
     return post(config, buildTemplatePayload(to, tpl, params, { id: up.id, filename: cleanFileName(file.fileName) }), fetchImpl);
+}
+// Una imagen o un archivo del CHAT (pedido del usuario el 2026-12-03: "agregar opcion de adjuntar archivo o imagen"). Solo vale dentro
+// de las 24 horas del residente (es un mensaje libre: no hay plantilla para archivos sueltos). kind: 'image' (JPEG o PNG, hasta 5 MB)
+// o 'document' (PDF, Word, Excel, PowerPoint o texto). Sube el archivo y lo manda con su texto (caption).
+// { ok, id, mediaId } o { ok: false, code, error }. Nunca lleva el token.
+async function sendMedia(config, to, file, caption, fetchImpl = fetch) {
+    const up = await uploadMedia(config, file, fetchImpl);
+    if (!up.ok) return up;
+    const kind = file.kind === 'image' ? 'image' : 'document';
+    const media = { id: up.id };
+    const text = String(caption || '').trim().slice(0, 1024);
+    if (text) media.caption = text;
+    if (kind === 'document') media.filename = cleanAnyFileName(file.fileName);
+    const r = await post(config, { messaging_product: 'whatsapp', to, type: kind, [kind]: media }, fetchImpl);
+    return r.ok ? { ...r, mediaId: up.id } : r;
+}
+// Baja un archivo de Meta por su id (los que mandan los residentes llegan solo con su id: el enlace pide la clave y vence pronto).
+// Dos pasos: GET /{id} da el enlace, el tipo y el tamano; GET al enlace (con la clave) da el archivo. maxBytes: lo que se acepta.
+// { ok, buffer, mime, size } o { ok: false, code, error }. Nunca lleva el token.
+async function downloadMedia(config, mediaId, maxBytes, fetchImpl = fetch) {
+    const id = String(mediaId || '');
+    if (!/^[A-Za-z0-9_.-]{1,200}$/.test(id)) return { ok: false, code: 0, error: 'Archivo inválido' };
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), TIMEOUT_MS * 3);
+    try {
+        const auth = { Authorization: `Bearer ${config.metaToken}` };
+        const res = await fetchImpl(`${API}/${encodeURIComponent(id)}`, { headers: auth, signal: controller.signal });
+        const info = await res.json().catch(() => ({}));
+        if (!res.ok || !info || !info.url) {
+            const e = (info && info.error) || {};
+            return { ok: false, code: e.code || res.status, error: String(e.error_user_msg || e.message || 'Meta ya no tiene ese archivo (los guarda unos 30 días)').slice(0, 260) };
+        }
+        if (Number(info.file_size) > maxBytes) return { ok: false, code: 0, error: 'El archivo es demasiado grande para verlo aquí' };
+        if (!/^https:\/\//i.test(String(info.url))) return { ok: false, code: 0, error: 'Meta devolvió un enlace inválido' };
+        const file = await fetchImpl(String(info.url), { headers: { ...auth, 'User-Agent': 'SISDEL/1.0' }, signal: controller.signal });
+        if (!file.ok) return { ok: false, code: file.status, error: `Meta no entregó el archivo (HTTP ${file.status})` };
+        const buffer = Buffer.from(await file.arrayBuffer());
+        if (buffer.length > maxBytes) return { ok: false, code: 0, error: 'El archivo es demasiado grande para verlo aquí' };
+        const type = String(info.mime_type || (file.headers && file.headers.get ? file.headers.get('content-type') : '') || 'application/octet-stream');
+        return { ok: true, buffer, mime: type.split(';')[0].trim(), size: buffer.length };
+    } catch (error) {
+        return { ok: false, code: 0, error: 'Meta no respondió al pedir el archivo' };
+    } finally {
+        clearTimeout(timer);
+    }
 }
 const sendText = (config, to, message, fetchImpl = fetch) => post(config, { messaging_product: 'whatsapp', to, type: 'text', text: { preview_url: true, body: message } }, fetchImpl);
 
@@ -189,5 +238,5 @@ function describeConnection(conn) {
 module.exports = {
     VARIABLES, DEFAULT_TEMPLATES, usesMeta, normalizeTemplate, templateFor, templateParams, renderTemplate, bodyParamCount, cleanParam,
     buildTemplatePayload, sendTemplate, sendText, connection, describeConnection, TIER_LIMITS, limitOfTier,
-    cleanFileName, uploadMedia, sendTemplateWithDocument
+    cleanFileName, cleanAnyFileName, uploadMedia, sendTemplateWithDocument, sendMedia, downloadMedia
 };

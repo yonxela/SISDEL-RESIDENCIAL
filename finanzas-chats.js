@@ -42,16 +42,19 @@ const SisdelFinanzasChats = (() => {
         }
 
         const call = (name, data) => fb.functions.httpsCallable(name)(data).then((r) => r.data);
-        // target: { chatId } o { residentId }
-        const send = (target, text) => call('sendChatMessage', { ...target, text: String(text || '') });
+        // target: { chatId } o { residentId }. file (opcional, desde el 2026-12-03): { name, mime, data (base64) }: una imagen o un
+        // archivo que sale con el texto como pie (el servidor revisa su tipo de verdad y guarda una copia en el chat)
+        const send = (target, text, file) => call('sendChatMessage', { ...target, text: String(text || ''), ...(file ? { file: { name: String(file.name || ''), mime: String(file.mime || ''), data: String(file.data || '') } } : {}) });
         const markRead = (chatId) => call('markChatRead', { chatId: String(chatId) });
         const loadHistory = (chatId) => call('loadChatHistory', { chatId: String(chatId) });
+        // La imagen o el archivo de un mensaje: { ok, mime, fileName, data (base64) } o { ok, url } o { ok: false, error }
+        const loadMedia = (chatId, messageId) => call('loadChatMedia', { chatId: String(chatId), messageId: String(messageId) });
 
         return {
             available: true,
             state,
             subscribe(cb) { listeners.add(cb); cb(state); return () => listeners.delete(cb); },
-            watchMessages, send, markRead, loadHistory,
+            watchMessages, send, markRead, loadHistory, loadMedia,
             stop() { try { stopList(); } catch (e) { /* ya detenido */ } listeners.clear(); }
         };
     }

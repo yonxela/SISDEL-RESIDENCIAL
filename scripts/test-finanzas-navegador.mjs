@@ -1231,6 +1231,89 @@ async function run() {
         await page.evaluate(`(() => { window.sisdelChats = window.__realChats; })()`);
         await oikos(`(() => { clearTimeout(chatAckTimer); chatAckTimer = null; CHAT_ACK_REFRESH_MS = 30000; CHAT_ACK_MAX_TRIES = 10; chatMessages = []; chatCurrentId = null; })()`);
 
+        // ───────── Adjuntar una imagen o un archivo al chat (pedido del usuario el 2026-12-03) ─────────
+        console.log('\nChats: adjuntar una imagen o un archivo');
+        const PNG_B64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=';
+        await page.evaluate(`(() => {
+            window.__realChats2 = window.sisdelChats; window.__sentFiles = []; window.__mediaAsked = [];
+            const state = { ready: true, unread: 0, chats: [
+                { id: '50255550001', phone: '50255550001', channel: 'meta', names: ['Vecino de Prueba'], units: ['X1'], lastInboundAt: new Date().toISOString(), lastAt: new Date().toISOString() },
+                { id: '50255550002', phone: '50255550002', channel: 'meta', names: ['Vecina Oficial'], units: ['X2'], lastInboundAt: new Date(Date.now() - 30 * 3600 * 1000).toISOString(), lastAt: new Date().toISOString() }
+            ] };
+            window.sisdelChats = { available: true, state,
+                subscribe: (cb) => { cb(state); return () => {}; },
+                watchMessages: (id, cb) => { window.__msgCb = cb; cb([], null); return () => {}; },
+                send: async (target, text, file) => { window.__sentFiles.push({ target, text, file }); return { ok: true, id: 'enviado-' + window.__sentFiles.length, chatId: target.chatId }; },
+                loadMedia: async (chatId, id) => { window.__mediaAsked.push(id); return { ok: true, mime: 'image/png', fileName: 'boleta.png', data: '${PNG_B64}' }; },
+                markRead: async () => ({ ok: true }), loadHistory: async () => ({ ok: true, saved: 0 })
+            };
+        })()`);
+        await oikos(`(() => { window.__realAlert3 = window.alert; window.__alerts3 = []; window.alert = (m) => { window.__alerts3.push(String(m)); }; navigate('chats'); openChat('50255550001'); })()`);
+        equal('el chat trae el clip para adjuntar, encendido en un chat donde el vecino escribio hace poco', await oikos(`(() => { const b = document.getElementById('chat-attach'); return [!!b, b && b.disabled, !!document.getElementById('chat-file')]; })()`), [true, false, true]);
+        const picked = await oikos(`(async () => {
+            const bin = atob('${PNG_B64}'); const bytes = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+            await chatPrepareFile(new File([bytes], 'Boleta junio.png', { type: 'image/png' }));
+            const box = document.getElementById('chat-file-preview');
+            return [!box.classList.contains('hidden'), box.textContent.includes('Boleta junio.png'), !!box.querySelector('img'), !!document.getElementById('chat-file-remove'), /acompañar la imagen/.test(document.getElementById('chat-input').placeholder)];
+        })()`);
+        equal('al elegir una imagen se ve antes de enviarla (nombre, miniatura y la X) y la caja pide un texto para acompañarla', picked, [true, true, true, true, true]);
+        const sentFile = await oikos(`(async () => {
+            document.getElementById('chat-input').value = 'Mi boleta de junio';
+            sendChatFromInput();
+            await new Promise((r) => setTimeout(r, 300));
+            const s = window.parent.__sentFiles[0];
+            return [s.target.chatId, s.text, s.file.name, s.file.mime, s.file.data === '${PNG_B64}', document.getElementById('chat-file-preview').classList.contains('hidden'), document.getElementById('chat-input').value, !!(chatMediaStore().get('enviado-1') || {}).url];
+        })()`);
+        equal('se envia con su texto y el archivo tal cual (una PNG chica no se toca); la vista y la caja quedan vacias y la imagen enviada ya se puede ver', sentFile, ['50255550001', 'Mi boleta de junio', 'Boleta junio.png', 'image/png', true, true, '', true]);
+        const bigPhoto = await oikos(`(async () => {
+            const c = document.createElement('canvas'); c.width = 2600; c.height = 1800;
+            const ctx = c.getContext('2d'); const img = ctx.createImageData(c.width, c.height);
+            // Un degradado con ruido (como una foto): no se comprime bien en PNG
+            for (let i = 0; i < img.data.length; i += 4) { const x = (i / 4) % c.width; const v = Math.round(x * 200 / c.width + Math.random() * 40); img.data[i] = v; img.data[i + 1] = 255 - v; img.data[i + 2] = (v * 3) % 256; img.data[i + 3] = 255; }
+            ctx.putImageData(img, 0, 0);
+            const blob = await new Promise((r) => c.toBlob(r, 'image/png'));
+            await chatPrepareFile(new File([blob], 'foto grande.png', { type: 'image/png' }));
+            const f = chatFileNow();
+            const out = [blob.size > 900 * 1024, f && f.mime, f && f.name, f && f.size <= 900 * 1024];
+            const dims = await new Promise((res) => { const i = new Image(); i.onload = () => res([i.naturalWidth, i.naturalHeight]); i.src = f.preview; });
+            chatClearFile();
+            return out.concat([Math.max(dims[0], dims[1]) <= 1600]);
+        })()`);
+        equal('una foto grande se achica a JPEG de 1600 px como mucho y menos de 900 KB', bigPhoto, [true, 'image/jpeg', 'foto grande.jpg', true, true]);
+        const chatRefused = await oikos(`(async () => {
+            window.__alerts3.length = 0;
+            await chatPrepareFile(new File([new Uint8Array([77, 90, 0, 0])], 'programa.exe', { type: 'application/x-msdownload' }));
+            await chatPrepareFile(new File([new Uint8Array(5 * 1024 * 1024 + 10)], 'enorme.pdf', { type: 'application/pdf' }));
+            return [chatFileNow(), window.__alerts3.length, /no se puede mandar/.test(window.__alerts3[0] || ''), /hasta 5 MB/.test(window.__alerts3[1] || '')];
+        })()`);
+        equal('un programa o un archivo de mas de 5 MB no se adjuntan y se dice por que', chatRefused, [null, 2, true, true]);
+        const pdfPicked = await oikos(`(async () => {
+            await chatPrepareFile(new File([new TextEncoder().encode('%PDF-1.4 prueba')], 'Reglamento.pdf', { type: 'application/pdf' }));
+            const f = chatFileNow();
+            const out = [f.kind, f.mime, atob(f.data).startsWith('%PDF-'), !!document.querySelector('#chat-file-preview .fa-file-pdf')];
+            openChat('50255550002');
+            return out.concat([chatFileNow()]);
+        })()`);
+        equal('un PDF se adjunta como documento (con su icono); al cambiar de chat el archivo no pasa al otro', pdfPicked, ['document', 'application/pdf', true, true, null]);
+        const metaOld = await oikos(`(() => { const b = document.getElementById('chat-attach'); window.__alerts3.length = 0; chatPickFile(); return [b.disabled, /24 horas/.test(b.title), /24 horas/.test(window.__alerts3[0] || '')]; })()`);
+        equal('en un chat del WhatsApp oficial fuera de las 24 horas el clip se apaga y dice por que', metaOld, [true, true, true]);
+        const chatShown = await oikos(`(async () => {
+            openChat('50255550001');
+            const now = new Date().toISOString();
+            window.parent.__msgCb([
+                { id: 'img-vecino', fromMe: false, type: 'image', mediaId: 'M-1', body: 'mi boleta', at: now },
+                { id: 'doc-enviado', fromMe: true, type: 'document', fileStored: true, fileName: 'Acta <b>junta</b>.pdf', mime: 'application/pdf', size: 2048, ack: 'device', at: now }
+            ], null);
+            await new Promise((r) => setTimeout(r, 400));
+            const box = document.getElementById('chat-messages');
+            const img = box.querySelector('img');
+            const docBtn = box.querySelector('button[data-msg="doc-enviado"]');
+            return [window.parent.__mediaAsked.slice(), !!img && /^blob:/.test(img.src), !!docBtn && docBtn.textContent.includes('Acta <b>junta</b>.pdf'), !box.querySelector('b'), !!(docBtn && docBtn.querySelector('.fa-file-pdf'))];
+        })()`);
+        equal('la imagen que mando el vecino se pide sola y se ve; un documento espera el clic (con su nombre escapado e icono)', chatShown, [['img-vecino'], true, true, true, true]);
+        await page.evaluate(`(() => { window.sisdelChats = window.__realChats2; })()`);
+        await oikos(`(() => { window.alert = window.__realAlert3; window.__chatFile = null; chatMessages = []; chatCurrentId = null; navigate('dashboard'); })()`);
+
         console.log('\nLote o casa');
         const finRef = (id) => condoRef.collection('finanzas_residentes').doc(id);
         // El formulario de un residente nuevo pide el tipo; el de uno que ya existia sin tipo se puede editar sin elegirlo

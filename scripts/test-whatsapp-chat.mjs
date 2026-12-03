@@ -245,6 +245,71 @@ r = await C.sendMessage({ db, whatsapp: fakeWa, condominioId: A, caller, data: {
 equal('sin el WhatsApp oficial, un chat que empezo por UltraMsg se contesta por UltraMsg (sin la regla de las 24 horas)', [r.ok, r.channel, sent[sent.length - 1].body], [true, 'ultramsg', 'Por UltraMsg']);
 equal('Meta no guarda los mensajes de antes', (await C.loadHistory({ db, whatsapp: metaWa, condominioId: A, data: { chatId: DORA } })).reason, 'meta');
 
+console.log('\nImagenes y archivos (pedido del usuario el 2026-12-03)');
+{
+    const fileSent = [];
+    const fileWa = {
+        ...fakeWa,
+        sendChat: async (cfg, phone, body, ref, channel, template, file) => { fileSent.push({ phone, body, channel, file }); return { ok: true, id: `F-${fileSent.length}`, ...(file ? { mediaId: `MEDIA-${fileSent.length}` } : {}) }; },
+        downloadMedia: async () => { downloads++; return { ok: true, buffer: Buffer.from('ffd8ffe000104a464946', 'hex'), mime: 'image/jpeg', size: 10 }; }
+    };
+    let downloads = 0;
+    const png = Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), Buffer.alloc(200, 7)]);
+    const b64 = (buf) => buf.toString('base64');
+    r = await C.sendMessage({ db, whatsapp: fileWa, condominioId: A, caller, data: { chatId: ANA, text: 'Su recibo', file: { name: 'recibo.png', mime: 'image/png', data: b64(png) } } });
+    let m = (await msgsA(ANA).doc(r.id).get()).data();
+    const last = fileSent[fileSent.length - 1];
+    equal('una imagen sale con su texto como pie y el WhatsApp recibe el archivo tal cual', [r.ok, last.body, last.file.kind, last.file.mime, last.file.fileName, last.file.buffer.equals(png)], [true, 'Su recibo', 'image', 'image/png', 'recibo.png', true]);
+    equal('el mensaje queda como imagen, con su copia guardada y el id del archivo', [m.type, m.body, m.fileName, m.mime, m.size, m.fileStored, m.mediaId], ['image', 'Su recibo', 'recibo.png', 'image/png', png.length, true, 'MEDIA-1']);
+    let stored = await C.readStoredFile(chatA(ANA), r.id);
+    equal('la copia en el chat es el mismo archivo', [stored.mime, stored.fileName, stored.buffer.equals(png)], ['image/png', 'recibo.png', true]);
+    r = await C.sendMessage({ db, whatsapp: fileWa, condominioId: A, caller, data: { chatId: ANA, text: '', file: { name: '', mime: 'image/png', data: b64(png) } } });
+    equal('sin texto tambien sale; sin nombre se llama imagen.png y la lista dice [Imagen]', [r.ok, (await msgsA(ANA).doc(r.id).get()).data().fileName, (await chatA(ANA).get()).data().lastMessage.text], [true, 'imagen.png', '[Imagen]']);
+    // Un PDF de 2 MB: la copia va en 3 partes y se arma igual
+    const bigPdf = Buffer.concat([Buffer.from('%PDF-1.4\n'), Buffer.alloc(2 * 1024 * 1024, 65)]);
+    r = await C.sendMessage({ db, whatsapp: fileWa, condominioId: A, caller, data: { chatId: ANA, text: 'El reglamento', file: { name: 'Reglamento 2026.pdf', mime: 'application/pdf', data: b64(bigPdf) } } });
+    const head = (await chatA(ANA).collection('wa_archivos').doc(r.id).get()).data();
+    stored = await C.readStoredFile(chatA(ANA), r.id);
+    equal('un archivo grande se guarda en partes de 900 KB y se arma igual (sin los bytes en el documento principal)', [head.parts, head.size, !('bytes' in head), stored.buffer.equals(bigPdf), (await msgsA(ANA).doc(r.id).get()).data().type], [3, bigPdf.length, true, true, 'document']);
+    equal('la lista de chats dice el nombre del documento', (await chatA(ANA).get()).data().lastMessage.text, 'El reglamento');
+    const docx = Buffer.concat([Buffer.from('504b0304', 'hex'), Buffer.alloc(50, 1)]);
+    r = await C.sendMessage({ db, whatsapp: fileWa, condominioId: A, caller, data: { chatId: ANA, file: { name: 'Acta.docx', mime: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', data: b64(docx) } } });
+    equal('un Word sale como documento y la lista dice su nombre', [r.ok, (await chatA(ANA).get()).data().lastMessage.text], [true, '[Acta.docx]']);
+    await rejects('un tipo que no es de la lista (un programa) no sale', () => C.sendMessage({ db, whatsapp: fileWa, condominioId: A, caller, data: { chatId: ANA, file: { name: 'x.exe', mime: 'application/x-msdownload', data: b64(png) } } }), 'invalid-argument');
+    await rejects('ni un archivo que dice ser PDF y no lo es', () => C.sendMessage({ db, whatsapp: fileWa, condominioId: A, caller, data: { chatId: ANA, file: { name: 'x.pdf', mime: 'application/pdf', data: b64(png) } } }), 'invalid-argument');
+    await rejects('ni uno de mas de 5 MB', () => C.sendMessage({ db, whatsapp: fileWa, condominioId: A, caller, data: { chatId: ANA, file: { name: 'x.pdf', mime: 'application/pdf', data: b64(Buffer.concat([Buffer.from('%PDF-'), Buffer.alloc(5 * 1024 * 1024)])) } } }), 'invalid-argument');
+    await rejects('ni un texto de mas de 1024 letras con el archivo', () => C.sendMessage({ db, whatsapp: fileWa, condominioId: A, caller, data: { chatId: ANA, text: 'x'.repeat(1025), file: { name: 'x.png', mime: 'image/png', data: b64(png) } } }), 'invalid-argument');
+    await rejects('ni un base64 roto', () => C.sendMessage({ db, whatsapp: fileWa, condominioId: A, caller, data: { chatId: ANA, file: { name: 'x.png', mime: 'image/png', data: '%%%no-es-base64' } } }), 'invalid-argument');
+    // Con el WhatsApp oficial: dentro de las 24 horas si; fuera, no (un archivo no va dentro de una plantilla)
+    const fileMetaWa = { ...fileWa, defaultChannel: () => 'meta', chatTemplate: () => ({ tpl: { name: 'aviso_general' }, params: [], text: 'x' }) };
+    await chatA(DORA).set({ lastInboundAt: new Date().toISOString(), channel: 'meta' }, { merge: true });
+    r = await C.sendMessage({ db, whatsapp: fileMetaWa, condominioId: A, caller, data: { chatId: DORA, file: { name: 'foto.png', mime: 'image/png', data: b64(png) } } });
+    equal('por el WhatsApp oficial, dentro de las 24 horas del vecino, sale', [r.ok, r.channel, fileSent[fileSent.length - 1].channel], [true, 'meta', 'meta']);
+    await chatA(DORA).set({ lastInboundAt: new Date(Date.now() - 25 * 3600 * 1000).toISOString() }, { merge: true });
+    const before = fileSent.length;
+    await rejects('fuera de las 24 horas no sale un archivo (aunque haya plantilla para el texto)', () => C.sendMessage({ db, whatsapp: fileMetaWa, condominioId: A, caller, data: { chatId: DORA, text: 'Hola', file: { name: 'foto.png', mime: 'image/png', data: b64(png) } } }), 'failed-precondition');
+    equal('y no se le manda nada', fileSent.length, before);
+
+    // Ver: la copia guardada, o la de Meta la primera vez (y queda guardada)
+    const sentImg = (await msgsA(ANA).where('fileName', '==', 'recibo.png').get()).docs[0];
+    let v = await C.loadMedia({ db, whatsapp: fileWa, condominioId: A, data: { chatId: ANA, messageId: sentImg.id } });
+    equal('ver una imagen enviada devuelve la copia guardada', [v.ok, v.mime, v.fileName, Buffer.from(v.data, 'base64').equals(png)], [true, 'image/png', 'recibo.png', true]);
+    await C.handleWebhook({ db, body: metaBody([{ from: DORA, id: 'wamid.foto-dora', timestamp: String(Math.floor(Date.now() / 1000)), type: 'image', image: { id: 'MEDIA-DORA', caption: 'mi boleta' } }]) });
+    downloads = 0;
+    v = await C.loadMedia({ db, whatsapp: fileWa, condominioId: A, data: { chatId: DORA, messageId: 'wamid.foto-dora' } });
+    const fotoDora = (await msgsA(DORA).doc('wamid.foto-dora').get()).data();
+    equal('la imagen que mando el vecino por Meta se baja la primera vez y queda guardada en el chat', [v.ok, v.mime, downloads, fotoDora.fileStored, fotoDora.mime], [true, 'image/jpeg', 1, true, 'image/jpeg']);
+    v = await C.loadMedia({ db, whatsapp: fileWa, condominioId: A, data: { chatId: DORA, messageId: 'wamid.foto-dora' } });
+    equal('la segunda vez sale de la copia (no se le pide otra vez a Meta)', [v.ok, downloads], [true, 1]);
+    const inUltra = (await msgsA(ANA).doc('in-2').get()).data();
+    v = await C.loadMedia({ db, whatsapp: fileWa, condominioId: A, data: { chatId: ANA, messageId: 'in-2' } });
+    equal('una imagen de UltraMsg (que ya trae su enlace) devuelve el enlace', [v.ok, v.url], [true, inUltra.media]);
+    v = await C.loadMedia({ db, whatsapp: { ...fileWa, downloadMedia: async () => ({ ok: false, error: 'Meta ya no tiene ese archivo' }) }, condominioId: A, data: { chatId: DORA, messageId: (await C.handleWebhook({ db, body: metaBody([{ from: DORA, id: 'wamid.vieja', timestamp: String(Math.floor(Date.now() / 1000)), type: 'document', document: { id: 'MEDIA-VIEJA', filename: 'a.pdf' } }]) }), 'wamid.vieja') } });
+    equal('si Meta ya no lo tiene, lo dice (sin romperse)', [v.ok, v.error], [false, 'Meta ya no tiene ese archivo']);
+    await rejects('no se ve un archivo de un chat de otro condominio', () => C.loadMedia({ db, whatsapp: fileWa, condominioId: B, data: { chatId: ANA, messageId: sentImg.id } }), 'not-found');
+    await rejects('ni con un id raro', () => C.loadMedia({ db, whatsapp: fileWa, condominioId: A, data: { chatId: ANA, messageId: '../x' } }), 'invalid-argument');
+}
+
 console.log('\nEl aviso por internet (funcion whatsappWebhook del emulador)');
 const URL_FN = `http://${EMULATOR.functions[0]}:${EMULATOR.functions[1]}/sisdel-datacenter/us-central1/whatsappWebhook`;
 const token = crypto.randomBytes(12).toString('hex');

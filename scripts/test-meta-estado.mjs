@@ -109,6 +109,41 @@ equal('si Meta no responde no se sabe (null): se deja seguir', (await M.connecti
 equal('sin claves de Meta no se sabe', (await M.connection({ channel: 'ultramsg' })).connected, null);
 ok('el texto del estado empieza como siempre (la pantalla ofrece enviarlo a mano)', M.describeConnection({ state: 'restricted' }).startsWith('WhatsApp no está conectado') && /token de acceso/.test(M.describeConnection({ state: 'token-invalido' })));
 
+// ───────── Imagenes y archivos del chat (pedido del usuario el 2026-12-03) ─────────
+console.log('\nChat: mandar una imagen o un archivo, y bajar el que manda el residente');
+{
+    const calls = [];
+    const steps = [{ id: 'MEDIA-IMG' }, { messages: [{ id: 'wamid.IMG' }] }];
+    const seq = async (url, init) => { calls.push({ url: String(url), init }); return { ok: true, status: 200, json: async () => steps.shift() }; };
+    const png = Buffer.from('89504e470d0a1a0a0000', 'hex');
+    const out = await M.sendMedia(config, '50241001708', { buffer: png, fileName: 'foto.png', mime: 'image/png', kind: 'image' }, 'Esta es la boleta', seq);
+    equal('una imagen: primero se sube y despues se manda con su pie (caption); devuelve el id del archivo', [out, calls.map((c) => c.url)], [{ ok: true, id: 'wamid.IMG', mediaId: 'MEDIA-IMG' }, ['https://graph.facebook.com/v21.0/123456/media', 'https://graph.facebook.com/v21.0/123456/messages']]);
+    equal('el mensaje es de tipo imagen, con el id que dio Meta y el texto', (({ type, image }) => ({ type, image }))(JSON.parse(calls[1].init.body)), { type: 'image', image: { id: 'MEDIA-IMG', caption: 'Esta es la boleta' } });
+    ok('la subida lleva el tipo de la imagen y su nombre tal cual (no lo vuelve .pdf)', calls[0].init.body.get('type') === 'image/png' && calls[0].init.body.get('file').name === 'foto.png');
+    calls.length = 0;
+    steps.push({ id: 'MEDIA-DOC' }, { messages: [{ id: 'wamid.DOC' }] });
+    await M.sendMedia(config, '502', { buffer: Buffer.from('PK\u0003\u0004 hoja'), fileName: 'Cuotas 2026.xlsx', mime: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', kind: 'document' }, '', seq);
+    equal('un documento va con su nombre y sin pie si no se escribio nada', JSON.parse(calls[1].init.body).document, { id: 'MEDIA-DOC', filename: 'Cuotas 2026.xlsx' });
+    calls.length = 0;
+    const bad = await M.sendMedia(config, '502', { buffer: png, fileName: 'x.png', mime: 'image/png', kind: 'image' }, '', reply({ error: { code: 131053, message: 'Media upload error' } }, 400));
+    equal('si Meta no acepta el archivo, no se manda el mensaje', [bad.ok, bad.code], [false, 131053]);
+    equal('el nombre de un archivo del chat conserva su extension y quita lo raro', [M.cleanAnyFileName('a/b:c.docx'), M.cleanAnyFileName('')], ['a b c.docx', 'archivo']);
+
+    // Bajar: dos pasos (el enlace y despues el archivo, los dos con la clave)
+    const got = [];
+    const two = async (url, init) => {
+        got.push({ url: String(url), auth: init && init.headers && init.headers.Authorization });
+        if (String(url).includes('graph.facebook.com')) return { ok: true, status: 200, json: async () => ({ url: 'https://lookaside.fbsbx.com/whatsapp_business/attachments/?mid=1', mime_type: 'image/jpeg', file_size: 4 }) };
+        return { ok: true, status: 200, headers: { get: () => 'image/jpeg' }, arrayBuffer: async () => Uint8Array.from([0xff, 0xd8, 0xff, 0x00]).buffer };
+    };
+    const down = await M.downloadMedia(config, 'MEDIA-77', 1024, two);
+    equal('bajar: pide el enlace y despues el archivo, siempre con la clave', [down.ok, down.mime, down.size, got.map((g) => g.url.split('?')[0]), got.every((g) => g.auth === 'Bearer TOKEN-SECRETO')], [true, 'image/jpeg', 4, ['https://graph.facebook.com/v21.0/MEDIA-77', 'https://lookaside.fbsbx.com/whatsapp_business/attachments/'], true]);
+    equal('un archivo mas grande de lo que se acepta no se baja', (await M.downloadMedia(config, 'MEDIA-77', 2, two)).ok, false);
+    equal('un id raro no se pide', (await M.downloadMedia(config, '../me', 1024, two)).ok, false);
+    equal('si Meta ya no lo tiene, lo dice', (await M.downloadMedia(config, 'MEDIA-9', 1024, reply({ error: { code: 100, message: 'Unsupported get request' } }, 400))).ok, false);
+    equal('un enlace que no es https no se sigue', (await M.downloadMedia(config, 'MEDIA-9', 1024, reply({ url: 'http://x' }))).ok, false);
+}
+
 console.log(`\nResultado: ${passed} correctas, ${failures.length} fallas`);
 if (failures.length) failures.forEach((f) => console.log(`  - ${f}`));
 process.exit(failures.length ? 1 : 0);

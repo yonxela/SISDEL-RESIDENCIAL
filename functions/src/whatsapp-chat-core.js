@@ -20,6 +20,7 @@
 //     residente, nunca uno que mande el navegador: asi nadie usa el numero del condominio para escribir a cualquiera.
 //     El mensaje se guarda "en cola" antes de enviarlo y, cuando UltraMsg avisa que salio, se le pone su id de WhatsApp
 //     (por la referencia que se le manda, o por el mismo texto al mismo telefono) y sus palomitas.
+const crypto = require('crypto');
 const { normalizePhone } = require('./rondas/avisos');
 // Una plantilla del WhatsApp oficial gasta un lugar del limite de Meta por 24 horas (ver meta-tope.js)
 const metaTope = require('./meta-tope');
@@ -54,6 +55,70 @@ const ackRank = (a) => (a in ACK_RANK ? ACK_RANK[a] : 0);
 // Una palomita nueva vale si sube; "fallo" vale sobre en cola o enviado (no sobre entregado o leido, ni sobre otro fallo)
 const ackImproves = (prev, next) => (next === 'failed' ? prev !== 'failed' && ackRank(prev) < ACK_RANK.device : ackRank(next) > ackRank(prev));
 const safeUrl = (u) => (/^https:\/\/[^\s"'<>]+$/i.test(String(u || '')) ? String(u).slice(0, 2000) : '');
+
+// ── Archivos del chat (pedido del usuario el 2026-12-03: "agregar opcion de adjuntar archivo o imagen") ──
+// OIKOS manda el archivo en base64 con su tipo y nombre; aqui se revisa que el contenido sea de verdad de ese tipo (no un
+// programa con nombre de PDF), se guarda una COPIA en el chat (nada se borra: Meta borra los suyos a los 30 dias) y sale por
+// el WhatsApp del condominio con lo escrito como pie. La copia va en partes de 900 KB (un documento de Firestore llega a 1 MB):
+// wa_archivos/{idDelMensaje} con sus datos y wa_archivos/{id}__0, __1... con los bytes. Las reglas no dejan leerla desde el
+// navegador: OIKOS la pide con loadChatMedia, que tambien baja (y guarda) las imagenes y archivos que manda el residente por Meta.
+const FILE_MAX_BYTES = 5 * 1024 * 1024;     // lo que se manda (Meta acepta imagenes de hasta 5 MB)
+const VIEW_MAX_BYTES = 8 * 1024 * 1024;     // lo que se baja de Meta para verlo en OIKOS
+const PART_BYTES = 900 * 1024;
+const CAPTION_MAX = 1024;                   // el pie de un archivo en WhatsApp
+const FILES_COL = 'wa_archivos';
+const isOle = (b) => b.length > 8 && b.subarray(0, 8).toString('hex') === 'd0cf11e0a1b11ae1';   // .doc, .xls, .ppt
+const isZip = (b) => b.length > 4 && b.subarray(0, 4).toString('hex') === '504b0304';           // .docx, .xlsx, .pptx
+const CHAT_FILE_TYPES = {
+    'image/jpeg': { kind: 'image', ext: 'jpg', ok: (b) => b.length > 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff },
+    'image/png': { kind: 'image', ext: 'png', ok: (b) => b.length > 8 && b.subarray(0, 8).toString('hex') === '89504e470d0a1a0a' },
+    'application/pdf': { kind: 'document', ext: 'pdf', ok: (b) => b.length > 5 && b.subarray(0, 5).toString('latin1') === '%PDF-' },
+    'application/msword': { kind: 'document', ext: 'doc', ok: isOle },
+    'application/vnd.openxmlformats-officedocument.wordprocessingml.document': { kind: 'document', ext: 'docx', ok: isZip },
+    'application/vnd.ms-excel': { kind: 'document', ext: 'xls', ok: isOle },
+    'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': { kind: 'document', ext: 'xlsx', ok: isZip },
+    'application/vnd.ms-powerpoint': { kind: 'document', ext: 'ppt', ok: isOle },
+    'application/vnd.openxmlformats-officedocument.presentationml.presentation': { kind: 'document', ext: 'pptx', ok: isZip },
+    'text/plain': { kind: 'document', ext: 'txt', ok: (b) => b.length > 0 && !b.includes(0) }
+};
+const FILE_TYPES_TEXT = 'imágenes JPG o PNG, PDF, Word, Excel, PowerPoint y texto';
+// { buffer, mime, kind, fileName } o lanza un error que se le muestra a la persona
+function decodeChatFile(file) {
+    if (!file || typeof file !== 'object') throw fail('invalid-argument', 'Archivo inválido.');
+    const mime = String(file.mime || '').toLowerCase().split(';')[0].trim();
+    const type = Object.prototype.hasOwnProperty.call(CHAT_FILE_TYPES, mime) ? CHAT_FILE_TYPES[mime] : null;
+    if (!type) throw fail('invalid-argument', `Ese tipo de archivo no se puede mandar por WhatsApp. Se aceptan ${FILE_TYPES_TEXT}.`);
+    const data = String(file.data || '').replace(/^data:[^;,]*;base64,/, '').replace(/\s+/g, '');
+    if (!data || data.length > Math.ceil(FILE_MAX_BYTES * 4 / 3) + 8 || !/^[A-Za-z0-9+/]+=*$/.test(data)) throw fail('invalid-argument', 'El archivo pasa de 5 MB o no llegó completo.');
+    const buffer = Buffer.from(data, 'base64');
+    if (!buffer.length || buffer.length > FILE_MAX_BYTES) throw fail('invalid-argument', 'El archivo pasa de 5 MB o no llegó completo.');
+    if (!type.ok(buffer)) throw fail('invalid-argument', 'El contenido del archivo no corresponde a su tipo: no se envió.');
+    let fileName = String(file.name || '').normalize('NFC').replace(/[\\/:*?"<>|\u0000-\u001f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120);
+    if (!fileName) fileName = `${type.kind === 'image' ? 'imagen' : 'archivo'}.${type.ext}`;
+    return { buffer, mime, kind: type.kind, fileName };
+}
+const filesOf = (chatRef) => chatRef.collection(FILES_COL);
+// Las escrituras de la copia de un archivo: [[ref, datos], ...]
+function fileWrites(chatRef, msgId, info, buffer) {
+    const col = filesOf(chatRef);
+    const parts = Math.max(1, Math.ceil(buffer.length / PART_BYTES));
+    const head = { ...info, msgId, size: buffer.length, parts, sha256: crypto.createHash('sha256').update(buffer).digest('hex') };
+    const out = [[col.doc(msgId), head]];
+    for (let i = 0; i < parts; i++) out.push([col.doc(`${msgId}__${i}`), { msgId, index: i, bytes: buffer.subarray(i * PART_BYTES, (i + 1) * PART_BYTES) }]);
+    return out;
+}
+// La copia guardada { buffer, mime, fileName } o null
+async function readStoredFile(chatRef, msgId) {
+    const col = filesOf(chatRef);
+    const head = await col.doc(msgId).get();
+    if (!head.exists) return null;
+    const info = head.data() || {};
+    const n = Math.max(1, Math.min(20, Number(info.parts) || 1));
+    const parts = await Promise.all(Array.from({ length: n }, (_, i) => col.doc(`${msgId}__${i}`).get()));
+    if (parts.some((p) => !p.exists || !p.data().bytes)) return null;
+    const buffer = Buffer.concat(parts.map((p) => Buffer.from(p.data().bytes)));
+    return { buffer, mime: String(info.mime || 'application/octet-stream'), fileName: String(info.fileName || '') };
+}
 
 // Telefono de un id de WhatsApp ('50255551234@c.us'). Grupos (@g.us), difusiones y estados no son chats de un residente.
 function phoneOfJid(jid) {
@@ -184,7 +249,10 @@ function chatPeople(matches) {
 }
 
 // Resumen del ultimo mensaje para la lista de chats
-const lastOf = (m) => ({ id: m.waId || m.ref || '', text: text(m.body || (m.type && m.type !== 'chat' ? `[${m.type}]` : ''), 160), fromMe: !!m.fromMe, type: m.type || 'chat', ack: m.ack || '', at: m.at });
+// Lo que dice la lista de chats: el texto o, sin texto, que es ("[Imagen]", el nombre del documento...)
+const TYPE_LABELS = { image: 'Imagen', document: 'Documento', ptt: 'Nota de voz', audio: 'Audio', video: 'Video', sticker: 'Sticker', location: 'Ubicación', vcard: 'Contacto', reaction: 'Reacción' };
+const typeLabel = (m) => (m.type === 'document' && m.fileName ? m.fileName : (TYPE_LABELS[m.type] || m.type));
+const lastOf = (m) => ({ id: m.waId || m.ref || '', text: text(m.body || (m.type && m.type !== 'chat' ? `[${typeLabel(m)}]` : ''), 160), fromMe: !!m.fromMe, type: m.type || 'chat', ack: m.ack || '', at: m.at });
 
 // ── Guardar un mensaje (entrante o saliente) en el chat de un condominio (o en whatsapp_sin_asignar) ──
 // source: 'whatsapp' (aviso de UltraMsg) o 'historial' (traido al abrir el chat: no cuenta como no leido ni mueve el chat)
@@ -324,8 +392,11 @@ async function handleEvent({ db, ev, nowIso, now }) {
 // data: { chatId (telefono del chat) | residentId, text }. El telefono sale del chat o de la ficha del residente.
 async function sendMessage({ db, whatsapp, condominioId, caller, data, now = () => new Date() }) {
     const body = String((data && data.text) || '').trim();
-    if (!body) throw fail('invalid-argument', 'Escriba el mensaje.');
+    // Un archivo o una imagen (con lo escrito como pie, que puede ir en blanco)
+    const file = data && data.file ? decodeChatFile(data.file) : null;
+    if (!body && !file) throw fail('invalid-argument', 'Escriba el mensaje.');
     if (body.length > MAX_TEXT) throw fail('invalid-argument', `El mensaje es muy largo (máximo ${MAX_TEXT} letras).`);
+    if (file && body.length > CAPTION_MAX) throw fail('invalid-argument', `El texto que acompaña un archivo puede tener hasta ${CAPTION_MAX} letras.`);
     const condoRef = db.doc(`condominios/${condominioId}`);
     let phone = '';
     let resident = null;
@@ -365,6 +436,8 @@ async function sendMessage({ db, whatsapp, condominioId, caller, data, now = () 
     if (whatsapp.needsWindow(channel)) {
         const last = Date.parse((chatData && chatData.lastInboundAt) || '');
         const open = (chatData && chatData.channel) === 'meta' && Number.isFinite(last) && now().getTime() - last <= WINDOW_MS;
+        // Un archivo es un mensaje libre: Meta no deja mandarlo dentro de una plantilla de aviso
+        if (!open && file) throw fail('failed-precondition', 'Con el WhatsApp oficial solo se pueden mandar archivos e imágenes hasta 24 horas después del último mensaje del residente. Cuando él escriba, se le puede mandar; mientras tanto, use «Mi WhatsApp» y adjúntelo allá.');
         if (!open) {
             const condoSnap = await condoRef.get();
             const nombre = (resident && resident.name) || (people.names && people.names[0]) || 'vecino';
@@ -381,17 +454,20 @@ async function sendMessage({ db, whatsapp, condominioId, caller, data, now = () 
     const chatRef = condoRef.collection('whatsapp_chats').doc(phone);
     const ref = chatRef.collection('wa_mensajes').doc();
     const msg = {
-        waId: null, ref: ref.id, matchKey: matchKeyOf(phone, shown), fromMe: true, type: 'chat', body: shown, media: '', fileName: '',
+        waId: null, ref: ref.id, matchKey: matchKeyOf(phone, shown), fromMe: true, type: file ? file.kind : 'chat', body: shown, media: '', fileName: file ? file.fileName : '',
         at: nowIso, receivedAt: nowIso, ack: 'pending', source: 'sisdel', sentBy: caller.id, sentByName: caller.name || '', channel, updatedAt: nowIso,
-        ...(template ? { template: template.tpl.name, aviso: body } : {})
+        ...(template ? { template: template.tpl.name, aviso: body } : {}),
+        ...(file ? { mime: file.mime, size: file.buffer.length, fileStored: true } : {})
     };
     await db.runTransaction(async (tx) => {
         const chat = await tx.get(chatRef);
         tx.set(ref, msg);
+        // La copia del archivo queda en el chat con el mensaje (aunque WhatsApp no lo acepte: asi se sabe que se intento mandar)
+        if (file) fileWrites(chatRef, ref.id, { mime: file.mime, fileName: file.fileName, kind: file.kind, source: 'sisdel', createdAt: nowIso, createdBy: { id: caller.id, name: caller.name || '' } }, file.buffer).forEach(([r, d]) => tx.set(r, d));
         tx.set(chatRef, { phone, ...people, ...(chat.exists ? {} : { createdAt: nowIso, unread: 0, channel }), lastAt: nowIso, lastMessage: lastOf(msg), updatedAt: nowIso }, { merge: true });
     });
     let result = null;
-    try { result = await whatsapp.sendChat(config, phone, body, ref.id, channel, template); } catch (e) { result = { ok: false, error: e && e.message ? e.message : 'error' }; }
+    try { result = await whatsapp.sendChat(config, phone, body, ref.id, channel, template, file); } catch (e) { result = { ok: false, error: e && e.message ? e.message : 'error' }; }
     if (!result || !result.ok) {
         const error = text((result && result.error) || 'WhatsApp no lo aceptó', 200);
         await ref.set({ ack: 'failed', error, updatedAt: now().toISOString() }, { merge: true });
@@ -407,6 +483,8 @@ async function sendMessage({ db, whatsapp, condominioId, caller, data, now = () 
     if (template && channel === 'meta') {
         try { await metaTope.note(db, phone, { condominioId, source: 'chat', nowMs: now().getTime() }); } catch (e) { /* no importa */ }
     }
+    // El id del archivo en Meta (lo guarda 30 dias): por si la copia no se pudiera leer
+    if (file && result.mediaId) await ref.set({ mediaId: text(result.mediaId, 200) }, { merge: true });
     // Meta devuelve el id de WhatsApp al aceptar el mensaje: sus palomitas lo buscan por ese id
     if (channel === 'meta' && result.id) {
         await ref.set({ waId: text(result.id, 300), providerId: text(result.id, 300), updatedAt: now().toISOString() }, { merge: true });
@@ -415,6 +493,37 @@ async function sendMessage({ db, whatsapp, condominioId, caller, data, now = () 
         await ref.set({ providerId: text(result.id, 100), updatedAt: now().toISOString() }, { merge: true });
     }
     return { ok: true, id: ref.id, chatId: phone, channel, ...(template ? { template: (result.used && result.used.tpl ? result.used.tpl : template.tpl).name } : {}) };
+}
+
+// ── Ver el archivo o la imagen de un mensaje: la copia guardada o, la primera vez, el de Meta (los que manda el residente
+// llegan solo con su id; se bajan con la clave y se guarda una copia, porque Meta los borra a los 30 dias) ──
+// Devuelve { ok, mime, fileName, data (base64) }, { ok, url } (un archivo de UltraMsg, que ya trae su enlace) o { ok: false, error }
+async function loadMedia({ db, whatsapp, condominioId, data, now = () => new Date() }) {
+    const phone = normalizePhone(data && data.chatId);
+    const msgId = String((data && data.messageId) || '');
+    if (!phone || !msgId || msgId.includes('/') || msgId.length > 300) throw fail('invalid-argument', 'Archivo inválido.');
+    const chatRef = db.doc(`condominios/${condominioId}/whatsapp_chats/${phone}`);
+    const msgSnap = await chatRef.collection('wa_mensajes').doc(msgId).get();
+    if (!msgSnap.exists) throw fail('not-found', 'Ese mensaje no es de este condominio.');
+    const m = msgSnap.data() || {};
+    const stored = await readStoredFile(chatRef, msgId);
+    if (stored) return { ok: true, mime: stored.mime, fileName: stored.fileName || m.fileName || '', data: stored.buffer.toString('base64') };
+    if (m.mediaId && whatsapp && typeof whatsapp.downloadMedia === 'function') {
+        const config = await whatsapp.loadConfig();
+        const got = config ? await whatsapp.downloadMedia(config, m.mediaId, VIEW_MAX_BYTES) : { ok: false, error: 'El WhatsApp oficial no está conectado.' };
+        if (!got || !got.ok) return { ok: false, reason: 'meta', error: text((got && got.error) || 'Meta no entregó el archivo.', 260) };
+        const fileName = m.fileName || `${TYPE_LABELS[m.type] || 'Archivo'}`;
+        try {
+            const batch = db.batch();
+            fileWrites(chatRef, msgId, { mime: got.mime, fileName, kind: m.type || '', source: 'meta', createdAt: now().toISOString() }, got.buffer).forEach(([r, d]) => batch.set(r, d));
+            batch.set(msgSnap.ref, { fileStored: true, mime: text(got.mime, 100), size: got.buffer.length }, { merge: true });
+            await batch.commit();
+        } catch (e) { /* sin la copia, igual se muestra */ }
+        return { ok: true, mime: got.mime, fileName, data: got.buffer.toString('base64') };
+    }
+    const url = safeUrl(m.media);
+    if (url) return { ok: true, url, mime: String(m.mime || ''), fileName: String(m.fileName || '') };
+    return { ok: false, reason: 'sin-archivo', error: 'Este mensaje no trae un archivo que se pueda ver.' };
 }
 
 // ── Marcar un chat como leido ──
@@ -486,6 +595,7 @@ async function recordOutgoing({ db, condominioId, phone, residentId, name, unit,
 
 module.exports = {
     MAX_TEXT, ACK_RANK, WINDOW_MS, fail, normAck, phoneOfJid, docIdOf, matchKeyOf, parseWebhook, parseMeta, isMeta, buildPhoneIndex, phoneIndex, chatPeople,
-    saveMessage, saveAck, handleWebhook, sendMessage, markRead, loadHistory, recordOutgoing,
+    saveMessage, saveAck, handleWebhook, sendMessage, markRead, loadHistory, recordOutgoing, loadMedia, decodeChatFile, readStoredFile,
+    CHAT_FILE_TYPES, FILE_MAX_BYTES, PART_BYTES, CAPTION_MAX,
     _resetIndex: () => { cached = { at: 0, index: null }; }
 };

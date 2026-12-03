@@ -22,7 +22,7 @@ const { setFavoriteBank } = require('./src/bancos');
 const { anprWebhook } = require('./src/anpr/webhook');
 const { startReminderCampaign, stageReminderFiles, controlReminderCampaign, sendReminderTest, sendReminderOne, sendAccessCode, checkWhatsAppConnection, reconcileReminderCampaign, resendReminderCampaign, processReminderQueue } = require('./src/recordatorios');
 // Chat de WhatsApp con los residentes (src/whatsapp-chat.js): aviso de UltraMsg y funciones de OIKOS
-const { whatsappWebhook, sendChatMessage, markChatRead, loadChatHistory } = require('./src/whatsapp-chat');
+const { whatsappWebhook, sendChatMessage, markChatRead, loadChatHistory, loadChatMedia } = require('./src/whatsapp-chat');
 const { onFinanceMovement, onFinanceSettings, dailyFinance } = require('./src/finanzas');
 const { onPanicCreated, dailyRondas } = require('./src/rondas');
 // QR de panico por vecino (panico.html): vincular el telefono con su codigo y enviar la alerta; la oficina entrega la clave
@@ -44,7 +44,7 @@ const { felSaveConfig, felTestConnection, felLookupNit, felIssue, felCancel } = 
 module.exports = {
     login, verifyAccessCode, confirmOwnCode, easyLogin, deleteCondominio, renameCondominio, renameAdmin, setFavoriteBank, anprWebhook,
     startReminderCampaign, stageReminderFiles, controlReminderCampaign, sendReminderTest, sendReminderOne, sendAccessCode, checkWhatsAppConnection, reconcileReminderCampaign, resendReminderCampaign, processReminderQueue,
-    whatsappWebhook, sendChatMessage, markChatRead, loadChatHistory,
+    whatsappWebhook, sendChatMessage, markChatRead, loadChatHistory, loadChatMedia,
     onFinanceMovement, onFinanceSettings, dailyFinance,
     onPanicCreated, dailyRondas, linkPanicDevice, panicDevice, panicCodeDelivery, panicCodeReveal, testPanicNotice, panicAudio,
     pushDevice, onMessagePush, residentMessages,

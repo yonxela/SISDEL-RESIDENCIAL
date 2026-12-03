@@ -16,6 +16,9 @@ const core = require('./whatsapp-chat-core');
 const KEY = 'finanzas.whatsapp_chat';
 const SEND_LIMIT = { max: 120, windowMs: 10 * 60 * 1000 };
 const HISTORY_LIMIT = { max: 40, windowMs: 10 * 60 * 1000 };
+const MEDIA_LIMIT = { max: 150, windowMs: 10 * 60 * 1000 };
+// Una imagen de 1 x 1 para el emulador (el WhatsApp "simulado" no tiene archivos de verdad que bajar)
+const SIM_PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=', 'base64');
 
 // ── El WhatsApp del chat: UltraMsg (un WhatsApp conectado por QR) o el OFICIAL de Meta (Cloud API) ──
 // Cada chat se contesta por el canal por el que escribio el residente; uno nuevo, por el del condominio (Meta si esta activo).
@@ -39,10 +42,15 @@ function chatTemplate(config, vars) {
     if (short) return { ...short, fallback: general };
     return general;
 }
-async function sendChat(config, phone, body, referenceId, channel, template) {
-    if (config.provider === 'simulado') return { ok: true, id: channel === 'meta' ? `wamid.SIM-${referenceId}` : `SIM-${referenceId}` };
+// file (opcional): { buffer, mime, kind: 'image' | 'document', fileName } (whatsapp-chat-core.js ya lo reviso); body es su pie
+async function sendChat(config, phone, body, referenceId, channel, template, file) {
+    if (config.provider === 'simulado') return { ok: true, id: channel === 'meta' ? `wamid.SIM-${referenceId}` : `SIM-${referenceId}`, ...(file ? { mediaId: `SIM-MEDIA-${referenceId}` } : {}) };
     if (channel === 'meta') {
         if (!meta.usesMeta(config)) return { ok: false, error: 'El WhatsApp oficial (Meta) no está activo' };
+        if (file) {
+            const r = await meta.sendMedia(config, phone, file, body);
+            return r.ok ? { ok: true, id: String(r.id || ''), mediaId: String(r.mediaId || '') } : { ok: false, error: `Meta (${r.code}): ${r.error}` };
+        }
         if (template && template.fallback) {
             const first = await meta.sendTemplate(config, phone, template.tpl, template.params);
             if (first.ok) return { ok: true, id: String(first.id || '') };
@@ -55,10 +63,15 @@ async function sendChat(config, phone, body, referenceId, channel, template) {
     }
     if (!hasUltra(config)) return { ok: false, error: 'UltraMsg no está configurado' };
     try {
-        const res = await fetch(`https://api.ultramsg.com/${encodeURIComponent(config.ultramsgInstance)}/messages/chat`, {
+        // Un archivo por UltraMsg: messages/image o messages/document, en base64 y con el texto como pie
+        const endpoint = file ? (file.kind === 'image' ? 'image' : 'document') : 'chat';
+        const params = file
+            ? { token: config.ultramsgToken, to: `+${phone}`, [endpoint]: Buffer.from(file.buffer).toString('base64'), caption: String(body || '').slice(0, 1024), referenceId, ...(endpoint === 'document' ? { filename: meta.cleanAnyFileName(file.fileName) } : {}) }
+            : { token: config.ultramsgToken, to: `+${phone}`, body, referenceId };
+        const res = await fetch(`https://api.ultramsg.com/${encodeURIComponent(config.ultramsgInstance)}/messages/${endpoint}`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-            body: new URLSearchParams({ token: config.ultramsgToken, to: `+${phone}`, body, referenceId })
+            body: new URLSearchParams(params)
         });
         const data = await res.json().catch(() => ({}));
         if (res.ok && String(data.sent) === 'true') return { ok: true, id: String(data.id || '') };
@@ -76,7 +89,13 @@ async function chatHistory(config, phone, limit) {
     const data = await res.json();
     return Array.isArray(data) ? data : (Array.isArray(data.messages) ? data.messages : []);
 }
-const whatsapp = { loadConfig: base.loadConfig, canChat, defaultChannel, needsWindow, sendChat, chatHistory, chatTemplate };
+// Bajar un archivo que mando el residente por el WhatsApp oficial (llega solo con su id)
+async function downloadMedia(config, mediaId, maxBytes) {
+    if (config.provider === 'simulado') return { ok: true, buffer: SIM_PNG, mime: 'image/png', size: SIM_PNG.length };
+    if (!meta.usesMeta(config)) return { ok: false, error: 'El WhatsApp oficial (Meta) no está activo' };
+    return meta.downloadMedia(config, mediaId, maxBytes);
+}
+const whatsapp = { loadConfig: base.loadConfig, canChat, defaultChannel, needsWindow, sendChat, chatHistory, chatTemplate, downloadMedia };
 
 // ── Quien llama: un usuario activo del condominio con el chat de WhatsApp ──
 async function authorize(request) {
@@ -90,8 +109,8 @@ async function authorize(request) {
     return { uid, condominioId, caller: { id: uid, name: me.data().name || '' } };
 }
 
-function wrap(name, handler) {
-    return onCall({ timeoutSeconds: 60 }, async (request) => {
+function wrap(name, handler, options = {}) {
+    return onCall({ timeoutSeconds: 60, ...options }, async (request) => {
         try {
             return await handler(request);
         } catch (error) {
@@ -109,10 +128,19 @@ const sendChatMessage = wrap('sendChatMessage', async (request) => {
         throw new HttpsError('resource-exhausted', 'Envió muchos mensajes seguidos. Espere unos minutos.');
     }
     await rateLimit.hit('whatsapp_chat', uid, SEND_LIMIT);
-    const result = await core.sendMessage({ db, whatsapp, condominioId, caller, data: request.data || {} });
-    logger.info('whatsapp-chat: mensaje enviado', { condominioId, ok: result.ok, por: uid, chat: String(result.chatId || '').slice(-4) });
+    const data = request.data || {};
+    const result = await core.sendMessage({ db, whatsapp, condominioId, caller, data });
+    logger.info('whatsapp-chat: mensaje enviado', { condominioId, ok: result.ok, por: uid, chat: String(result.chatId || '').slice(-4), archivo: !!data.file });
     return result;
-});
+}, { memory: '512MiB', timeoutSeconds: 120 });   // un archivo de hasta 5 MB viaja en la llamada y se sube a WhatsApp
+
+// Ver la imagen o el archivo de un mensaje del chat (la copia guardada, o el de Meta la primera vez)
+const loadChatMedia = wrap('loadChatMedia', async (request) => {
+    const { uid, condominioId } = await authorize(request);
+    if (await rateLimit.isBlocked('whatsapp_archivos', uid, MEDIA_LIMIT)) throw new HttpsError('resource-exhausted', 'Abrió muchos archivos seguidos. Espere unos minutos.');
+    await rateLimit.hit('whatsapp_archivos', uid, MEDIA_LIMIT);
+    return core.loadMedia({ db, whatsapp, condominioId, data: request.data || {} });
+}, { memory: '512MiB', timeoutSeconds: 120 });
 
 const markChatRead = wrap('markChatRead', async (request) => {
     const { condominioId, caller } = await authorize(request);
@@ -185,4 +213,4 @@ const whatsappWebhook = onRequest(
     }
 );
 
-module.exports = { whatsappWebhook, sendChatMessage, markChatRead, loadChatHistory, _whatsapp: whatsapp };
+module.exports = { whatsappWebhook, sendChatMessage, markChatRead, loadChatHistory, loadChatMedia, _whatsapp: whatsapp };

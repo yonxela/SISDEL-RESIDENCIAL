@@ -3604,6 +3604,228 @@
                 : w.template ? 'Escriba el mensaje (sale como mensaje oficial; Enter envía, Mayús+Enter cambia de línea)'
                 : 'Escriba un mensaje (Enter envía, Mayús+Enter cambia de línea)';
             if (note) { note.textContent = w.text || ''; note.className = 'px-4 py-1.5 text-[11px] ' + (w.allowed ? 'text-slate-500 dark:text-slate-400' : 'text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-900/20') + (w.text ? '' : ' hidden'); }
+            const attach = document.getElementById('chat-attach');
+            if (attach) {
+                const why = chatAttachBlocked();
+                attach.disabled = !!why || chatSending;
+                attach.title = why || 'Adjuntar una imagen o un archivo (PDF, Word, Excel...; hasta 5 MB). También puede pegar una imagen o arrastrar un archivo aquí.';
+                attach.classList.toggle('opacity-40', !!why);
+            }
+            if (chatFileNow() && w.allowed) input.placeholder = 'Escriba un texto para acompañar ' + (chatFileNow().kind === 'image' ? 'la imagen' : 'el archivo') + ' (opcional; Enter envía)';
+        }
+        // ========== SISDEL: ADJUNTAR UNA IMAGEN O UN ARCHIVO AL CHAT ==========
+        // Pedido del usuario el 2026-12-03 ("agregar opcion de adjuntar archivo o imagen"). El clip elige una imagen o un archivo (PDF,
+        // Word, Excel, PowerPoint o texto, hasta 5 MB); tambien se puede pegar una imagen (Ctrl+V) o arrastrar un archivo al chat. La
+        // imagen se achica aqui (JPEG de hasta 1600 px y menos de 900 KB; una JPG o PNG chica va tal cual). Sale con lo escrito como
+        // pie por sendChatMessage: el servidor revisa que el contenido sea de verdad de ese tipo, guarda una copia en el chat y la
+        // manda por el WhatsApp del condominio. Con el WhatsApp oficial (Meta) solo dentro de las 24 horas desde el ultimo mensaje del
+        // vecino (un archivo no puede ir dentro de una plantilla de aviso). Las imagenes y archivos del chat (tambien los que manda el
+        // vecino por el WhatsApp oficial, que antes salian como "[Imagen]") se ven con loadChatMedia y quedan en memoria (chatMediaStore).
+        // Con funciones y window.__ (sin var con valor inicial): el chat puede pintarse antes de que el script llegue hasta aqui
+        function chatFileNow() { return window.__chatFile || null; }
+        function chatMediaStore() { return window.__chatMedia || (window.__chatMedia = new Map()); }
+        function chatAttachBlocked() {
+            if (!sisdelChatsApi()) return 'El chat no está disponible.';
+            const w = chatCurrentId ? chatWindowOf(chatOf(chatCurrentId)) : (chatNewResident ? chatWindowOf(null) : { allowed: false });
+            if (!chatCurrentId && !chatNewResident) return 'Elija primero una conversación.';
+            if (chatNewResident && !chatNewResident.contact) return 'Este residente no tiene teléfono.';
+            if (!w.allowed || w.template) return 'Con el WhatsApp oficial solo se pueden mandar imágenes y archivos hasta 24 horas después del último mensaje del vecino. Mientras tanto, use «Mi WhatsApp» y adjúntelo allá.';
+            return '';
+        }
+        function chatPickFile() {
+            const why = chatAttachBlocked();
+            if (why) { alert(why); return; }
+            const input = document.getElementById('chat-file');
+            if (input) input.click();
+        }
+        function chatFileChosen(input) {
+            const f = input && input.files && input.files[0];
+            if (input) input.value = '';
+            if (f) chatPrepareFile(f);
+        }
+        function chatPaste(event) {
+            const files = event && event.clipboardData && event.clipboardData.files;
+            const f = files && files.length ? files[0] : null;
+            if (!f || !/^image\//.test(f.type || '')) return;   // texto: se pega como siempre
+            event.preventDefault();
+            chatPrepareFile(f);
+        }
+        function chatDragOver(event) {
+            if (event && event.dataTransfer && Array.prototype.indexOf.call(event.dataTransfer.types || [], 'Files') >= 0) { event.preventDefault(); event.dataTransfer.dropEffect = 'copy'; }
+        }
+        function chatDrop(event) {
+            const f = event && event.dataTransfer && event.dataTransfer.files && event.dataTransfer.files[0];
+            if (!f) return;
+            event.preventDefault();
+            chatPrepareFile(f);
+        }
+        function chatFileSize(n) { return n >= 1024 * 1024 ? (n / 1024 / 1024).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB'; }
+        function chatReadBase64(blob) {
+            return new Promise(function (resolve, reject) {
+                const r = new FileReader();
+                r.onload = function () { resolve(String(r.result || '').replace(/^data:[^,]*,/, '')); };
+                r.onerror = function () { reject(r.error || new Error('lectura')); };
+                r.readAsDataURL(blob);
+            });
+        }
+        // Una imagen lista para WhatsApp: { mime, data (base64), size, preview (data URL) }. Una JPG o PNG de menos de 900 KB va tal
+        // cual (una captura de pantalla se ve nitida); lo demas (otra imagen, una foto grande, HEIC si el navegador la lee) pasa a JPEG
+        // de hasta 1600 px y menos de 900 KB, asi el servidor guarda la copia completa
+        function chatImageReady(f) {
+            const LIMIT = 900 * 1024;
+            if ((f.type === 'image/jpeg' || f.type === 'image/png') && f.size <= LIMIT) {
+                return chatReadBase64(f).then(function (data) { return { mime: f.type, data: data, size: f.size, preview: 'data:' + f.type + ';base64,' + data }; });
+            }
+            return new Promise(function (resolve, reject) {
+                const url = URL.createObjectURL(f);
+                const img = new Image();
+                img.onload = function () {
+                    try {
+                        // De 1600 px y calidad 85 hacia abajo hasta que quepa en 900 KB (si aun no cabe, mas chica)
+                        let out = '';
+                        [1600, 1280, 1024, 800].some(function (side) {
+                            const scale = Math.min(1, side / Math.max(img.naturalWidth || 1, img.naturalHeight || 1));
+                            const canvas = document.createElement('canvas');
+                            canvas.width = Math.max(1, Math.round(img.naturalWidth * scale));
+                            canvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
+                            const ctx = canvas.getContext('2d');
+                            ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, canvas.width, canvas.height);   // lo transparente queda en blanco
+                            ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+                            return [0.85, 0.75, 0.65, 0.55, 0.45].some(function (q) { out = canvas.toDataURL('image/jpeg', q); return out.length * 3 / 4 <= LIMIT; });
+                        });
+                        const data = out.replace(/^data:[^,]*,/, '');
+                        resolve({ mime: 'image/jpeg', data: data, size: Math.round(data.length * 3 / 4), preview: out });
+                    } catch (e) { reject(e); } finally { URL.revokeObjectURL(url); }
+                };
+                img.onerror = function () { URL.revokeObjectURL(url); reject(new Error('imagen')); };
+                img.src = url;
+            });
+        }
+        var CHAT_DOC_TYPES = {
+            pdf: 'application/pdf', txt: 'text/plain', doc: 'application/msword', docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+            xls: 'application/vnd.ms-excel', xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            ppt: 'application/vnd.ms-powerpoint', pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation'
+        };
+        function chatPrepareFile(f) {
+            const why = chatAttachBlocked();
+            if (why) { alert(why); return Promise.resolve(false); }
+            const name = String(f.name || '').trim() || 'archivo';
+            const isImage = /^image\//.test(f.type || '') || /\.(jpe?g|png|gif|webp|bmp|heic|heif)$/i.test(name);
+            if (isImage) {
+                return chatImageReady(f).then(function (img) {
+                    const base = name.replace(/\.[^.]+$/, '') || 'imagen';
+                    window.__chatFile = { kind: 'image', name: img.mime === 'image/png' ? base + '.png' : base + '.jpg', mime: img.mime, data: img.data, size: img.size, preview: img.preview };
+                    paintChatFile();
+                    return true;
+                }).catch(function () { alert('No se pudo leer la imagen «' + name + '». Mándela como JPG o PNG.'); return false; });
+            }
+            const ext = (name.split('.').pop() || '').toLowerCase();
+            const mime = Object.prototype.hasOwnProperty.call(CHAT_DOC_TYPES, ext) ? CHAT_DOC_TYPES[ext] : '';
+            if (!mime) { alert('«' + name + '» no se puede mandar por WhatsApp desde aquí. Se aceptan imágenes, PDF, Word, Excel, PowerPoint y texto.'); return Promise.resolve(false); }
+            if (f.size > 5 * 1024 * 1024) { alert('«' + name + '» pesa ' + chatFileSize(f.size) + ': por WhatsApp se pueden mandar archivos de hasta 5 MB.'); return Promise.resolve(false); }
+            if (!f.size) { alert('«' + name + '» está vacío.'); return Promise.resolve(false); }
+            return chatReadBase64(f).then(function (data) {
+                window.__chatFile = { kind: 'document', name: name, mime: mime, data: data, size: f.size, preview: '' };
+                paintChatFile();
+                return true;
+            }).catch(function () { alert('No se pudo leer «' + name + '».'); return false; });
+        }
+        function chatClearFile() { window.__chatFile = null; paintChatFile(); }
+        function paintChatFile() {
+            const box = document.getElementById('chat-file-preview');
+            const f = chatFileNow();
+            if (box) {
+                box.classList.toggle('hidden', !f);
+                box.innerHTML = !f ? '' : '<div class="flex items-center gap-3 p-2 rounded-xl bg-emerald-50 dark:bg-emerald-900/20 border border-emerald-200 dark:border-emerald-800">'
+                    + (f.kind === 'image' && /^data:image\//.test(f.preview || '') ? '<img src="' + chatEsc(f.preview) + '" alt="Imagen a enviar" class="w-14 h-14 rounded-lg object-cover">' : '<span class="w-14 h-14 rounded-lg bg-white dark:bg-slate-700 flex items-center justify-center text-2xl text-emerald-600"><i class="fas ' + chatFileIcon(f.mime) + '"></i></span>')
+                    + '<span class="flex-1 min-w-0"><span class="block text-sm font-semibold text-slate-800 dark:text-slate-100 truncate">' + chatEsc(f.name) + '</span><span class="block text-xs text-slate-500 dark:text-slate-400">' + (f.kind === 'image' ? 'Imagen' : 'Archivo') + ' · ' + chatFileSize(f.size) + ' · escriba abajo un texto para acompañarlo (opcional) y envíelo</span></span>'
+                    + '<button type="button" onclick="chatClearFile()" id="chat-file-remove" class="w-8 h-8 rounded-full hover:bg-rose-100 dark:hover:bg-rose-900/40 text-rose-600" title="Quitar el archivo" aria-label="Quitar el archivo"><i class="fas fa-times"></i></button></div>';
+            }
+            updateChatComposer();
+        }
+        function chatFileIcon(mime) {
+            const m = String(mime || '');
+            return m === 'application/pdf' ? 'fa-file-pdf' : /word/.test(m) ? 'fa-file-word' : /excel|spreadsheet/.test(m) ? 'fa-file-excel' : /powerpoint|presentation/.test(m) ? 'fa-file-powerpoint' : /^image\//.test(m) ? 'fa-file-image' : 'fa-file-lines';
+        }
+        // Un mensaje con archivo que se puede pedir al servidor (la copia guardada o el de Meta)
+        function chatHasFile(m) { return !!(m && (m.fileStored || m.mediaId) && m.type && m.type !== 'chat'); }
+        function chatMediaHtml(m) {
+            const id = String(m.id || '');
+            const got = chatMediaStore().get(id);
+            const isImage = m.type === 'image' || m.type === 'sticker';
+            if (got && got.url && isImage) return '<button type="button" onclick="chatOpenMedia(this.dataset.msg)" data-msg="' + chatEsc(id) + '" class="block mb-1" title="Ver la imagen completa"><img src="' + chatEsc(got.url) + '" alt="Imagen" class="rounded-lg max-h-64"></button>';
+            if (got && got.url && (m.type === 'ptt' || m.type === 'audio')) return '<audio controls src="' + chatEsc(got.url) + '" class="max-w-full mb-1"></audio>';
+            if (got && got.url && m.type === 'video') return '<video controls src="' + chatEsc(got.url) + '" class="rounded-lg max-h-64 mb-1"></video>';
+            if (got && got.error) return '<div class="text-xs mb-1 opacity-80"><i class="fas fa-triangle-exclamation mr-1 text-amber-500"></i>' + chatEsc(got.error) + ' <button type="button" onclick="chatOpenMedia(this.dataset.msg)" data-msg="' + chatEsc(id) + '" class="underline">Reintentar</button></div>';
+            if (isImage) return '<div data-chat-img="' + chatEsc(id) + '" class="w-48 h-32 mb-1 rounded-lg bg-slate-200/70 dark:bg-slate-600/50 flex items-center justify-center text-xs text-slate-500 dark:text-slate-300"><i class="fas fa-image mr-1"></i>Cargando imagen...</div>';
+            const label = m.type === 'document' ? (m.fileName || 'Documento') : chatTypeLabel(m.type);
+            const icon = m.type === 'document' ? chatFileIcon(m.mime || (/\.pdf$/i.test(m.fileName || '') ? 'application/pdf' : '')) : (m.type === 'video' ? 'fa-film' : 'fa-microphone');
+            const verb = m.type === 'document' ? 'Abrir' : m.type === 'video' ? 'Ver' : 'Escuchar';
+            return '<button type="button" onclick="chatOpenMedia(this.dataset.msg)" data-msg="' + chatEsc(id) + '" class="mb-1 flex items-center gap-2 px-3 py-2 rounded-lg bg-white/70 dark:bg-slate-800/60 hover:bg-white dark:hover:bg-slate-800 text-left max-w-full" title="' + verb + '"><i class="fas ' + icon + ' text-lg text-emerald-600"></i><span class="min-w-0"><span class="block text-sm font-semibold truncate">' + chatEsc(label) + '</span><span class="block text-[11px] opacity-70">' + verb + (m.size ? ' · ' + chatFileSize(m.size) : '') + '</span></span></button>';
+        }
+        // Un archivo en base64 como direccion blob: del navegador (un data: no se puede abrir en otra pestana)
+        function chatBlobUrl(base64, mime) {
+            const bin = atob(String(base64 || '')); const bytes = new Uint8Array(bin.length);
+            for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+            return URL.createObjectURL(new Blob([bytes], { type: mime || 'application/octet-stream' }));
+        }
+        // Pide al servidor el archivo de un mensaje (una sola vez: queda en memoria). Devuelve la entrada { url, mime, fileName } o { error }
+        function chatFetchMedia(msgId) {
+            const store = chatMediaStore();
+            const id = String(msgId || '');
+            const have = store.get(id);
+            if (have && (have.url || have.pending)) return have.pending || Promise.resolve(have);
+            const api = sisdelChatsApi();
+            const chatId = chatCurrentId;
+            if (!api || !chatId || typeof api.loadMedia !== 'function') return Promise.resolve({ error: 'El chat no está disponible.' });
+            const pending = api.loadMedia(chatId, id).then(function (r) {
+                let entry;
+                if (r && r.ok && r.url) entry = { url: r.url, external: true, mime: r.mime || '', fileName: r.fileName || '' };
+                else if (r && r.ok && r.data) entry = { url: chatBlobUrl(r.data, r.mime), mime: r.mime || '', fileName: r.fileName || '' };
+                else entry = { error: (r && r.error) || 'No se pudo abrir el archivo.' };
+                store.set(id, entry);
+                return entry;
+            }).catch(function (e) { const entry = { error: (e && e.message) || 'No se pudo abrir el archivo.' }; store.set(id, entry); return entry; });
+            store.set(id, { pending: pending });
+            return pending;
+        }
+        // Las imagenes del chat abierto se piden solas, de dos en dos; al llegar cada una se pinta en su lugar
+        function chatLoadImages() {
+            const box = document.getElementById('chat-messages');
+            if (!box) return;
+            const waiting = Array.prototype.slice.call(box.querySelectorAll('[data-chat-img]')).map(function (el) { return el.getAttribute('data-chat-img'); });
+            const todo = waiting.filter(function (id) { const e = chatMediaStore().get(id); return !e; }).slice(-30);
+            let i = 0;
+            const next = function () {
+                if (i >= todo.length) return;
+                const id = todo[i++];
+                chatFetchMedia(id).then(function () {
+                    const el = document.querySelector('#chat-messages [data-chat-img="' + (window.CSS && CSS.escape ? CSS.escape(id) : id) + '"]');
+                    const m = chatMessages.find(function (x) { return String(x.id) === id; });
+                    if (el && m) el.outerHTML = chatMediaHtml(m);
+                    next();
+                });
+            };
+            next(); next();
+        }
+        // Abrir el archivo de un mensaje: una imagen o un PDF en otra pestana; un audio o video se pinta en el chat; lo demas se descarga
+        function chatOpenMedia(msgId) {
+            const id = String(msgId || '');
+            const m = chatMessages.find(function (x) { return String(x.id) === id; });
+            const before = chatMediaStore().get(id);
+            if (before && before.error) chatMediaStore().delete(id);   // Reintentar
+            chatFetchMedia(id).then(function (entry) {
+                if (!entry || entry.error) { renderChatMessages(); if (entry && entry.error) showToast(entry.error); return; }
+                // Un audio o un video quedan con su reproductor en el chat; una imagen que todavia no se veia, se pinta
+                const playable = m && (m.type === 'ptt' || m.type === 'audio' || m.type === 'video');
+                const firstImage = m && (m.type === 'image' || m.type === 'sticker') && !(before && before.url);
+                if (playable || firstImage) { renderChatMessages(); return; }
+                const mime = entry.mime || (m && m.mime) || '';
+                if (entry.external || /^image\//.test(mime) || mime === 'application/pdf') { window.open(entry.url, '_blank', 'noopener'); return; }
+                const a = document.createElement('a');
+                a.href = entry.url; a.download = entry.fileName || (m && m.fileName) || 'archivo';
+                document.body.appendChild(a); a.click(); a.remove();
+            });
         }
         function chatTypeLabel(type) { return CHAT_TYPES[type] || 'Mensaje'; }
         function ensureChatsSubscription() {
@@ -3700,7 +3922,10 @@
             const mark = function (v) { return text.trim() ? SisdelBusqueda.highlight(v, text) : chatEsc(v); };
             list.innerHTML = chats.map(function (c) {
                 const last = c.lastMessage || {};
-                const preview = (last.fromMe ? chatTicks(last.ack) + ' ' : '') + chatEsc(last.text || (last.type && last.type !== 'chat' ? '[' + chatTypeLabel(last.type) + ']' : ''));
+                // "[image]" (como se guardaba antes del 2026-12-03) se lee "[Imagen]"
+                const oldTag = /^\[(\w+)\]$/.exec(String(last.text || ''));
+                const lastText = oldTag && CHAT_TYPES[oldTag[1]] ? '[' + CHAT_TYPES[oldTag[1]] + ']' : last.text;
+                const preview = (last.fromMe ? chatTicks(last.ack) + ' ' : '') + chatEsc(lastText || (last.type && last.type !== 'chat' ? '[' + chatTypeLabel(last.type) + ']' : ''));
                 const active = c.id === chatCurrentId;
                 const unread = c.unread > 0 ? '<span class="ml-2 min-w-[1.3rem] text-center px-1.5 py-0.5 rounded-full bg-emerald-500 text-white text-[11px] font-bold">' + (c.unread > 99 ? '99+' : c.unread) + '</span>' : '';
                 return '<button type="button" onclick="openChat(this.dataset.id)" data-id="' + chatEsc(c.id) + '" class="w-full text-left px-3 py-2.5 flex gap-3 items-start transition ' + (active ? 'bg-emerald-50 dark:bg-emerald-900/20' : 'hover:bg-slate-50 dark:hover:bg-slate-700/40') + '">'
@@ -3736,6 +3961,7 @@
         // Abrir un chat (por su telefono)
         function openChat(id) {
             clearTimeout(chatAckTimer); chatAckTimer = null;
+            if (String(id || '') !== String(chatCurrentId || '')) window.__chatFile = null;   // un archivo elegido no pasa a otro chat
             stopChatMessages();
             chatCurrentId = String(id || '') || null;
             chatNewResident = null;
@@ -3814,6 +4040,7 @@
             if (!r) return;
             stopChatMessages();
             chatCurrentId = null;
+            if (!chatNewResident || String(chatNewResident.id) !== String(r.id)) window.__chatFile = null;   // el archivo no pasa a otro vecino
             chatNewResident = r;
             chatMessages = [];
             renderChatList();
@@ -3873,15 +4100,20 @@
                 return;
             }
             pane.innerHTML = '<div id="chat-head" class="px-4 py-3 border-b border-slate-100 dark:border-slate-700 flex items-center justify-between gap-3"></div>'
-                + '<div id="chat-messages" class="flex-1 overflow-y-auto px-4 py-3 space-y-1.5 bg-slate-50 dark:bg-slate-900/40"></div>'
+                + '<div id="chat-messages" class="flex-1 overflow-y-auto px-4 py-3 space-y-1.5 bg-slate-50 dark:bg-slate-900/40" ondragover="chatDragOver(event)" ondrop="chatDrop(event)"></div>'
                 + '<p id="chat-window-note" class="hidden"></p>'
-                + '<div class="border-t border-slate-100 dark:border-slate-700 p-3 flex gap-2 items-end">'
-                + '<textarea id="chat-input" rows="2" maxlength="4096" onkeydown="chatInputKey(event)" class="flex-1 resize-none px-3 py-2 bg-slate-50 dark:bg-slate-700 dark:text-white border border-slate-200 dark:border-slate-600 rounded-xl text-sm outline-none focus:ring-2 focus:ring-emerald-500" placeholder="Escriba un mensaje (Enter envía, Mayús+Enter cambia de línea)"></textarea>'
+                // SISDEL (2026-12-03): el archivo o la imagen elegida, antes de enviarla (con la X para quitarla)
+                + '<div id="chat-file-preview" class="hidden border-t border-slate-100 dark:border-slate-700 px-3 pt-3"></div>'
+                + '<div class="border-t border-slate-100 dark:border-slate-700 p-3 flex gap-2 items-end" ondragover="chatDragOver(event)" ondrop="chatDrop(event)">'
+                + '<button type="button" onclick="chatPickFile()" id="chat-attach" class="px-3 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-700 dark:hover:bg-slate-600 text-slate-600 dark:text-slate-200 transition" title="Adjuntar una imagen o un archivo (PDF, Word, Excel...; hasta 5 MB)" aria-label="Adjuntar una imagen o un archivo"><i class="fas fa-paperclip"></i></button>'
+                + '<input type="file" id="chat-file" class="hidden" accept="image/*,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt" onchange="chatFileChosen(this)">'
+                + '<textarea id="chat-input" rows="2" maxlength="4096" onkeydown="chatInputKey(event)" onpaste="chatPaste(event)" class="flex-1 resize-none px-3 py-2 bg-slate-50 dark:bg-slate-700 dark:text-white border border-slate-200 dark:border-slate-600 rounded-xl text-sm outline-none focus:ring-2 focus:ring-emerald-500" placeholder="Escriba un mensaje (Enter envía, Mayús+Enter cambia de línea)"></textarea>'
                 + '<button type="button" onclick="sendChatFromInput()" id="chat-send" class="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold transition" title="Enviar"><i class="fas fa-paper-plane"></i></button>'
                 + '<button type="button" onclick="chatSendFromMine()" id="chat-send-mine" class="px-3 py-2.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-sm font-semibold transition whitespace-nowrap" title="Abre SU WhatsApp (WhatsApp Web o la app) con este mensaje ya escrito: sale de su número, no del número del condominio"><i class="fas fa-mobile-screen-button mr-1"></i>Mi WhatsApp</button>'
                 + '</div>';
             renderChatHeader();
             renderChatMessages();
+            paintChatFile();
         }
         function renderChatMessages(errorText) {
             const box = document.getElementById('chat-messages');
@@ -3904,6 +4136,7 @@
                 else if (url && (m.type === 'ptt' || m.type === 'audio')) media = '<audio controls preload="none" src="' + chatEsc(url) + '" class="max-w-full mb-1"></audio>';
                 else if (url && m.type === 'video') media = '<video controls preload="none" src="' + chatEsc(url) + '" class="rounded-lg max-h-64 mb-1"></video>';
                 else if (url) media = '<a href="' + chatEsc(url) + '" target="_blank" rel="noopener noreferrer" class="underline"><i class="fas fa-file mr-1"></i>' + chatEsc(m.fileName || chatTypeLabel(m.type)) + '</a>';
+                else if (chatHasFile(m)) media = chatMediaHtml(m);
                 else if (m.type && m.type !== 'chat' && !m.placeholder) media = '<span class="italic text-xs opacity-70">[' + chatEsc(chatTypeLabel(m.type)) + ']</span>';
                 // SISDEL (2026-11-27): lo que se escribio en el chat se ve como un mensaje normal; si salio dentro de una plantilla de Meta
                 // (fuera de las 24 horas), una linea chica lo dice y el texto completo que le llego esta al pasar el raton
@@ -3918,6 +4151,7 @@
                     + '</div></div>';
             }).join('');
             if (atBottom || box.dataset.first !== '1') { box.scrollTop = box.scrollHeight; box.dataset.first = '1'; }
+            chatLoadImages();
         }
         // SISDEL (2026-11-27, pedido del usuario: "despues de escribir el mensaje, al presionar Enter que lo envie"): Enter envia y
         // Mayus+Enter cambia de linea. Tambien con el Enter del teclado numerico o un navegador que solo da keyCode 13; no cuando Enter
@@ -3934,18 +4168,32 @@
             const btn = document.getElementById('chat-send');
             if (!api || !input) return;
             const text = input.value.trim();
-            if (!text) return;
+            const file = chatFileNow();
+            if (!text && !file) return;
             // El anterior todavia va saliendo: no se pierde lo escrito, se avisa (asi no parece que Enter no hace nada)
             if (chatSending) { showToast('Se está enviando el mensaje anterior: en un momento puede enviar este.'); return; }
             if (chatCurrentId && !chatWindowOf(chatOf(chatCurrentId)).allowed) { showToast('Pasaron más de 24 horas del WhatsApp oficial: use «Mi WhatsApp».'); return; }
+            // SISDEL (2026-12-03): un archivo es un mensaje libre: con el WhatsApp oficial solo dentro de las 24 horas del vecino
+            if (file) {
+                const why = chatAttachBlocked();
+                if (why) { alert(why); return; }
+                if (text.length > 1024) { alert('El texto que acompaña un archivo puede tener hasta 1024 letras. Acórtelo o mándelo aparte.'); return; }
+            }
             const target = chatCurrentId ? { chatId: chatCurrentId } : (chatNewResident ? { residentId: chatNewResident.id } : null);
             if (!target) return;
             chatSending = true;
             if (btn) btn.disabled = true;
-            // La caja se vacia al instante (se ve que salio); si el servidor no lo acepta, lo escrito vuelve a la caja
+            // La caja se vacia al instante (se ve que salio); si el servidor no lo acepta, lo escrito (y el archivo) vuelven
             input.value = '';
-            const restore = function () { const i = document.getElementById('chat-input'); if (i && !i.value.trim()) i.value = text; };
-            api.send(target, text).then(function (r) {
+            if (file) { window.__chatFile = null; paintChatFile(); }
+            const restore = function () {
+                const i = document.getElementById('chat-input'); if (i && !i.value.trim()) i.value = text;
+                if (file && !chatFileNow()) { window.__chatFile = file; paintChatFile(); }
+            };
+            if (file) showToast('Enviando ' + (file.kind === 'image' ? 'la imagen' : 'el archivo') + '...');
+            api.send(target, text, file ? { name: file.name, mime: file.mime, data: file.data } : null).then(function (r) {
+                // La imagen que se acaba de mandar se ve de una vez (sin pedirla al servidor)
+                if (r && r.id && file && file.kind === 'image') chatMediaStore().set(String(r.id), { url: chatBlobUrl(file.data, file.mime), mime: file.mime, fileName: file.name });
                 if (r && r.chatId && !chatCurrentId) openChat(r.chatId);
                 if (r && !r.ok) alert('WhatsApp no aceptó el mensaje: ' + (r.error || 'intente de nuevo') + '. Quedó marcado como no enviado.');
             }).catch(function (e) {
@@ -3967,7 +4215,9 @@
             const text = input ? input.value.trim() : '';
             if (!openMyWhatsApp(phone, text)) return;
             if (input) input.value = '';
-            showToast(`Se abrió ${remManualDest === 'app' ? 'WhatsApp' : 'WhatsApp Web'}${text ? ' con el mensaje' : ''}: pulse Enviar allá. Sale de su número y no queda en este chat.`);
+            // Un enlace de WhatsApp no lleva archivos: el elegido se queda aqui y se adjunta alla con el clip
+            const f = chatFileNow();
+            showToast(`Se abrió ${remManualDest === 'app' ? 'WhatsApp' : 'WhatsApp Web'}${text ? ' con el mensaje' : ''}: pulse Enviar allá. Sale de su número y no queda en este chat.` + (f ? ` El archivo «${f.name}» no viaja por el enlace: adjúntelo allá con el clip.` : ''));
         }
 
         // ========== SISDEL: PRESUPUESTO ANUAL Y MENSUAL ==========

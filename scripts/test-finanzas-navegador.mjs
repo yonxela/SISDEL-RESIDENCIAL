@@ -2988,6 +2988,99 @@ async function run() {
             record('una cuenta desactivada ya no sale', !banks.off.registered && banks.off.otro, JSON.stringify(banks.off));
         }
 
+        console.log('\nAvisos de SISDEL: flotan y no le quitan lugar a OIKOS');
+        {
+            // Antes no tenian estilo: el aviso iba al final de la pagina con el icono a todo el ancho y OIKOS se quedaba sin alto
+            const toast = await page.evaluate(`(async () => {
+                const frame = () => Math.round(document.querySelector('#frameBox iframe').getBoundingClientRect().height);
+                const before = frame();
+                SISDEL.showToast('Aviso de prueba', 'success');
+                await new Promise((r) => setTimeout(r, 400));
+                const box = document.querySelector('.toast-container'), one = box.querySelector('.toast'), icon = one.querySelector('svg').getBoundingClientRect();
+                const style = getComputedStyle(box), r = one.getBoundingClientRect();
+                return { before, during: frame(), position: style.position, clicks: style.pointerEvents, icon: [Math.round(icon.width), Math.round(icon.height)], inside: r.top >= 0 && r.bottom < 200 && r.left >= 0 && r.right <= innerWidth, height: Math.round(r.height) };
+            })()`);
+            record('un aviso flota arriba (no ocupa lugar ni recibe clics) y OIKOS conserva su alto', toast.before > 300 && toast.during === toast.before && toast.position === 'fixed' && toast.clicks === 'none' && toast.inside && toast.height < 80 && JSON.stringify(toast.icon) === '[20,20]', JSON.stringify(toast));
+        }
+
+        console.log('\nVerificar comprobante: recortar la boleta');
+        {
+            // Una "foto" de 1200 x 1600 gris con la boleta blanca en medio (del 25 % al 75 % de ancho y del 15 % al 70 % de alto).
+            // El recorte se hace con eventos de puntero, como el raton o el dedo, en una pantalla de tamano fijo (las medidas cuentan)
+            await page.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
+            await sleep(400);
+            const crop = await oikos(`(async () => {
+                const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+                const el = (id) => document.getElementById(id);
+                openModal('modal-income');
+                const c = document.createElement('canvas'); c.width = 1200; c.height = 1600;
+                const x = c.getContext('2d'); x.fillStyle = '#6b7280'; x.fillRect(0, 0, 1200, 1600); x.fillStyle = '#ffffff'; x.fillRect(300, 240, 600, 880);
+                const photo = new Image(); await new Promise((r) => { photo.onload = r; photo.src = c.toDataURL('image/png'); });
+                receiptSrc.inc = { img: photo, rot: 0 }; renderReceipt('inc'); openIncDocVerify();
+                await wait(500);
+                const hidden = (id) => el(id).classList.contains('hidden');
+                const rect = (id) => { const r = el(id).getBoundingClientRect(); return [r.left, r.top, r.width, r.height].map((v) => Math.round(v * 10) / 10); };
+                const sizes = () => { const s = receiptSrc.inc; return { src: [s.img.width, s.img.height], rot: s.rot, orig: s.orig ? [s.orig.width, s.orig.height] : null, big: [el('idv-img').naturalWidth, el('idv-img').naturalHeight], thumb: [el('inc-receipt-thumb').naturalWidth, el('inc-receipt-thumb').naturalHeight] }; };
+                const box = () => Object.values(incDocCrop).map((v) => Math.round(v * 1000) / 1000);
+                const out = { before: { button: !!document.querySelector('#idv-tools button[onclick="incDocCropStart()"]'), layer: hidden('idv-crop'), tools: !hidden('idv-tools'), cropTools: hidden('idv-crop-tools') } };
+                incDocZoom(1);
+                document.querySelector('#idv-tools button[onclick="incDocCropStart()"]').click();
+                await wait(100);
+                out.started = { layer: !hidden('idv-crop'), tools: hidden('idv-tools'), cropTools: !hidden('idv-crop-tools'), zoom: incDocZoomLevel, over: JSON.stringify(rect('idv-crop')) === JSON.stringify(rect('idv-img')) && rect('idv-crop')[3] > 100, box: box() };
+                const layer = el('idv-crop');
+                const drag = (target, from, to) => {
+                    const r = layer.getBoundingClientRect();
+                    const ev = (type, at, node) => node.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, pointerId: 1, clientX: r.left + at[0] * r.width, clientY: r.top + at[1] * r.height }));
+                    ev('pointerdown', from, target); if (to) ev('pointermove', to, layer); ev('pointerup', to || from, layer);
+                };
+                const handle = (name) => document.querySelector('.idv-h[data-h="' + name + '"]');
+                // Mover el recuadro: no se sale de la boleta
+                drag(el('idv-crop-box'), [0.5, 0.5], [0.9, 0.9]); out.moved = box();
+                // Un punto no deja el recuadro mas pequeno que el minimo, y un toque fuera sin arrastrar no cambia nada
+                drag(handle('w'), [0.12, 0.5], [2, 0.5]); out.min = box();
+                drag(layer, [0.02, 0.02]); out.tap = box();
+                incDocZoom(1); incDocRotate(1); out.lockedWhileCropping = [incDocZoomLevel, receiptSrc.inc.rot];
+                // Dibujar el recuadro sobre la boleta, arrastrando desde fuera del que habia, y afinar una esquina
+                drag(layer, [0.2, 0.1], [0.75, 0.7]); out.drawn = box();
+                drag(handle('nw'), [0.2, 0.1], [0.25, 0.15]); out.resized = box();
+                // Cancelar no toca la foto
+                el('idv-crop-tools').querySelector('button[onclick="incDocCropCancel()"]').click();
+                out.canceled = { crop: incDocCrop, layer: hidden('idv-crop'), tools: !hidden('idv-tools'), sizes: sizes() };
+                // Recortar de verdad
+                incDocCropStart(); drag(layer, [0.2, 0.1], [0.75, 0.7]); drag(handle('nw'), [0.2, 0.1], [0.25, 0.15]);
+                el('idv-crop-tools').querySelector('button[onclick="incDocCropApply()"]').click();
+                await wait(400);
+                out.applied = { crop: incDocCrop, layer: hidden('idv-crop'), tools: !hidden('idv-tools'), sizes: sizes() };
+                // La boleta recortada es blanca hasta sus orillas (ya no trae el fondo gris)
+                const probe = document.createElement('canvas'); probe.width = el('idv-img').naturalWidth; probe.height = el('idv-img').naturalHeight;
+                const px = probe.getContext('2d'); px.drawImage(el('idv-img'), 0, 0);
+                out.corners = [[4, 4], [probe.width - 5, 4], [4, probe.height - 5], [probe.width - 5, probe.height - 5]].map((p) => px.getImageData(p[0], p[1], 1, 1).data[0] > 235);
+                // Girar la recortada y recortar otra vez; Restablecer vuelve a la foto que se subio
+                incDocRotate(1); await wait(300); out.rotated = sizes();
+                incDocCropStart(); drag(layer, [0.1, 0.1], [0.6, 0.6]); incDocCropApply(); await wait(300); out.again = sizes();
+                incDocReset(); await wait(300); out.reset = sizes();
+                // Cerrar la ventana a medio recorte lo descarta
+                incDocCropStart(); closeModal('modal-inc-doc'); out.closed = [incDocCrop, hidden('idv-crop')];
+                await wait(350);
+                clearReceiptImg('inc'); closeModal('modal-income');
+                await wait(350);
+                return out;
+            })()`);
+            record('la barra de la boleta trae el boton Recortar y, sin recortar, no hay recuadro', crop.before.button && crop.before.layer && crop.before.tools && crop.before.cropTools, JSON.stringify(crop.before));
+            record('Recortar pone el recuadro justo sobre la boleta (entera a la vista) y cambia los botones por Cancelar y Recortar', crop.started.layer && crop.started.tools && crop.started.cropTools && crop.started.zoom === 1 && crop.started.over && JSON.stringify(crop.started.box) === '[0.06,0.06,0.88,0.88]', JSON.stringify(crop.started));
+            record('el recuadro se mueve sin salirse de la boleta', JSON.stringify(crop.moved) === '[0.12,0.12,0.88,0.88]', JSON.stringify(crop.moved));
+            record('un punto no lo deja mas pequeno que el minimo y un toque sin arrastrar no cambia nada', crop.min[2] === 0.1 && crop.min[0] === 0.9 && JSON.stringify(crop.tap) === JSON.stringify(crop.min), JSON.stringify([crop.min, crop.tap]));
+            record('recortando no se acerca ni se gira la boleta', JSON.stringify(crop.lockedWhileCropping) === '[1,0]', JSON.stringify(crop.lockedWhileCropping));
+            record('arrastrando fuera del recuadro se dibuja otro, y una esquina lo afina', JSON.stringify(crop.drawn) === '[0.2,0.1,0.55,0.6]' && JSON.stringify(crop.resized) === '[0.25,0.15,0.5,0.55]', JSON.stringify([crop.drawn, crop.resized]));
+            record('Cancelar deja la foto como estaba', crop.canceled.crop === null && crop.canceled.layer && crop.canceled.tools && JSON.stringify(crop.canceled.sizes.src) === '[1200,1600]' && crop.canceled.sizes.orig === null, JSON.stringify(crop.canceled));
+            record('Recortar deja solo lo elegido en la boleta de la ventana y en la miniatura que se guarda con el pago (800 px como mucho)', crop.applied.crop === null && crop.applied.layer && crop.applied.tools && JSON.stringify(crop.applied.sizes.src) === '[600,880]' && JSON.stringify(crop.applied.sizes.big) === '[600,880]' && JSON.stringify(crop.applied.sizes.thumb) === '[545,800]' && JSON.stringify(crop.applied.sizes.orig) === '[1200,1600]', JSON.stringify(crop.applied));
+            record('la boleta recortada ya no trae el fondo de la foto', crop.corners.every(Boolean), JSON.stringify(crop.corners));
+            record('la recortada se gira y se vuelve a recortar', JSON.stringify(crop.rotated.big) === '[880,600]' && crop.rotated.rot === 1 && JSON.stringify(crop.again.src) === '[440,300]' && crop.again.rot === 0 && JSON.stringify(crop.again.orig) === '[1200,1600]', JSON.stringify([crop.rotated, crop.again]));
+            record('Restablecer vuelve a la foto que se subio, sin giros ni recorte', JSON.stringify(crop.reset.src) === '[1200,1600]' && crop.reset.rot === 0 && crop.reset.orig === null && JSON.stringify(crop.reset.big) === '[1200,1600]' && JSON.stringify(crop.reset.thumb) === '[600,800]', JSON.stringify(crop.reset));
+            record('cerrar la ventana a medio recorte lo descarta', crop.closed[0] === null && crop.closed[1] === true, JSON.stringify(crop.closed));
+            await page.send('Emulation.clearDeviceMetricsOverride');
+        }
+
         console.log('\nCerrar sesion');
         record('sin errores en la consola durante la prueba', page.errors.length === 0, JSON.stringify([...new Set(page.errors)].slice(0, 4)));
         await page.goto(`${BASE}/admin.html`);

@@ -239,6 +239,15 @@
         .code-glow { animation: pulse-glow 2s infinite; }
         /* SISDEL: la X de cerrar de las ventanas, 30 % mas grande (antes 1.125 rem y 1 rem) */
         .sisdel-x-lg { font-size: 1.46rem; }
+        /* SISDEL: recortar la boleta en Verificar comprobante (#idv-crop cubre la boleta; el recuadro oscurece lo que se quita) */
+        #idv-crop { position: absolute; overflow: hidden; touch-action: none; cursor: crosshair; -webkit-user-select: none; user-select: none; }
+        #idv-crop-box { position: absolute; box-sizing: border-box; border: 1.5px solid #fff; box-shadow: 0 0 0 9999px rgba(15, 23, 42, .62); cursor: move; }
+        .idv-h { position: absolute; width: 28px; height: 28px; margin: -14px; }
+        .idv-h::after { content: ''; position: absolute; inset: 9px; background: #fff; border-radius: 2px; box-shadow: 0 0 0 1px rgba(15, 23, 42, .55); }
+        .idv-h[data-h="nw"] { left: 0; top: 0; cursor: nwse-resize; } .idv-h[data-h="se"] { left: 100%; top: 100%; cursor: nwse-resize; }
+        .idv-h[data-h="ne"] { left: 100%; top: 0; cursor: nesw-resize; } .idv-h[data-h="sw"] { left: 0; top: 100%; cursor: nesw-resize; }
+        .idv-h[data-h="n"] { left: 50%; top: 0; cursor: ns-resize; } .idv-h[data-h="s"] { left: 50%; top: 100%; cursor: ns-resize; }
+        .idv-h[data-h="w"] { left: 0; top: 50%; cursor: ew-resize; } .idv-h[data-h="e"] { left: 100%; top: 50%; cursor: ew-resize; }
         .sisdel-x-md { font-size: 1.3rem; }
         /* SISDEL: el formulario del residente un 30 % mas grande (ancho, letra y campos); en pantallas angostas queda como antes */
         @media (min-width: 640px) { #modal-resident > div { zoom: 1.3; max-height: calc(92vh / 1.3); } }
@@ -2147,16 +2156,27 @@
             <div class="flex items-start mb-4"><h3 class="text-xl font-bold dark:text-white">Verificar comprobante</h3><button type="button" onclick="closeModal('modal-inc-doc')" class="ml-auto -mr-2 -mt-1 shrink-0 text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 p-2 rounded-lg transition" title="Cerrar" aria-label="Cerrar"><i class="fas fa-times sisdel-x-lg"></i></button></div>
             <div class="lg:flex lg:items-start lg:gap-6">
                 <div class="lg:w-[54%] lg:shrink-0 mb-4 lg:mb-0">
-                    <div id="idv-view" class="flex h-[38vh] lg:h-[66vh] overflow-auto rounded-xl border border-slate-200 dark:border-slate-600 bg-slate-100 dark:bg-slate-900/40">
+                    <div id="idv-view" class="relative flex h-[38vh] lg:h-[66vh] overflow-auto rounded-xl border border-slate-200 dark:border-slate-600 bg-slate-100 dark:bg-slate-900/40">
                         <img id="idv-img" alt="Comprobante de pago" onclick="incDocZoom(0)" class="m-auto block cursor-zoom-in" style="max-width:100%;max-height:100%">
+                        <!-- SISDEL: recortar la boleta (pedido del usuario el 2026-12-04). La capa cubre la boleta y el recuadro es lo que se
+                             conserva: se mueve, se cambia de tamano por sus ocho puntos o se dibuja otro arrastrando fuera de el -->
+                        <div id="idv-crop" class="hidden" onpointerdown="incDocCropDown(event)" onpointermove="incDocCropMove(event)" onpointerup="incDocCropUp(event)" onpointercancel="incDocCropUp(event)">
+                            <div id="idv-crop-box"><span class="idv-h" data-h="nw"></span><span class="idv-h" data-h="n"></span><span class="idv-h" data-h="ne"></span><span class="idv-h" data-h="e"></span><span class="idv-h" data-h="se"></span><span class="idv-h" data-h="s"></span><span class="idv-h" data-h="sw"></span><span class="idv-h" data-h="w"></span></div>
+                        </div>
                     </div>
-                    <div class="mt-2 flex items-center gap-2">
-                        <button type="button" onclick="incDocRotate(-1)" title="Girar a la izquierda" aria-label="Girar a la izquierda" class="w-10 h-10 rounded-lg border border-slate-200 dark:border-slate-600 bg-white dark:bg-slate-700 text-slate-600 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-600 transition"><i class="fas fa-undo"></i></button>
-                        <button type="button" onclick="incDocRotate(1)" title="Girar a la derecha" aria-label="Girar a la derecha" class="w-10 h-10 rounded-lg border border-slate-200 dark:border-slate-600 bg-white dark:bg-slate-700 text-slate-600 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-600 transition"><i class="fas fa-redo"></i></button>
-                        <button type="button" onclick="incDocZoom(-1)" title="Alejar" aria-label="Alejar" class="w-10 h-10 rounded-lg border border-slate-200 dark:border-slate-600 bg-white dark:bg-slate-700 text-slate-600 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-600 transition"><i class="fas fa-search-minus"></i></button>
-                        <button type="button" onclick="incDocZoom(1)" title="Acercar" aria-label="Acercar" class="w-10 h-10 rounded-lg border border-slate-200 dark:border-slate-600 bg-white dark:bg-slate-700 text-slate-600 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-600 transition"><i class="fas fa-search-plus"></i></button>
-                        <button type="button" onclick="incDocReset()" class="ml-auto px-3 h-10 rounded-lg border border-slate-200 dark:border-slate-600 bg-white dark:bg-slate-700 text-sm font-semibold text-slate-600 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-600 transition">Restablecer</button>
+                    <div id="idv-tools" class="mt-2 flex flex-wrap items-center gap-2">
+                        <button type="button" onclick="incDocRotate(-1)" title="Girar a la izquierda" aria-label="Girar a la izquierda" class="w-10 h-10 shrink-0 rounded-lg border border-slate-200 dark:border-slate-600 bg-white dark:bg-slate-700 text-slate-600 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-600 transition"><i class="fas fa-undo"></i></button>
+                        <button type="button" onclick="incDocRotate(1)" title="Girar a la derecha" aria-label="Girar a la derecha" class="w-10 h-10 shrink-0 rounded-lg border border-slate-200 dark:border-slate-600 bg-white dark:bg-slate-700 text-slate-600 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-600 transition"><i class="fas fa-redo"></i></button>
+                        <button type="button" onclick="incDocZoom(-1)" title="Alejar" aria-label="Alejar" class="w-10 h-10 shrink-0 rounded-lg border border-slate-200 dark:border-slate-600 bg-white dark:bg-slate-700 text-slate-600 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-600 transition"><i class="fas fa-search-minus"></i></button>
+                        <button type="button" onclick="incDocZoom(1)" title="Acercar" aria-label="Acercar" class="w-10 h-10 shrink-0 rounded-lg border border-slate-200 dark:border-slate-600 bg-white dark:bg-slate-700 text-slate-600 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-600 transition"><i class="fas fa-search-plus"></i></button>
+                        <button type="button" onclick="incDocCropStart()" title="Recortar" aria-label="Recortar" class="w-10 h-10 shrink-0 rounded-lg border border-slate-200 dark:border-slate-600 bg-white dark:bg-slate-700 text-slate-600 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-600 transition"><i class="fas fa-crop-alt"></i></button>
+                        <button type="button" onclick="incDocReset()" title="Volver a la foto original, sin giros ni recorte" class="ml-auto px-3 h-10 rounded-lg border border-slate-200 dark:border-slate-600 bg-white dark:bg-slate-700 text-sm font-semibold text-slate-600 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-600 transition">Restablecer</button>
                         <button type="button" onclick="removeIncDoc()" class="px-3 h-10 rounded-lg text-sm font-semibold text-rose-600 dark:text-rose-300 hover:bg-rose-50 dark:hover:bg-slate-700 transition">Quitar</button>
+                    </div>
+                    <div id="idv-crop-tools" class="hidden mt-2 flex flex-wrap items-center justify-end gap-2">
+                        <p class="w-full sm:w-auto sm:flex-1 min-w-0 text-xs text-slate-500 dark:text-slate-400 leading-snug">Arrastre el recuadro o sus puntos hasta dejar solo la boleta.</p>
+                        <button type="button" onclick="incDocCropCancel()" class="px-3 h-10 rounded-lg border border-slate-200 dark:border-slate-600 bg-white dark:bg-slate-700 text-sm font-semibold text-slate-600 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-600 transition">Cancelar</button>
+                        <button type="button" onclick="incDocCropApply()" class="px-4 h-10 rounded-lg bg-slate-900 hover:bg-slate-700 text-white dark:bg-slate-100 dark:hover:bg-white dark:text-slate-900 text-sm font-semibold transition"><i class="fas fa-crop-alt mr-2 text-xs"></i>Recortar</button>
                     </div>
                 </div>
                 <div class="lg:flex-1 lg:min-w-0">
@@ -15397,7 +15417,7 @@
         function closeModal(id) {
             // SISDEL: el editor del presupuesto no se cierra con cambios sin guardar sin preguntar
             if (id === 'modal-budget-edit') { if (!budCanClose()) return; budEdit = null; }
-            if (id === 'modal-inc-doc') paintIncDocSummary();   // SISDEL: verificado, o el aviso de que falta verificar
+            if (id === 'modal-inc-doc') { paintIncDocSummary(); incDocCrop = null; paintIncDocCrop(); }   // SISDEL: verificado, o el aviso de que falta verificar; un recorte a medias se descarta
             if (id === 'modal-fel' && !felClosing()) return;   // SISDEL: el documento de la SAT no se cierra a medio certificar
             document.getElementById(id).classList.add('opacity-0');
             setTimeout(() => { document.getElementById(id).classList.add('hidden-section'); const f = document.getElementById(id).querySelector('form'); if (f) f.reset(); }, 300);
@@ -15414,6 +15434,8 @@
         // la boleta de la ventana Verificar comprobante se pinta mas nitida (hasta 1600 px) y esa copia NO se guarda.
         var receiptSrc = {};
         var incDocZoomLevel = 1;
+        var incDocCrop = null;       // recortando la boleta: { x, y, w, h } en fracciones de la boleta tal como se ve (ya girada); null = no
+        var incDocCropDrag = null;   // el arrastre en curso sobre el recuadro
         var incDocInfo = null;   // lo confirmado al verificar la boleta del Ingreso: { amount, bank, ref, date, dateApplied }
         function previewReceiptImg(input, prefix) {
             const file = input.files[0];
@@ -15431,8 +15453,9 @@
             };
             reader.readAsDataURL(file);
         }
-        // La foto ya girada (rot: cuartos de vuelta a la derecha), reducida a maxDim y comprimida
-        function receiptDataUrl(src, maxDim, quality) {
+        // La foto ya girada (rot: cuartos de vuelta a la derecha) y reducida a maxDim, en un canvas. src.img es la foto que se
+        // subio o, despues de recortar, el canvas con el recorte (incDocCropApply)
+        function receiptCanvas(src, maxDim) {
             const img = src.img, turns = ((src.rot % 4) + 4) % 4, side = turns % 2 === 1;
             let w = img.width, h = img.height;
             if (w > maxDim || h > maxDim) {
@@ -15447,8 +15470,10 @@
             ctx.translate(canvas.width / 2, canvas.height / 2);
             ctx.rotate(turns * Math.PI / 2);
             ctx.drawImage(img, -w / 2, -h / 2, w, h);
-            return canvas.toDataURL('image/jpeg', quality);
+            return canvas;
         }
+        // Lo mismo, comprimida en JPEG
+        function receiptDataUrl(src, maxDim, quality) { return receiptCanvas(src, maxDim).toDataURL('image/jpeg', quality); }
         function renderReceipt(prefix) {
             const src = receiptSrc[prefix];
             if (!src) return;
@@ -15464,7 +15489,7 @@
             const fileInput = document.getElementById(prefix + '-receipt-img');
             if (fileInput) fileInput.value = '';
             delete receiptSrc[prefix];
-            if (prefix === 'inc') { const big = document.getElementById('idv-img'); if (big) big.removeAttribute('src'); incDocZoomLevel = 1; incDocInfo = null; paintIncDocSummary(); }
+            if (prefix === 'inc') { const big = document.getElementById('idv-img'); if (big) big.removeAttribute('src'); incDocZoomLevel = 1; incDocInfo = null; incDocCrop = null; paintIncDocCrop(); paintIncDocSummary(); }
         }
 
         // ─── SISDEL: verificar el comprobante del Ingreso (#modal-inc-doc) ───────────────────────────────────────
@@ -15520,6 +15545,7 @@
             el('idv-bank-other').value = bank.other ? info.bank : '';
             el('idv-bank-hint').classList.toggle('hidden', bank.registered);
             incDocZoomLevel = 1;
+            incDocCrop = null; paintIncDocCrop();
             openModal('modal-inc-doc');
             paintIncDocVerify();
             setTimeout(() => { paintIncDocZoom(); if (window.matchMedia && window.matchMedia('(pointer: fine)').matches && !el('idv-amount').value) el('idv-amount').focus(); }, 60);
@@ -15602,6 +15628,7 @@
             img.classList.toggle('cursor-zoom-in', z <= 1); img.classList.toggle('cursor-zoom-out', z > 1);
         }
         function incDocZoom(step) {
+            if (incDocCrop) return;   // recortando, la boleta se queda entera a la vista
             const levels = [1, 1.5, 2, 3];
             const i = Math.max(0, levels.indexOf(incDocZoomLevel));
             incDocZoomLevel = step === 0 ? (incDocZoomLevel > 1 ? 1 : 2) : levels[Math.min(levels.length - 1, Math.max(0, i + step))];
@@ -15609,19 +15636,116 @@
         }
         function incDocRotate(dir) {
             const src = receiptSrc.inc;
-            if (!src) return;
+            if (!src || incDocCrop) return;
             src.rot = (((src.rot + dir) % 4) + 4) % 4;
             const img = document.getElementById('idv-img');
             if (img) img.onload = () => { img.onload = null; paintIncDocZoom(); };
             renderReceipt('inc');   // tambien gira la que se guarda con el pago
         }
+        // Restablecer: la foto como se subio (sin giros ni recorte) y entera a la vista
         function incDocReset() {
             const src = receiptSrc.inc;
             incDocZoomLevel = 1;
-            if (src && src.rot) { src.rot = 0; const img = document.getElementById('idv-img'); if (img) img.onload = () => { img.onload = null; paintIncDocZoom(); }; renderReceipt('inc'); }
+            incDocCrop = null; paintIncDocCrop();
+            if (src && (src.rot || src.orig)) {
+                if (src.orig) { src.img = src.orig; delete src.orig; }
+                src.rot = 0;
+                const img = document.getElementById('idv-img'); if (img) img.onload = () => { img.onload = null; paintIncDocZoom(); };
+                renderReceipt('inc');
+            }
             else paintIncDocZoom();
         }
-        window.addEventListener('resize', () => { if (receiptSrc.inc) paintIncDocZoom(); });
+        window.addEventListener('resize', () => { if (receiptSrc.inc) { paintIncDocZoom(); paintIncDocCrop(); } });
+
+        // ─── SISDEL: recortar la boleta (pedido del usuario el 2026-12-04: "agrega para poder recortar la imagen") ───────────
+        // "Recortar" pone un recuadro sobre la boleta (entera a la vista): se mueve, se cambia de tamano por sus ocho puntos o
+        // se dibuja otro arrastrando fuera de el. Al aplicar, la foto de trabajo pasa a ser el recorte (un canvas, sin volver a
+        // comprimir: hasta 3200 px de la foto ya girada) y de ahi salen la boleta de esta ventana y la miniatura que se guarda
+        // con el pago; se puede girar y volver a recortar. La foto que se subio queda en src.orig para Restablecer.
+        var INC_DOC_CROP_MIN = 0.1;   // lado minimo del recuadro, en fraccion de la boleta
+        function incDocCropStart() {
+            if (!receiptSrc.inc) return;
+            incDocZoomLevel = 1; paintIncDocZoom();
+            incDocCrop = { x: 0.06, y: 0.06, w: 0.88, h: 0.88 };
+            incDocCropDrag = null;
+            paintIncDocCrop();
+        }
+        function incDocCropCancel() { incDocCrop = null; incDocCropDrag = null; paintIncDocCrop(); }
+        // La capa se pone justo encima de la boleta y el recuadro en su lugar; fuera del recorte vuelven los botones de siempre
+        function paintIncDocCrop() {
+            const el = (id) => document.getElementById(id);
+            const layer = el('idv-crop'), box = el('idv-crop-box'), img = el('idv-img');
+            if (!layer || !box || !img) return;
+            const on = !!incDocCrop && !!receiptSrc.inc;
+            layer.classList.toggle('hidden', !on);
+            el('idv-tools').classList.toggle('hidden', on);
+            el('idv-crop-tools').classList.toggle('hidden', !on);
+            if (!on) return;
+            // Con decimales (offsetLeft redondea): la boleta va centrada y suele caer en medio pixel
+            const view = el('idv-view'), v = view.getBoundingClientRect(), i = img.getBoundingClientRect();
+            layer.style.left = (i.left - v.left - view.clientLeft + view.scrollLeft) + 'px'; layer.style.top = (i.top - v.top - view.clientTop + view.scrollTop) + 'px';
+            layer.style.width = i.width + 'px'; layer.style.height = i.height + 'px';
+            const c = incDocCrop, pct = (v) => (v * 100).toFixed(3) + '%';
+            box.style.left = pct(c.x); box.style.top = pct(c.y); box.style.width = pct(c.w); box.style.height = pct(c.h);
+        }
+        // El recuadro que resulta de un arrastre: drag = { mode, px, py, start } y (px, py) = donde va el puntero, en fracciones.
+        // mode: 'move' (todo el recuadro), 'new' (otro recuadro desde donde se empezo) o los lados que mueve un punto (n, se...)
+        function incDocCropRect(drag, px, py) {
+            const lim = (v) => Math.min(1, Math.max(0, v)), s = drag.start, min = INC_DOC_CROP_MIN;
+            if (drag.mode === 'move') return { x: Math.min(1 - s.w, Math.max(0, s.x + px - drag.px)), y: Math.min(1 - s.h, Math.max(0, s.y + py - drag.py)), w: s.w, h: s.h };
+            if (drag.mode === 'new') {
+                const x1 = lim(drag.px), y1 = lim(drag.py), x2 = lim(px), y2 = lim(py);
+                return { x: Math.min(x1, x2), y: Math.min(y1, y2), w: Math.abs(x2 - x1), h: Math.abs(y2 - y1) };
+            }
+            let l = s.x, t = s.y, r = s.x + s.w, b = s.y + s.h;
+            if (drag.mode.indexOf('w') >= 0) l = Math.min(r - min, lim(s.x + px - drag.px));
+            if (drag.mode.indexOf('e') >= 0) r = Math.max(l + min, lim(s.x + s.w + px - drag.px));
+            if (drag.mode.indexOf('n') >= 0) t = Math.min(b - min, lim(s.y + py - drag.py));
+            if (drag.mode.indexOf('s') >= 0) b = Math.max(t + min, lim(s.y + s.h + py - drag.py));
+            return { x: l, y: t, w: r - l, h: b - t };
+        }
+        function incDocCropPoint(ev) {
+            const r = document.getElementById('idv-crop').getBoundingClientRect();
+            return r.width && r.height ? { px: (ev.clientX - r.left) / r.width, py: (ev.clientY - r.top) / r.height } : null;
+        }
+        function incDocCropDown(ev) {
+            const at = incDocCrop ? incDocCropPoint(ev) : null;
+            if (!at) return;
+            ev.preventDefault();
+            const target = ev.target, handle = target && target.dataset ? target.dataset.h : '';
+            incDocCropDrag = { mode: handle || (target && target.id === 'idv-crop-box' ? 'move' : 'new'), px: at.px, py: at.py, start: { x: incDocCrop.x, y: incDocCrop.y, w: incDocCrop.w, h: incDocCrop.h } };
+            try { document.getElementById('idv-crop').setPointerCapture(ev.pointerId); } catch (e) { /* sin captura el arrastre sigue mientras el puntero este sobre la boleta */ }
+        }
+        function incDocCropMove(ev) {
+            const at = incDocCrop && incDocCropDrag ? incDocCropPoint(ev) : null;
+            if (!at) return;
+            ev.preventDefault();
+            incDocCrop = incDocCropRect(incDocCropDrag, at.px, at.py);
+            paintIncDocCrop();
+        }
+        function incDocCropUp() {
+            const drag = incDocCropDrag;
+            incDocCropDrag = null;
+            // Un recuadro nuevo demasiado pequeno (un toque sin arrastrar) no cuenta: vuelve el que habia
+            if (drag && drag.mode === 'new' && incDocCrop && (incDocCrop.w < INC_DOC_CROP_MIN || incDocCrop.h < INC_DOC_CROP_MIN)) { incDocCrop = drag.start; paintIncDocCrop(); }
+        }
+        function incDocCropApply() {
+            const src = receiptSrc.inc, c = incDocCrop;
+            if (!src || !c) return;
+            const full = receiptCanvas(src, 3200);   // la boleta tal como se ve (ya girada)
+            const sx = Math.min(full.width - 1, Math.max(0, Math.round(c.x * full.width))), sy = Math.min(full.height - 1, Math.max(0, Math.round(c.y * full.height)));
+            const sw = Math.max(1, Math.min(full.width - sx, Math.round(c.w * full.width))), sh = Math.max(1, Math.min(full.height - sy, Math.round(c.h * full.height)));
+            const cut = document.createElement('canvas');
+            cut.width = sw; cut.height = sh;
+            cut.getContext('2d').drawImage(full, sx, sy, sw, sh, 0, 0, sw, sh);
+            if (!src.orig) src.orig = src.img;   // la foto que se subio, para Restablecer
+            src.img = cut; src.rot = 0;
+            incDocCrop = null; incDocCropDrag = null; incDocZoomLevel = 1;
+            paintIncDocCrop();
+            const img = document.getElementById('idv-img');
+            if (img) img.onload = () => { img.onload = null; paintIncDocZoom(); };
+            renderReceipt('inc');   // tambien recorta la que se guarda con el pago
+        }
 
         function viewReceiptImage(txId) {
             const txs = Store.get('transactions');

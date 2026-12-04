@@ -12,7 +12,7 @@
 const SisdelFacturacion = (() => {
     const DOCS = {
         FACT: { label: 'Factura', hint: 'Con IVA incluido (régimen general). Frase de ISR según el régimen del emisor, p. ej. 1-1 o 1-2.' },
-        RECI: { label: 'Recibo', hint: 'Sin IVA. Cuotas a asociaciones: 4-5 (exenta del IVA, art. 7 núm. 10).' },
+        RECI: { label: 'Recibo', hint: 'Sin IVA. Cuotas a asociaciones: 4-5 (exenta del IVA, art. 7 núm. 10) y 8-4 (exenta del ISR, entes no lucrativos).' },
         RDON: { label: 'Recibo por donación', hint: 'Sin IVA. Entes no lucrativos: 8-4 (exenta del ISR) y 4-4 (donaciones, art. 7 núm. 9). Exige el tipo de personería.' }
     };
     const ENV_LABEL = { test: 'Pruebas', prod: 'Producción', simulado: 'Simulado' };

@@ -22,7 +22,8 @@
     const IVA_RATE = 0.12;
 
     // Texto de cada frase (tipo-escenario del catalogo de la SAT). Solo las comprobadas; una que no este aqui se imprime
-    // por su codigo. 8-4 y 4-4 se copiaron de un recibo por donacion emitido en la Agencia Virtual.
+    // por su codigo. 8-4 y 4-4 se copiaron de un recibo por donacion emitido en la Agencia Virtual; 4-5, de las leyendas
+    // de un recibo de la Agencia Virtual que mando la contadora (2026-12-04).
     const PHRASES = {
         '1-1': 'Sujeto a pagos trimestrales ISR',
         '1-2': 'Sujeto a retención definitiva ISR',
@@ -30,7 +31,7 @@
         '2-1': 'Agente de Retención del IVA',
         '3-1': 'No genera derecho a crédito fiscal',
         '4-4': 'Aportes y donaciones. Exenta del IVA (art. 7 núm. 9 Ley del IVA)',
-        '4-5': 'Pagos por el derecho de ser miembro y cuotas periódicas a asociaciones. Exenta del IVA (art. 7 núm. 10 Ley del IVA)',
+        '4-5': 'Cuotas periódicas a asociaciones o instituciones sociales. Exenta del IVA (art. 7 núm. 10 Ley del IVA)',
         '8-4': 'Exenciones Rentas de Actividades Lucrativas entes no lucrativos. Exenta del ISR (art. 11 núm. 1 Ley de Actualización Tributaria)'
     };
     const phraseText = (p) => PHRASES[`${p.tipo}-${p.escenario}`] || `Frase ${p.tipo}, escenario ${p.escenario} del catálogo de la SAT`;

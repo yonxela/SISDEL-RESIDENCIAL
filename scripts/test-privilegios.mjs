@@ -1611,6 +1611,26 @@ console.log('\nRecordatorios por WhatsApp a todos (servidor)');
         yes('Verificar comprobante: con cuentas registradas en Bancos solo salen esas (sin la lista general ni "Otro...") y una sola ya queda elegida; la lista general queda para el condominio sin cuentas', /if \(own\.length\) \{[\s\S]*?own\.length === 1 \? own\[0\] : ''[\s\S]*?own\.map\(v => opt\(v, picked\)\)\.join\(''\), other: false, registered: true \};\s*\}/.test(ownSrc) && !/optgroup/.test(ownSrc) && /INC_DOC_BANKS\.map\(v => opt\(v, selected\)\)[\s\S]*__otro[\s\S]*registered: false/.test(ownSrc) && /a\.active !== false && !a\.deleted/.test(ownSrc) && /el\('idv-bank-hint'\)\.classList\.toggle\('hidden', bank\.registered\);/.test(oikos) && /id="idv-bank-hint"/.test(oikos));
         yes('Verificar comprobante: quien registra pagos sin "Ver bancos" recibe solo el nombre del banco y el numero de cada cuenta (sin saldos ni movimientos)', /if \(sisdelBanks\(\)\) accounts = bankData\(\)\.accounts;/.test(ownSrc) && /window\.parent\.sisdelBankNames/.test(ownSrc) && /if \(!window\.sisdelBancos && SISDEL\.can\('finanzas\.pagos_registrar'\)\)/.test(namesSrc) && /return \{ id: d\.id, bankName: text\(x\.bankName\), accountNumber: text\(x\.accountNumber\), active: x\.active !== false, openedAt: text\(x\.openedAt\) \};/.test(namesSrc) && !/openingBalance|finanzas_bancos_movs/.test(namesSrc));
     }
+    // El documento de la SAT (FEL con Digifact) desde un pago (pedido del dueno el 2026-12-04)
+    {
+        const finHtml = read('finanzas.html');
+        const bridge = read('finanzas-fel.js');
+        const felSrc = oikos.slice(oikos.indexOf('var felState = null;'), oikos.indexOf('function felPaintDone(body)'));
+        const pdfVersion = (html) => (/<script src="factura-pdf\.js\?v=([0-9a-z]+)"><\/script>/.exec(html) || [])[1];
+        yes('Documento de la SAT desde el pago: finanzas.html arranca el puente SOLO con "Emitir facturas y recibos" (o el Master) y carga el mismo PDF que Facturar',
+            /window\.sisdelFel = null;\s*if \(\(session\.role === 'master' \|\| SISDEL\.can\('facturas\.emitir'\)\) && typeof SisdelFinanzasFel !== 'undefined'\)/.test(finHtml)
+            && !!pdfVersion(finHtml) && pdfVersion(finHtml) === pdfVersion(read('facturar.html')) && /<script src="finanzas-fel\.js\?v=/.test(finHtml));
+        yes('Documento de la SAT desde el pago: el puente no trae credenciales ni arma el documento; certifica el servidor (felIssue) y el Master dice de que condominio',
+            /issue: \(input\) => call\('felIssue', input\)/.test(bridge) && /lookupNit: \(nit\) => call\('felLookupNit', \{ nit \}\)/.test(bridge) && /isMaster \? \{ condominioId: condoId \} : \{\}/.test(bridge)
+            && !/password|username|token/i.test(bridge) && !/\.(set|update|add|delete)\(/.test(bridge.replace(/listeners\.(add|delete)\(/g, '')) && (() => { try { new Function(bridge); return true; } catch (e) { return false; } })());
+        yes('Documento de la SAT desde el pago: Recibo por defecto, desde Q2,500 pide el NIT, el total es el del pago, un pago = un documento y nada se emite sin pulsar Emitir y aceptar',
+            /st\.docType = types\.indexOf\('RECI'\) >= 0 \? 'RECI' : types\[0\];/.test(felSrc)
+            && /if \(st\.buyer\.kind === 'CF' && \(parseFloat\(st\.tx\.amount\) \|\| 0\) >= SisdelRecibo\.CF_LIMIT\) st\.buyer\.kind = 'NIT';/.test(felSrc)
+            && /tiene que ser el del pago/.test(felSrc) && /requestId: SisdelRecibo\.requestId\(st\.txId, st\.found \? st\.found\.attempt : 1\)/.test(felSrc)
+            && /if \(!confirm\(ask\)\) return;\s*const input = \{/.test(felSrc) && (oikos.match(/felSubmit\(/g) || []).length === 2 && /onclick="felSubmit\(\)"/.test(felSrc)
+            && /function felUsable\(\) \{ const api = felApi\(\); return !!\(api && typeof SisdelRecibo !== 'undefined' && api\.usable\(\)\); \}/.test(felSrc)
+            && /<div id="modal-fel"/.test(oikos) && /<script src="\.\/sisdel-recibo\.js\?v=/.test(oikos));
+    }
     // El Estado de cuenta siempre en el tema claro (pedido del usuario el 2026-12-04)
     yes('Estado de cuenta en el tema claro: el modo oscuro de Tailwind no entra en una ventana .oikos-claro (sin sumar especificidad) y la ventana la lleva; sus campos tambien claros', /darkMode: \['variant', '&:is\(\.dark \*\):where\(:not\(\.oikos-claro, \.oikos-claro \*\)\)'\]/.test(oikos) && /<div id="modal-estado-cuenta" class="oikos-claro /.test(oikos) && /\.dark #modal-estado-cuenta select, \.dark #modal-estado-cuenta textarea \{ background-color: #ffffff !important;/.test(oikos) && (oikos.match(/class="[^"]*\boikos-claro\b/g) || []).length === 1);
     yes('en el chat Enter envia (tambien el del teclado numerico), Mayus+Enter no, ni al componer una letra; la caja se vacia al enviar y vuelve si falla', /event\.key === 'Enter'/.test(chatKeySrc) && /NumpadEnter/.test(chatKeySrc) && /event\.keyCode === 13/.test(chatKeySrc) && /event\.shiftKey \|\| event\.isComposing \|\| event\.keyCode === 229/.test(chatKeySrc) && /input\.value = '';\s*if \(file\) \{ window\.__chatFile = null; paintChatFile\(\); \}\s*const restore/.test(chatKeySrc) && /Se está enviando el mensaje anterior/.test(chatKeySrc) && /onkeydown="chatInputKey\(event\)"/.test(oikos));

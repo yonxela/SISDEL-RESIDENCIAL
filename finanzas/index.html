@@ -21,6 +21,8 @@
     <script src="./sisdel-mora.js?v=20261120a"></script>
     <!-- SISDEL: meses pendientes en el pago (que se marca, cuanto suma y su descripcion) -->
     <script src="./sisdel-pago.js?v=20261204b"></script>
+    <!-- SISDEL: las lineas del recibo de la SAT de un pago (que cuotas cubrio, la mora como "Gastos administrativos") -->
+    <script src="./sisdel-recibo.js?v=20261204a"></script>
     <!-- SISDEL: calculos de los reportes (ingresos, egresos y saldo por mes) y su paso a Excel y WhatsApp con el modulo de
          reportes de SISDEL (reportes-export.js, el mismo del panel Reportes) -->
     <script src="./sisdel-reportes.js?v=20261204a"></script>
@@ -2162,7 +2164,7 @@
                             <input type="number" step="0.01" min="0.01" id="idv-amount" oninput="paintIncDocVerify()" placeholder="0.00" class="w-full px-3 py-2 bg-slate-50 dark:bg-slate-700 dark:text-white border border-slate-200 dark:border-slate-600 rounded-lg text-lg font-bold outline-none focus:ring-2 focus:ring-blue-500">
                         </div>
                         <div class="px-4 py-3">
-                            <label for="idv-bank" class="flex items-center text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1">Banco<i id="idv-ok-bank" class="fas fa-check-circle ml-auto text-slate-300 dark:text-slate-600"></i></label>
+                            <label for="idv-bank" class="flex items-center text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1">Cuenta destino<span class="font-normal text-slate-400 dark:text-slate-500 ml-1">· donde entró el dinero</span><i id="idv-ok-bank" class="fas fa-check-circle ml-auto text-slate-300 dark:text-slate-600"></i></label>
                             <select id="idv-bank" onchange="paintIncDocVerify()" class="w-full px-3 py-2 bg-slate-50 dark:bg-slate-700 dark:text-white border border-slate-200 dark:border-slate-600 rounded-lg font-semibold outline-none focus:ring-2 focus:ring-blue-500 cursor-pointer"></select>
                             <input type="text" id="idv-bank-other" maxlength="80" oninput="paintIncDocVerify()" placeholder="Nombre del banco" class="hidden mt-2 w-full px-3 py-2 bg-slate-50 dark:bg-slate-700 dark:text-white border border-slate-200 dark:border-slate-600 rounded-lg outline-none focus:ring-2 focus:ring-blue-500">
                             <p id="idv-bank-hint" class="hidden text-[11px] text-slate-400 dark:text-slate-500 mt-1">Registre las cuentas del condominio en Bancos y aquí saldrán solo esas.</p>
@@ -2588,12 +2590,15 @@
     <!-- VOUCHER OPTIONS (Imprimir / Descargar) — aparece tras registrar
          un ingreso/egreso o al clickear el botón de comprobante en la lista.
          Reemplaza la auto-descarga del PDF que hacía generateVoucher antes. -->
+    <!-- SISDEL (2026-12-04, pedido del dueno: "que se vea mas formal, se ve muy colorido e informal"): un solo color fuerte (el boton
+         principal de cada bloque, oscuro) y lo demas en botones neutros con borde; tres bloques con el mismo titulo pequeno
+         (Comprobante, Documento de la SAT, Estado de cuenta). Los id, las clases que usa el bloqueo y los onclick no cambiaron. -->
     <div id="modal-voucher-options" class="fixed inset-0 z-[60] flex items-center justify-center glass-overlay hidden-section opacity-0" onclick="if(event.target===this){closeModal('modal-voucher-options')}">
-        <div class="bg-white dark:bg-slate-800 rounded-2xl shadow-2xl w-full max-w-md p-7 border-t-4 border-indigo-500">
-            <div class="flex items-start justify-between mb-5">
+        <div class="bg-white dark:bg-slate-800 rounded-2xl shadow-2xl w-full max-w-md p-7 border border-slate-200 dark:border-slate-700">
+            <div class="flex items-start justify-between mb-6">
                 <div class="flex items-start space-x-3">
-                    <div class="w-11 h-11 rounded-full bg-indigo-100 dark:bg-indigo-900/50 flex items-center justify-center flex-shrink-0">
-                        <i class="fas fa-file-invoice text-indigo-600 dark:text-indigo-400 text-lg"></i>
+                    <div class="w-11 h-11 rounded-xl bg-slate-100 dark:bg-slate-700 flex items-center justify-center flex-shrink-0">
+                        <i class="fas fa-file-invoice text-slate-600 dark:text-slate-300 text-lg"></i>
                     </div>
                     <div>
                         <h3 class="text-base font-bold text-slate-800 dark:text-white" id="voucher-opts-title">Comprobante</h3>
@@ -2604,35 +2609,40 @@
                     <i class="fas fa-times sisdel-x-md"></i>
                 </button>
             </div>
-            <p class="text-sm text-slate-600 dark:text-slate-300 mb-5">
-                Elija qué hacer con el comprobante: imprimirlo directamente o guardar el PDF en su equipo.
-            </p>
-            <div class="flex space-x-3">
-                <button id="btn-voucher-print" onclick="printVoucher()" class="flex-1 px-4 py-3 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg font-bold transition shadow flex items-center justify-center">
-                    <i class="fas fa-print mr-2"></i>Imprimir
+            <p class="text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-2">Comprobante</p>
+            <div class="grid grid-cols-2 gap-2">
+                <button id="btn-voucher-print" onclick="printVoucher()" class="px-4 py-2.5 rounded-lg text-sm font-semibold flex items-center justify-center gap-2 transition bg-slate-900 hover:bg-slate-700 text-white dark:bg-slate-100 dark:hover:bg-white dark:text-slate-900">
+                    <i class="fas fa-print"></i>Imprimir
                 </button>
-                <button id="btn-voucher-download" onclick="downloadVoucher()" class="flex-1 px-4 py-3 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg font-bold transition shadow flex items-center justify-center">
-                    <i class="fas fa-download mr-2"></i>Descargar PDF
+                <button id="btn-voucher-download" onclick="downloadVoucher()" class="px-4 py-2.5 rounded-lg text-sm font-semibold flex items-center justify-center gap-2 transition bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 dark:bg-slate-800 dark:hover:bg-slate-700 dark:text-slate-100 dark:border-slate-600">
+                    <i class="fas fa-download"></i>Descargar PDF
                 </button>
             </div>
             <!-- SISDEL (2026-12-04): el comprobante de un pago de un residente tambien se le manda por WhatsApp (en el celular se comparte el
                  PDF; en la computadora se descarga y se abre su chat con el mensaje, para adjuntarlo con el clip) -->
-            <button id="btn-voucher-whatsapp" onclick="shareVoucherWhatsApp()" class="hidden w-full mt-3 px-4 py-3 bg-[#25D366] hover:bg-[#1ebe5d] text-white rounded-lg font-bold transition shadow flex items-center justify-center">
-                <i class="fab fa-whatsapp mr-2 text-lg"></i>Enviar por WhatsApp al residente
+            <button id="btn-voucher-whatsapp" onclick="shareVoucherWhatsApp()" class="hidden w-full mt-2 px-4 py-2.5 rounded-lg text-sm font-semibold flex items-center justify-center gap-2 transition bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 dark:bg-slate-800 dark:hover:bg-slate-700 dark:text-slate-100 dark:border-slate-600">
+                <i class="fab fa-whatsapp text-base text-[#25D366]"></i>Enviar por WhatsApp al residente
             </button>
+            <!-- SISDEL (2026-12-04): el documento de la SAT de este pago (FEL con Digifact): emitirlo o, si ya existe, verlo. Solo en un
+                 pago en dinero, con la conexion cargada y el privilegio de emitir (felUsable); lo pinta paintVoucherFel -->
+            <div id="voucher-fel" class="hidden mt-5 pt-4 border-t border-slate-200 dark:border-slate-700">
+                <p class="text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-0.5">Documento de la SAT</p>
+                <p class="text-xs text-slate-500 dark:text-slate-400 mb-2" id="voucher-fel-status"></p>
+                <button type="button" id="btn-voucher-fel" onclick="openVoucherFel()" class="w-full px-4 py-2.5 rounded-lg text-sm font-semibold flex items-center justify-center gap-2 transition bg-slate-900 hover:bg-slate-700 text-white dark:bg-slate-100 dark:hover:bg-white dark:text-slate-900"><i class="fas fa-file-invoice"></i><span id="btn-voucher-fel-text">Emitir recibo de la SAT</span></button>
+            </div>
             <!-- SISDEL: el estado de cuenta del residente de este pago (ya lo incluye): las mismas cuatro salidas del boton
                  "Estado de cuenta" del Ingreso (ecQuick*). Solo en pagos de un residente que existe (openVoucherOptions) -->
             <div id="voucher-ec" class="ec-quick hidden mt-5 pt-4 border-t border-slate-200 dark:border-slate-700">
-                <p class="text-xs font-bold uppercase text-slate-400 mb-0.5"><i class="fas fa-file-invoice-dollar mr-1"></i>Estado de cuenta, ya con este pago</p>
+                <p class="text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-0.5">Estado de cuenta, ya con este pago</p>
                 <p class="text-xs text-slate-500 dark:text-slate-400 mb-2 truncate" id="voucher-ec-who"></p>
                 <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                    <button type="button" onclick="ecQuickView('voucher')" class="px-1 py-2 rounded-lg text-xs font-bold whitespace-nowrap flex items-center justify-center gap-1 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 dark:bg-indigo-900/30 dark:hover:bg-indigo-900/50 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 transition"><i class="fas fa-eye"></i>Mostrar</button>
-                    <button type="button" onclick="ecQuickWhatsApp('voucher')" class="px-1 py-2 rounded-lg text-xs font-bold whitespace-nowrap flex items-center justify-center gap-1 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:hover:bg-emerald-900/50 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 transition"><i class="fab fa-whatsapp"></i>WhatsApp</button>
-                    <button type="button" onclick="ecQuickPrint('voucher')" class="px-1 py-2 rounded-lg text-xs font-bold whitespace-nowrap flex items-center justify-center gap-1 bg-slate-100 hover:bg-slate-200 text-slate-700 dark:bg-slate-700 dark:hover:bg-slate-600 dark:text-slate-100 border border-slate-200 dark:border-slate-600 transition"><i class="fas fa-print"></i>Imprimir</button>
-                    <button type="button" onclick="ecQuickPDF('voucher')" class="px-1 py-2 rounded-lg text-xs font-bold whitespace-nowrap flex items-center justify-center gap-1 bg-rose-50 hover:bg-rose-100 text-rose-700 dark:bg-rose-900/30 dark:hover:bg-rose-900/50 dark:text-rose-300 border border-rose-200 dark:border-rose-800 transition"><i class="fas fa-file-pdf"></i>PDF</button>
+                    <button type="button" onclick="ecQuickView('voucher')" class="px-1 py-2 rounded-lg text-xs font-semibold whitespace-nowrap flex items-center justify-center gap-1.5 transition bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 dark:bg-slate-800 dark:hover:bg-slate-700 dark:text-slate-100 dark:border-slate-600"><i class="fas fa-eye text-slate-400"></i>Mostrar</button>
+                    <button type="button" onclick="ecQuickWhatsApp('voucher')" class="px-1 py-2 rounded-lg text-xs font-semibold whitespace-nowrap flex items-center justify-center gap-1.5 transition bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 dark:bg-slate-800 dark:hover:bg-slate-700 dark:text-slate-100 dark:border-slate-600"><i class="fab fa-whatsapp text-[#25D366]"></i>WhatsApp</button>
+                    <button type="button" onclick="ecQuickPrint('voucher')" class="px-1 py-2 rounded-lg text-xs font-semibold whitespace-nowrap flex items-center justify-center gap-1.5 transition bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 dark:bg-slate-800 dark:hover:bg-slate-700 dark:text-slate-100 dark:border-slate-600"><i class="fas fa-print text-slate-400"></i>Imprimir</button>
+                    <button type="button" onclick="ecQuickPDF('voucher')" class="px-1 py-2 rounded-lg text-xs font-semibold whitespace-nowrap flex items-center justify-center gap-1.5 transition bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 dark:bg-slate-800 dark:hover:bg-slate-700 dark:text-slate-100 dark:border-slate-600"><i class="fas fa-file-pdf text-slate-400"></i>PDF</button>
                 </div>
             </div>
-            <button onclick="closeModal('modal-voucher-options')" id="btn-voucher-close" class="w-full mt-3 px-4 py-2.5 text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 text-sm font-medium transition">
+            <button onclick="closeModal('modal-voucher-options')" id="btn-voucher-close" class="w-full mt-4 px-4 py-2 text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 text-sm font-medium transition">
                 Cerrar sin comprobante
             </button>
         </div>
@@ -2735,6 +2745,27 @@
             <div class="sticky bottom-0 z-10 bg-slate-50 dark:bg-slate-900 border-t border-slate-200 dark:border-slate-700 px-6 py-4 rounded-b-2xl flex flex-wrap gap-2 justify-end" id="tx-detail-footer">
                 <!-- Botones inyectados según tipo de tx -->
             </div>
+        </div>
+    </div>
+
+    <!-- SISDEL (2026-12-04): el documento de la SAT (FEL con Digifact) de un pago ya registrado, sin salir del Sistema Financiero.
+         Pedido del dueno: "que los que ya tienen enlazado Digifact puedan de una vez emitir"; "recibo por defecto y pedir NIT arriba
+         de 2500, si no que muestre el mensaje que la SAT no deja". Solo existe si finanzas.html arranco el puente
+         (window.parent.sisdelFel: privilegio "Emitir facturas y recibos") y el condominio tiene la conexion cargada. Nada se emite
+         solo: el cajero revisa las lineas (finanzas/sisdel-recibo.js) y pulsa Emitir; certificar lo hace el servidor (felIssue).
+         Un pago, un documento (su identificador sale del pago). Sin <form>: closeModal reinicia los formularios. -->
+    <div id="modal-fel" class="fixed inset-0 z-[80] flex items-center justify-center glass-overlay hidden-section opacity-0" onclick="if(event.target===this){closeFel()}">
+        <div class="bg-white dark:bg-slate-800 rounded-2xl shadow-2xl w-full max-w-xl max-h-[92vh] overflow-y-auto border border-slate-200 dark:border-slate-700">
+            <div class="sticky top-0 z-10 bg-white dark:bg-slate-800 border-b border-slate-200 dark:border-slate-700 px-6 py-4 flex items-start justify-between gap-3 rounded-t-2xl">
+                <div class="min-w-0">
+                    <h3 class="text-base font-bold text-slate-800 dark:text-white flex items-center gap-2 flex-wrap"><i class="fas fa-file-invoice text-slate-500 dark:text-slate-300"></i><span id="fel-title">Documento de la SAT</span><span id="fel-env" class="hidden px-2 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wide"></span></h3>
+                    <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5 truncate" id="fel-subtitle"></p>
+                </div>
+                <button onclick="closeModal('modal-fel')" class="text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 p-1.5 rounded-lg transition flex-shrink-0" aria-label="Cerrar">
+                    <i class="fas fa-times sisdel-x-md"></i>
+                </button>
+            </div>
+            <div class="p-6" id="fel-body"></div>
         </div>
     </div>
 
@@ -13612,6 +13643,7 @@
             // SISDEL: WhatsApp solo en el pago de un residente que existe (al residente)
             const waBtn = document.getElementById('btn-voucher-whatsapp');
             if (waBtn) waBtn.classList.toggle('hidden', !ecRes);
+            paintVoucherFel(tx);   // SISDEL: el documento de la SAT de este pago (emitirlo o verlo)
             openModal('modal-voucher-options');
         }
         // ========== SISDEL: REIMPRIMIR EL ULTIMO PAGO Y MANDAR EL COMPROBANTE POR WHATSAPP (pedido del usuario el 2026-12-04) ==========
@@ -13684,6 +13716,604 @@
             setTimeout(() => URL.revokeObjectURL(url), 1500);
             if (openMyWhatsApp(r.contact, text)) showToast('Se descargó el comprobante y se abrió WhatsApp con el mensaje para ' + (r.name || 'el residente') + ': adjunte el PDF (el clip) y pulse Enviar.');
             else showToast('Se descargó el comprobante (' + built.fileName + '): envíelo por WhatsApp.');
+        }
+
+        // ========== SISDEL: EL DOCUMENTO DE LA SAT (FEL CON DIGIFACT) DESDE EL PAGO (pedido del dueno el 2026-12-04) ==========
+        // "Que los que ya tienen enlazado Digifact puedan de una vez emitir". El recibo de un pago YA registrado se extiende desde la
+        // ventana de su comprobante o desde el detalle del movimiento. Decidido por el dueno: Recibo por defecto (el cajero puede
+        // cambiar a Recibo por donacion si el emisor lo tiene) y, desde Q2,500, se pide NIT o DPI: sin eso se muestra que la SAT no
+        // admite consumidor final y no se emite.
+        // - Nada se emite solo: se revisan las lineas y se pulsa Emitir (cada documento vale ante la SAT).
+        // - Las lineas salen del pago (finanzas/sisdel-recibo.js): las cuotas que cubrio por mes, la mora como "Gastos
+        //   administrativos" (en los recibos no se nombra la mora) y lo que quedo a favor como anticipo. Se pueden corregir, pero el
+        //   total del documento tiene que ser el del pago.
+        // - Un pago, un documento: el identificador sale del pago (SisdelRecibo.requestId), asi que repetir no emite dos veces. Solo
+        //   si el documento se anulo (en Facturar) se emite otro.
+        // - Certificar lo hace el servidor (felIssue) por el puente window.parent.sisdelFel (finanzas-fel.js), que solo existe con el
+        //   privilegio "Emitir facturas y recibos". Con var y function: openTxDetail y openVoucherOptions ya las usan.
+        var felState = null;
+        var felFound = {};   // por pago: { attempt, doc, canceled } del documento vigente (el ultimo intento que no esta anulado)
+        var FEL_ATTEMPTS = 6;
+        var FEL_PROCESSING_MS = 3 * 60 * 1000;   // el plazo del servidor para dar por interrumpido un intento
+        function felApi() { try { return window.parent && window.parent !== window && window.parent.sisdelFel ? window.parent.sisdelFel : null; } catch (e) { return null; } }
+        function felUsable() { const api = felApi(); return !!(api && typeof SisdelRecibo !== 'undefined' && api.usable()); }
+        // Solo un pago en dinero tiene documento (no el saldo a favor inicial ni una actualizacion de saldo)
+        function felCash(tx) { return !!tx && tx.type === 'income' && isCashTx(tx) && parseFloat(tx.amount) > 0; }
+        function felEligible(tx) { return felCash(tx) && !tx.deleted; }
+        function felDocLabel(type) { const api = felApi(); return (api && api.docs[type]) || 'Documento'; }
+        function felErrorText(error) { return error && error.message && !/^internal$/i.test(error.message) ? error.message : 'No se pudo completar. Intente de nuevo.'; }
+        function felCertified(found) { return !!(found && found.doc && found.doc.status === 'certified'); }
+        // El documento vigente de un pago: se recorren sus intentos y se salta cada uno anulado. Siempre se lee (lo pudieron anular
+        // en Facturar); felFound solo guarda lo ultimo que se supo, para pintarlo mientras llega la lectura
+        async function felFind(txId) {
+            const api = felApi();
+            if (!api) return null;
+            let found = { attempt: 1, doc: null, canceled: 0 };
+            for (let attempt = 1; attempt <= FEL_ATTEMPTS; attempt++) {
+                const doc = await api.get(SisdelRecibo.requestId(txId, attempt));
+                if (doc && doc.status === 'canceled') { found = { attempt: attempt + 1, doc: null, canceled: attempt }; continue; }
+                found = { attempt, doc, canceled: attempt - 1 };
+                break;
+            }
+            felFound[txId] = found;
+            return found;
+        }
+        function felStatusText(found) {
+            const doc = found && found.doc;
+            if (!doc) return found && found.canceled ? 'El documento anterior se anuló: se puede emitir otro.' : 'Este pago todavía no tiene documento.';
+            if (doc.status === 'certified') return felDocLabel(doc.docType) + (doc.number ? ' No. ' + doc.number : '') + ' · ' + formatMoney(doc.total) + (doc.env && doc.env !== 'prod' ? ' · de prueba' : '');
+            if (doc.status === 'processing') return 'Se está certificando...';
+            if (doc.status === 'uncertain') return 'Sin confirmar: no se supo si se certificó.';
+            return 'El intento anterior no se certificó.';
+        }
+        // El bloque de la ventana del comprobante
+        function paintVoucherFel(tx) {
+            const box = document.getElementById('voucher-fel');
+            if (!box) return;
+            const show = felUsable() && felEligible(tx);
+            box.classList.toggle('hidden', !show);
+            if (!show) return;
+            const status = document.getElementById('voucher-fel-status');
+            const label = document.getElementById('btn-voucher-fel-text');
+            const paint = (found) => {
+                status.textContent = felStatusText(found);
+                label.textContent = felCertified(found) ? 'Ver el documento: PDF, imprimir o WhatsApp' : 'Emitir recibo de la SAT';
+            };
+            if (felFound[tx.id]) paint(felFound[tx.id]);
+            else { status.textContent = 'Buscando si ya tiene documento...'; label.textContent = 'Recibo de la SAT'; }
+            felFind(tx.id).then((found) => {
+                if (String(currentVoucherTxId) === String(tx.id)) paint(found);
+            }).catch((error) => {
+                console.warn('fel: no se pudo buscar el documento del pago', error);
+                if (String(currentVoucherTxId) === String(tx.id)) { status.textContent = ''; label.textContent = 'Recibo de la SAT'; }
+            });
+        }
+        function openVoucherFel() { if (currentVoucherTxId) openFel(currentVoucherTxId); }
+        // El bloque del detalle del movimiento. En un pago ANULADO solo avisa si su documento sigue vigente
+        function txFelBlock(tx) {
+            if (!felUsable() || !felCash(tx)) return '';
+            const id = bankEsc(tx.id);
+            return `<div class="pt-3 border-t border-slate-100 dark:border-slate-700${tx.deleted ? ' hidden' : ''}" id="tx-fel" data-tx="${id}">
+                <p class="text-xs uppercase text-slate-400 font-semibold mb-1.5"><i class="fas fa-file-invoice mr-1"></i> Documento de la SAT</p>
+                <div class="flex items-center justify-between gap-3 flex-wrap">
+                    <p class="text-sm text-slate-700 dark:text-slate-200 flex-1 min-w-0" id="tx-fel-status">Buscando si ya tiene documento...</p>
+                    <button type="button" onclick="openFel('${id}')" class="px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 dark:bg-slate-800 dark:hover:bg-slate-700 dark:text-slate-100 dark:border-slate-600"><i class="fas fa-file-invoice"></i><span id="tx-fel-btn">Recibo de la SAT</span></button>
+                </div>
+            </div>`;
+        }
+        function paintTxFel(tx) {
+            const box = document.getElementById('tx-fel');
+            if (!box || box.dataset.tx !== String(tx.id)) return;
+            felFind(tx.id).then((found) => {
+                const now = document.getElementById('tx-fel');
+                if (!now || now.dataset.tx !== String(tx.id)) return;
+                const certified = felCertified(found);
+                const status = document.getElementById('tx-fel-status');
+                const label = document.getElementById('tx-fel-btn');
+                if (tx.deleted) {
+                    // Un pago anulado no lleva documento: solo se avisa si quedo uno vigente ante la SAT
+                    now.classList.toggle('hidden', !certified);
+                    if (status) { status.textContent = 'Este pago está anulado, pero su documento sigue vigente ante la SAT (' + felStatusText(found) + '): anúlelo en Facturar.'; status.className = 'text-sm font-semibold text-rose-600 dark:text-rose-400 flex-1 min-w-0'; }
+                    if (label) label.textContent = 'Ver documento';
+                    return;
+                }
+                if (status) status.textContent = felStatusText(found);
+                if (label) label.textContent = certified ? 'Ver documento' : 'Emitir recibo';
+            }).catch((error) => {
+                console.warn('fel: no se pudo buscar el documento del pago', error);
+                const status = document.getElementById('tx-fel-status');
+                if (status) status.textContent = '';
+            });
+        }
+        // Al cerrar la ventana, los dos bloques dicen como quedo el pago
+        function felRefreshEntries(txId) {
+            const tx = (Store.getRaw('transactions') || []).find(t => t && String(t.id) === String(txId));
+            if (!tx) return;
+            const voucher = document.getElementById('modal-voucher-options');
+            if (voucher && !voucher.classList.contains('hidden-section') && String(currentVoucherTxId) === String(txId)) paintVoucherFel(tx);
+            paintTxFel(tx);
+        }
+
+        async function openFel(txId) {
+            const tx = (Store.getRaw('transactions') || []).find(t => t && String(t.id) === String(txId));
+            if (!felUsable() || !felCash(tx)) return;
+            const r = tx.resiId ? (Store.get('residents') || []).find(x => String(x.id) === String(tx.resiId)) : null;
+            felState = { txId: tx.id, tx, resident: r || null, view: 'loading', busy: false, found: null, message: '', pdfBase64: null };
+            document.getElementById('fel-subtitle').textContent = 'Pago No. ' + (tx.receiptNum || String(tx.id).slice(-6).toUpperCase()) + (r ? ' · ' + r.unit + ' - ' + r.name : '') + ' · ' + formatMoney(tx.amount);
+            const api = felApi();
+            const badge = document.getElementById('fel-env');
+            badge.textContent = api.live() ? '' : api.envLabel();
+            badge.className = api.live() ? 'hidden' : 'px-2 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wide bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300';
+            felPaint();
+            openModal('modal-fel');
+            await felLoad();
+        }
+        // Cerrar pasa por closeModal (como la X): no se cierra mientras certifica y, al cerrarse, los dos bloques dicen como quedo
+        function closeFel() { closeModal('modal-fel'); }
+        function felClosing() {
+            const st = felState;
+            if (st && st.busy && st.view === 'form') return false;
+            felState = null;
+            if (st) setTimeout(() => felRefreshEntries(st.txId), 0);
+            return true;
+        }
+        async function felLoad() {
+            const st = felState;
+            if (!st) return;
+            st.view = 'loading';
+            felPaint();
+            let found = null;
+            try { found = await felFind(st.txId); } catch (error) {
+                console.warn('fel: no se pudo leer el documento del pago', error);
+                if (felState !== st) return;
+                st.view = 'error';
+                st.message = 'No se pudo revisar si este pago ya tiene documento. Revise su conexión e intente de nuevo.';
+                felPaint();
+                return;
+            }
+            if (felState !== st) return;
+            st.found = found;
+            const doc = found && found.doc;
+            if (doc && doc.status === 'certified') { st.view = 'done'; felPaint(); return; }
+            if (st.tx.deleted) { st.view = 'error'; st.message = 'Este pago está anulado: no se le emite documento.'; st.final = true; felPaint(); return; }
+            if (doc && doc.status === 'processing' && Date.now() - Date.parse(doc.createdAt) < FEL_PROCESSING_MS) { st.view = 'processing'; felPaint(); return; }
+            felStartForm();
+        }
+        // Las lineas del documento: lo que cubrio el pago (o una sola linea con su concepto si no se puede desglosar)
+        function felPaymentLines(tx) {
+            let paid = null;
+            try {
+                if (tx.resiId) {
+                    const own = (Store.get('transactions') || []).filter(t => t && String(t.resiId) === String(tx.resiId));
+                    paid = SisdelRecibo.paidBy(tx, own, Store.get('settings') || {}, SisdelMora);
+                }
+            } catch (e) { console.warn('fel: no se pudo desglosar el pago', e); }
+            return SisdelRecibo.lines(paid, { concept: tx.concept, amount: tx.amount }).map(l => ({ description: l.description, qty: l.qty, price: Number(l.price).toFixed(2) }));
+        }
+        function felStartForm() {
+            const st = felState;
+            const types = felApi().enabledDocs();
+            const ficha = SisdelRecibo.buyerFrom(st.resident);
+            st.view = 'form';
+            st.message = '';
+            st.docType = types.indexOf('RECI') >= 0 ? 'RECI' : types[0];
+            st.ficha = ficha;
+            // auto: el nombre que puso la ventana (el de la ficha o el de la SAT), para no dejarlo con otro NIT
+            st.buyer = { kind: ficha.kind, taxId: ficha.kind === 'CF' ? '' : ficha.taxId, name: ficha.name, address: ficha.address, looked: '', auto: ficha.name };
+            // Desde Q2,500 la SAT no admite consumidor final: se pide el NIT de una vez
+            if (st.buyer.kind === 'CF' && (parseFloat(st.tx.amount) || 0) >= SisdelRecibo.CF_LIMIT) st.buyer.kind = 'NIT';
+            st.lines = felPaymentLines(st.tx);
+            st.notes = SisdelRecibo.observations(st.tx, st.resident);
+            st.force = false;
+            st.more = false;
+            felPaint();
+            // El nombre con que la SAT tiene ese NIT (el de la ficha puede ser otro)
+            if (st.buyer.kind === 'NIT' && st.buyer.taxId) felLookupNit(true);
+        }
+
+        function felPaint() {
+            const st = felState;
+            const body = document.getElementById('fel-body');
+            if (!st || !body) return;
+            const ghost = 'px-4 py-2.5 rounded-lg text-sm font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-600 transition';
+            if (st.view === 'loading') { body.innerHTML = '<p class="text-sm text-slate-500 dark:text-slate-400 py-8 text-center"><i class="fas fa-spinner fa-spin mr-2"></i>Buscando si este pago ya tiene documento...</p>'; return; }
+            if (st.view === 'error') {
+                body.innerHTML = `<p class="text-sm text-slate-700 dark:text-slate-200 py-4" id="fel-error">${bankEsc(st.message)}</p>
+                    <div class="flex gap-3 justify-end">${st.final ? '' : `<button type="button" onclick="felLoad()" class="${ghost}"><i class="fas fa-rotate mr-1.5"></i>Reintentar</button>`}<button type="button" onclick="closeFel()" class="${ghost}">Cerrar</button></div>`;
+                return;
+            }
+            if (st.view === 'processing') {
+                body.innerHTML = `<p class="text-sm text-slate-700 dark:text-slate-200 py-4"><i class="fas fa-spinner fa-spin mr-2"></i>Este documento se está certificando. Espere un momento y revise de nuevo.</p>
+                    <div class="flex gap-3 justify-end"><button type="button" onclick="felLoad()" class="${ghost}"><i class="fas fa-rotate mr-1.5"></i>Revisar de nuevo</button><button type="button" onclick="closeFel()" class="${ghost}">Cerrar</button></div>`;
+                return;
+            }
+            if (st.view === 'done') { felPaintDone(body); return; }
+            felPaintForm(body);
+        }
+        function felPaintForm(body) {
+            const st = felState;
+            const api = felApi();
+            const types = api.enabledDocs();
+            const doc = st.found && st.found.doc;
+            const b = st.buyer;
+            const input = 'w-full px-3 py-2 bg-slate-50 dark:bg-slate-700 dark:text-white border border-slate-200 dark:border-slate-600 rounded-lg text-sm outline-none focus:ring-2 focus:ring-slate-400';
+            const label = 'block text-xs font-bold uppercase text-slate-400 mb-1.5';
+            const seg = (on) => 'flex-1 px-3 py-2 rounded-lg text-sm font-bold border transition ' + (on ? 'bg-slate-900 border-slate-900 text-white dark:bg-slate-100 dark:border-slate-100 dark:text-slate-900' : 'bg-white dark:bg-slate-700 border-slate-200 dark:border-slate-600 text-slate-600 dark:text-slate-200 hover:border-slate-400');
+            const box = 'p-3 rounded-lg text-sm mb-4 border ';
+            let notice = '';
+            if (doc && doc.status === 'uncertain') {
+                notice = `<div class="${box}bg-amber-50 dark:bg-amber-900/20 border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-200" id="fel-uncertain">
+                    <p class="font-bold"><i class="fas fa-triangle-exclamation mr-1"></i>No se supo si el intento anterior se certificó.</p>
+                    <p class="text-xs mt-1">Revise en Digifact si este documento ya existe. Si existe, no lo emita otra vez.</p>
+                    <label class="flex items-start gap-2 mt-2 text-xs font-semibold cursor-pointer"><input type="checkbox" id="fel-force" class="mt-0.5" ${st.force ? 'checked' : ''} onchange="felSetForce(this.checked)"><span>Ya revisé en Digifact: no se certificó</span></label>
+                </div>`;
+            } else if (doc && (doc.status === 'failed' || doc.status === 'processing')) {
+                notice = `<div class="${box}bg-slate-50 dark:bg-slate-700/50 border-slate-200 dark:border-slate-600 text-slate-600 dark:text-slate-300" id="fel-failed"><i class="fas fa-circle-info mr-1"></i>El intento anterior no se certificó${doc.error ? ': ' + bankEsc(doc.error) : '.'}</div>`;
+            } else if (st.found && st.found.canceled) {
+                notice = `<div class="${box}bg-slate-50 dark:bg-slate-700/50 border-slate-200 dark:border-slate-600 text-slate-600 dark:text-slate-300" id="fel-canceled"><i class="fas fa-circle-info mr-1"></i>El documento anterior de este pago se anuló: este es uno nuevo.</div>`;
+            }
+            const typeHtml = types.length > 1
+                ? `<div class="flex gap-2 flex-wrap" id="fel-types">${types.map(t => `<button type="button" data-type="${t}" onclick="felSetDocType('${t}')" class="${seg(st.docType === t)}">${bankEsc(felDocLabel(t))}</button>`).join('')}</div>`
+                : `<p class="text-sm font-bold text-slate-700 dark:text-slate-200" id="fel-types">${bankEsc(felDocLabel(st.docType))}</p>`;
+            const idLabel = b.kind === 'CUI' ? 'DPI (13 números)' : 'NIT';
+            const buyerFields = b.kind === 'CF'
+                ? `<div><label class="${label}" for="fel-name">Nombre (opcional)</label><input id="fel-name" maxlength="200" value="${bankEsc(b.name)}" oninput="felBuyerInput('name', this.value)" class="${input}" placeholder="CONSUMIDOR FINAL"></div>`
+                : `<div class="grid grid-cols-1 sm:grid-cols-5 gap-3">
+                        <div class="sm:col-span-2"><label class="${label}" for="fel-taxid">${idLabel}</label>
+                            <div class="flex gap-2">
+                                <input id="fel-taxid" maxlength="20" inputmode="${b.kind === 'CUI' ? 'numeric' : 'text'}" autocomplete="off" value="${bankEsc(b.taxId)}" oninput="felBuyerInput('taxId', this.value)" onkeydown="if(event.key==='Enter'){event.preventDefault();felLookupNit(false)}" class="${input}">
+                                ${b.kind === 'NIT' ? `<button type="button" id="fel-lookup" onclick="felLookupNit(false)" class="px-3 py-2 rounded-lg text-sm font-bold border border-slate-200 dark:border-slate-600 text-slate-600 dark:text-slate-200 hover:border-slate-400 transition whitespace-nowrap"><i class="fas fa-magnifying-glass mr-1"></i>Buscar</button>` : ''}
+                            </div>
+                        </div>
+                        <div class="sm:col-span-3"><label class="${label}" for="fel-name">Nombre</label><input id="fel-name" maxlength="200" value="${bankEsc(b.name)}" oninput="felBuyerInput('name', this.value)" class="${input}"></div>
+                    </div>`;
+            body.innerHTML = `${notice}
+                ${api.live() ? '' : '<p class="text-xs font-semibold text-amber-600 dark:text-amber-400 mb-4" id="fel-test-note"><i class="fas fa-flask mr-1"></i>Ambiente de pruebas: este documento no tiene validez ante la SAT.</p>'}
+                <div class="mb-4"><p class="${label}">Tipo de documento</p>${typeHtml}</div>
+                <div class="mb-4">
+                    <p class="${label}">Receptor</p>
+                    <div class="flex gap-2 flex-wrap mb-3" id="fel-kinds">
+                        <button type="button" data-kind="NIT" onclick="felSetBuyerKind('NIT')" class="${seg(b.kind === 'NIT')}">NIT</button>
+                        <button type="button" data-kind="CUI" onclick="felSetBuyerKind('CUI')" class="${seg(b.kind === 'CUI')}">DPI</button>
+                        <button type="button" data-kind="CF" onclick="felSetBuyerKind('CF')" class="${seg(b.kind === 'CF')}">Consumidor final</button>
+                    </div>
+                    ${buyerFields}
+                    <p class="hidden text-xs mt-2" id="fel-buyer-note"></p>
+                    <p class="hidden text-sm font-semibold text-rose-600 dark:text-rose-400 mt-2" id="fel-buyer-warn"></p>
+                </div>
+                <div class="mb-4">
+                    <div class="flex items-center justify-between mb-1.5">
+                        <p class="text-xs font-bold uppercase text-slate-400">Detalle</p>
+                        <button type="button" onclick="felResetLines()" class="text-xs font-semibold text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200" title="Volver a armar las líneas con lo que cubrió el pago"><i class="fas fa-rotate-left mr-1"></i>Como el pago</button>
+                    </div>
+                    <div id="fel-lines" class="space-y-2"></div>
+                    <button type="button" onclick="felAddLine()" class="mt-2 px-3 py-1.5 rounded-lg text-xs font-bold border border-slate-200 dark:border-slate-600 text-slate-600 dark:text-slate-200 hover:border-slate-400 transition"><i class="fas fa-plus mr-1"></i>Agregar línea</button>
+                </div>
+                <details class="mb-4" id="fel-more" ${st.more ? 'open' : ''} ontoggle="if(felState)felState.more=this.open">
+                    <summary class="text-xs font-bold text-slate-500 dark:text-slate-400 cursor-pointer select-none">Información completa</summary>
+                    <div class="mt-3 space-y-3">
+                        <div><label class="${label}" for="fel-address">Dirección del receptor</label><input id="fel-address" maxlength="200" value="${bankEsc(b.address)}" oninput="felBuyerInput('address', this.value)" class="${input}" placeholder="CIUDAD"></div>
+                        <div><label class="${label}" for="fel-notes">Observaciones</label><input id="fel-notes" maxlength="500" value="${bankEsc(st.notes)}" oninput="if(felState)felState.notes=this.value" class="${input}"></div>
+                    </div>
+                </details>
+                <div class="flex items-center justify-between py-3 border-t border-slate-200 dark:border-slate-700">
+                    <span class="text-sm text-slate-500 dark:text-slate-400">Total del documento</span>
+                    <strong class="text-lg text-slate-800 dark:text-white" id="fel-total"></strong>
+                </div>
+                <p class="hidden text-sm font-semibold text-rose-600 dark:text-rose-400 mb-3" id="fel-warn"></p>
+                <div class="flex gap-3">
+                    <button type="button" onclick="closeFel()" class="px-4 py-3 rounded-lg text-sm font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700 transition">Cancelar</button>
+                    <button type="button" id="fel-submit" onclick="felSubmit()" class="flex-1 px-4 py-3 bg-slate-900 hover:bg-slate-700 text-white dark:bg-slate-100 dark:hover:bg-white dark:text-slate-900 disabled:opacity-40 disabled:cursor-not-allowed rounded-lg font-semibold transition flex items-center justify-center gap-2"><i class="fas fa-file-invoice"></i><span id="fel-submit-text"></span></button>
+                </div>`;
+            felPaintLines();
+        }
+        function felPaintLines() {
+            const st = felState;
+            const box = document.getElementById('fel-lines');
+            if (!st || !box) return;
+            const input = 'w-full px-2.5 py-1.5 bg-white dark:bg-slate-700 dark:text-white border border-slate-200 dark:border-slate-600 rounded-lg text-sm outline-none focus:ring-2 focus:ring-slate-400';
+            const small = 'block text-[10px] font-bold uppercase text-slate-400 mb-0.5';
+            box.innerHTML = st.lines.map((line, i) => `<div class="fel-line p-2.5 rounded-lg border border-slate-200 dark:border-slate-600 bg-slate-50 dark:bg-slate-700/40">
+                    <div class="flex items-start gap-2">
+                        <textarea rows="2" maxlength="500" aria-label="Descripción de la línea ${i + 1}" placeholder="Descripción" oninput="felLineInput(${i}, 'description', this.value)" class="${input} resize-none flex-1 fel-line-desc">${bankEsc(line.description)}</textarea>
+                        <button type="button" onclick="felRemoveLine(${i})" class="p-2 text-slate-400 hover:text-rose-600 disabled:opacity-30 disabled:hover:text-slate-400 transition" title="Quitar esta línea" aria-label="Quitar la línea ${i + 1}" ${st.lines.length < 2 ? 'disabled' : ''}><i class="fas fa-trash"></i></button>
+                    </div>
+                    <div class="grid grid-cols-3 gap-2 mt-2 items-end">
+                        <div><label class="${small}">Cantidad</label><input type="number" min="0" step="any" inputmode="decimal" value="${bankEsc(line.qty)}" oninput="felLineInput(${i}, 'qty', this.value)" class="${input} fel-line-qty"></div>
+                        <div><label class="${small}">Precio</label><input type="number" min="0" step="0.01" inputmode="decimal" value="${bankEsc(line.price)}" oninput="felLineInput(${i}, 'price', this.value)" class="${input} fel-line-price"></div>
+                        <div class="text-right"><span class="${small}">Total</span><p class="text-sm font-bold text-slate-700 dark:text-slate-200 py-1.5 fel-line-total"></p></div>
+                    </div>
+                </div>`).join('');
+            felPaintTotals();
+        }
+        // Lo que falta para poder emitir: las lineas, el total (el del pago) y el receptor
+        function felCheck() {
+            const st = felState;
+            const items = st.lines.map(l => ({ description: String(l.description == null ? '' : l.description).replace(/\s+/g, ' ').trim(), qty: Number(l.qty), price: Number(l.price), type: 'Servicio' }));
+            const total = SisdelRecibo.total(items);
+            const paid = Math.round((parseFloat(st.tx.amount) || 0) * 100);
+            let lineProblem = '';
+            if (!items.length) lineProblem = 'Agregue al menos una línea.';
+            else if (items.some(i => !i.description)) lineProblem = 'Escriba la descripción de cada línea.';
+            else if (items.some(i => !(i.qty > 0) || !(i.price > 0))) lineProblem = 'La cantidad y el precio de cada línea deben ser mayores que cero.';
+            else if (Math.round(total * 100) !== paid) lineProblem = 'El total del documento (' + formatMoney(total) + ') tiene que ser el del pago (' + formatMoney(paid / 100) + ').';
+            const b = st.buyer;
+            let buyerProblem = '';
+            if (b.kind !== 'CF' && !String(b.taxId || '').trim()) {
+                // Sin NIT ni DPI escritos: desde Q2,500 la SAT no deja emitir a consumidor final
+                buyerProblem = total >= SisdelRecibo.CF_LIMIT ? SisdelRecibo.buyerProblem({ kind: 'CF' }, total) : (b.kind === 'NIT' ? 'Escriba el NIT del receptor o elija Consumidor final.' : 'Escriba el DPI del receptor o elija Consumidor final.');
+            } else buyerProblem = SisdelRecibo.buyerProblem({ kind: b.kind, taxId: b.kind === 'CF' ? 'CF' : b.taxId, name: b.name }, total);
+            const doc = st.found && st.found.doc;
+            const forceProblem = doc && doc.status === 'uncertain' && !st.force ? 'Antes de emitirlo de nuevo, revise en Digifact y marque la casilla de arriba.' : '';
+            return { items, total, lineProblem, buyerProblem, forceProblem, problem: lineProblem || buyerProblem || forceProblem };
+        }
+        function felPaintTotals() {
+            const st = felState;
+            if (!st || st.view !== 'form') return;
+            const check = felCheck();
+            document.querySelectorAll('#fel-lines .fel-line-total').forEach((el, i) => {
+                const l = st.lines[i] || {};
+                el.textContent = formatMoney(Math.round((Number(l.qty) || 0) * (Number(l.price) || 0) * 100) / 100);
+            });
+            const total = document.getElementById('fel-total');
+            if (total) total.textContent = formatMoney(check.total);
+            const buyerWarn = document.getElementById('fel-buyer-warn');
+            if (buyerWarn) { buyerWarn.textContent = check.buyerProblem; buyerWarn.classList.toggle('hidden', !check.buyerProblem); }
+            const warn = document.getElementById('fel-warn');
+            const text = st.message || check.lineProblem || check.forceProblem;
+            if (warn) { warn.textContent = text; warn.classList.toggle('hidden', !text); }
+            const button = document.getElementById('fel-submit');
+            if (button) button.disabled = st.busy || !!check.problem;
+            const label = document.getElementById('fel-submit-text');
+            if (label) label.textContent = st.busy ? 'Certificando...' : 'Emitir ' + felDocLabel(st.docType).toLowerCase();
+        }
+        function felBuyerNote(text, bad) {
+            const el = document.getElementById('fel-buyer-note');
+            if (!el) return;
+            el.textContent = text || '';
+            el.className = (text ? '' : 'hidden ') + 'text-xs mt-2 ' + (bad ? 'font-semibold text-amber-600 dark:text-amber-400' : 'text-slate-500 dark:text-slate-400');
+        }
+        function felSetDocType(type) {
+            const st = felState;
+            if (!st || st.busy || st.view !== 'form' || felApi().enabledDocs().indexOf(type) < 0) return;
+            st.docType = type;
+            st.message = '';
+            felPaint();
+        }
+        function felSetBuyerKind(kind) {
+            const st = felState;
+            if (!st || st.busy || st.view !== 'form' || st.buyer.kind === kind) return;
+            // El NIT o el DPI de la ficha vuelve a su casilla; lo demas empieza vacio
+            st.buyer.kind = kind;
+            st.buyer.taxId = st.ficha && st.ficha.kind === kind && kind !== 'CF' ? st.ficha.taxId : '';
+            st.buyer.looked = '';
+            st.message = '';
+            felPaint();
+            const field = document.getElementById(kind === 'CF' ? 'fel-name' : 'fel-taxid');
+            if (field && !field.value) field.focus();
+        }
+        function felSetForce(on) { if (felState) { felState.force = !!on; felPaintTotals(); } }
+        function felBuyerInput(field, value) {
+            const st = felState;
+            if (!st || st.view !== 'form') return;
+            st.buyer[field] = value;
+            if (field === 'taxId') {
+                felBuyerNote('');
+                // Otro NIT: el nombre que puso la ventana ya no es el suyo (se busca de nuevo en la SAT); el escrito a mano se queda
+                if (st.buyer.kind === 'NIT' && st.buyer.name && st.buyer.name === st.buyer.auto && SisdelRecibo.cleanNit(value) !== st.buyer.looked) {
+                    st.buyer.name = '';
+                    const name = document.getElementById('fel-name');
+                    if (name) name.value = '';
+                }
+            }
+            st.message = '';
+            felPaintTotals();
+        }
+        async function felLookupNit(silent) {
+            const st = felState;
+            const api = felApi();
+            if (!st || !api || st.view !== 'form' || st.buyer.kind !== 'NIT') return;
+            const nit = SisdelRecibo.cleanNit(st.buyer.taxId);
+            if (!SisdelRecibo.validNit(nit)) { if (!silent) felBuyerNote('El NIT no es válido: revise los números y el dígito verificador.', true); return; }
+            const button = document.getElementById('fel-lookup');
+            if (button) button.disabled = true;
+            try {
+                const result = await api.lookupNit(nit);
+                if (felState !== st || st.view !== 'form' || st.buyer.kind !== 'NIT' || SisdelRecibo.cleanNit(st.buyer.taxId) !== nit) return;
+                st.buyer.looked = nit;
+                if (result && result.ok && result.name) {
+                    st.buyer.name = result.name;
+                    st.buyer.auto = result.name;
+                    st.buyer.taxId = result.nit || nit;
+                    const name = document.getElementById('fel-name');
+                    if (name) name.value = st.buyer.name;
+                    const id = document.getElementById('fel-taxid');
+                    if (id) id.value = st.buyer.taxId;
+                    felBuyerNote('Nombre según la SAT.');
+                } else if (!silent) felBuyerNote('La SAT no devolvió un nombre para ese NIT: escríbalo.', true);
+            } catch (error) {
+                console.warn('fel: no se pudo buscar el NIT', error);
+                if (felState === st) st.buyer.looked = nit;
+                if (!silent) felBuyerNote(felErrorText(error), true);
+            } finally {
+                const again = document.getElementById('fel-lookup');
+                if (again) again.disabled = false;
+                if (felState === st) felPaintTotals();
+            }
+        }
+        function felLineInput(index, field, value) {
+            const st = felState;
+            if (!st || st.view !== 'form' || !st.lines[index]) return;
+            st.lines[index][field] = value;
+            st.message = '';
+            felPaintTotals();
+        }
+        function felAddLine() {
+            const st = felState;
+            if (!st || st.busy || st.view !== 'form' || st.lines.length >= SisdelRecibo.MAX_LINES) return;
+            st.lines.push({ description: '', qty: 1, price: '' });
+            felPaintLines();
+            const fields = document.querySelectorAll('#fel-lines .fel-line-desc');
+            if (fields.length) fields[fields.length - 1].focus();
+        }
+        function felRemoveLine(index) {
+            const st = felState;
+            if (!st || st.busy || st.view !== 'form' || st.lines.length < 2) return;
+            st.lines.splice(index, 1);
+            felPaintLines();
+        }
+        function felResetLines() {
+            const st = felState;
+            if (!st || st.busy || st.view !== 'form') return;
+            st.lines = felPaymentLines(st.tx);
+            st.message = '';
+            felPaintLines();
+        }
+        async function felSubmit() {
+            const st = felState;
+            const api = felApi();
+            if (!st || !api || st.busy || st.view !== 'form' || felCheck().problem) return;
+            st.busy = true;
+            st.message = '';
+            felPaintTotals();
+            let reload = false;
+            try {
+                // El nombre con que la SAT tiene el NIT, si todavia no se busco
+                if (st.buyer.kind === 'NIT' && st.buyer.looked !== SisdelRecibo.cleanNit(st.buyer.taxId)) await felLookupNit(true);
+                if (felState !== st) return;
+                const check = felCheck();
+                if (check.problem) return;
+                const b = st.buyer;
+                const clean = (v) => String(v == null ? '' : v).replace(/\s+/g, ' ').trim();
+                const buyer = { kind: b.kind, taxId: b.kind === 'NIT' ? SisdelRecibo.cleanNit(b.taxId) : b.kind === 'CUI' ? SisdelRecibo.cleanCui(b.taxId) : 'CF', name: clean(b.name), address: clean(b.address) };
+                const who = b.kind === 'CF' ? 'Consumidor final' + (buyer.name ? ' (' + buyer.name + ')' : '') : buyer.name + ' (' + (b.kind === 'CUI' ? 'DPI' : 'NIT') + ' ' + buyer.taxId + ')';
+                const ask = '¿Emitir ' + felDocLabel(st.docType) + ' por ' + formatMoney(check.total) + '?\n\nReceptor: ' + who + '\n' + (api.live() ? 'Se certifica ante la SAT y tiene validez fiscal.' : 'Ambiente de pruebas: sin validez fiscal.');
+                if (!confirm(ask)) return;
+                const input = {
+                    requestId: SisdelRecibo.requestId(st.txId, st.found ? st.found.attempt : 1), docType: st.docType, buyer, items: check.items,
+                    observaciones: clean(st.notes), residentId: st.resident ? String(st.resident.id) : null
+                };
+                if (st.force) input.force = true;
+                const result = await api.issue(input);
+                if (result && result.ok) {
+                    st.pdfBase64 = result.pdfBase64 || null;
+                    // Si despues no se puede leer el documento entero, se muestra con lo que devolvio el servidor
+                    felFound[st.txId] = { attempt: st.found ? st.found.attempt : 1, canceled: st.found ? st.found.canceled : 0, doc: { id: result.id, status: 'certified', docType: st.docType, authNumber: result.authNumber, serial: result.serial, number: result.number, total: result.total, buyer, env: api.state.config ? api.state.config.env : '' } };
+                    reload = true;
+                } else {
+                    st.message = (result && result.message) || 'Digifact no certificó el documento.';
+                    // Sin respuesta de Digifact: el pago queda "sin confirmar" y la ventana pide revisar antes de repetir
+                    if (result && result.uncertain) { st.found = await felFind(st.txId).catch(() => st.found); st.force = false; }
+                }
+            } catch (error) {
+                console.warn('fel: no se pudo emitir', error);
+                st.message = felErrorText(error);
+                // Lo anularon o lo esta emitiendo otra persona: se lee de nuevo como quedo
+                if (/anulado|emitiendo|no se supo/i.test(st.message)) { try { st.found = await felFind(st.txId); } catch (e) { /* queda el aviso */ } }
+            } finally {
+                st.busy = false;
+                if (felState === st) {
+                    if (reload) {
+                        const known = felFound[st.txId];
+                        try { st.found = await felFind(st.txId); } catch (e) { st.found = known; felFound[st.txId] = known; }
+                        if (!felCertified(st.found)) { st.found = known; felFound[st.txId] = known; }
+                        st.view = 'done';
+                        felPaint();
+                    } else { const text = st.message; felPaint(); st.message = text; felPaintTotals(); }
+                }
+            }
+        }
+        function felPaintDone(body) {
+            const st = felState;
+            const doc = st.found.doc;
+            const buyer = doc.buyer || {};
+            const who = buyer.kind === 'CF' || !buyer.kind ? (buyer.name || 'Consumidor final') : (buyer.name || '') + ' · ' + (buyer.kind === 'CUI' ? 'DPI' : 'NIT') + ' ' + (buyer.taxId || '');
+            const action = 'px-3 py-2.5 rounded-lg text-sm font-semibold flex items-center justify-center gap-2 transition ';
+            const row = (name, value) => value ? `<dt class="text-slate-400">${name}</dt><dd class="font-semibold text-slate-700 dark:text-slate-200 break-all">${bankEsc(value)}</dd>` : '';
+            body.innerHTML = `<div class="text-center" id="fel-done">
+                    <div class="w-12 h-12 mx-auto rounded-full bg-emerald-100 dark:bg-emerald-900/40 flex items-center justify-center"><i class="fas fa-check text-emerald-600 dark:text-emerald-400 text-xl"></i></div>
+                    <h4 class="mt-3 text-base font-bold text-slate-800 dark:text-white" id="fel-done-title">${bankEsc(felDocLabel(doc.docType))} certificado</h4>
+                    <p class="text-sm text-slate-500 dark:text-slate-400 mt-0.5">${bankEsc(formatMoney(doc.total))} · ${bankEsc(who)}</p>
+                </div>
+                <dl class="mt-4 grid gap-x-4 gap-y-1.5 text-sm" style="grid-template-columns:auto 1fr;" id="fel-done-data">
+                    ${row('Número', doc.number)}${row('Serie', doc.serial)}${row('Autorización', doc.authNumber)}
+                </dl>
+                ${doc.env && doc.env !== 'prod' ? '<p class="text-xs font-semibold text-amber-600 dark:text-amber-400 mt-3"><i class="fas fa-flask mr-1"></i>Documento de prueba: sin validez ante la SAT.</p>' : ''}
+                ${st.tx.deleted ? '<p class="text-sm font-semibold text-rose-600 dark:text-rose-400 mt-3">El pago de este documento está anulado: anule también el documento en Facturar.</p>' : ''}
+                <div class="grid grid-cols-1 ${st.resident ? 'sm:grid-cols-3' : 'sm:grid-cols-2'} gap-2 mt-5">
+                    <button type="button" onclick="felDocAction('download')" class="${action}bg-slate-900 hover:bg-slate-700 text-white dark:bg-slate-100 dark:hover:bg-white dark:text-slate-900"><i class="fas fa-download"></i>Descargar PDF</button>
+                    <button type="button" onclick="felDocAction('print')" class="${action}bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 dark:bg-slate-800 dark:hover:bg-slate-700 dark:text-slate-100 dark:border-slate-600"><i class="fas fa-print"></i>Imprimir</button>
+                    ${st.resident ? `<button type="button" onclick="felDocAction('whatsapp')" class="${action}bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 dark:bg-slate-800 dark:hover:bg-slate-700 dark:text-slate-100 dark:border-slate-600"><i class="fab fa-whatsapp text-base text-[#25D366]"></i>WhatsApp</button>` : ''}
+                </div>
+                <p class="hidden text-xs mt-3 text-center" id="fel-done-msg"></p>
+                <p class="text-[11px] text-slate-400 dark:text-slate-500 mt-4 text-center">Un pago lleva un solo documento. Para anularlo ante la SAT vaya a Facturar.</p>
+                <button type="button" onclick="closeFel()" class="w-full mt-2 px-4 py-2.5 text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 text-sm font-medium transition">Cerrar</button>`;
+        }
+        function felDoneMessage(text, bad) {
+            const el = document.getElementById('fel-done-msg');
+            if (!el) return;
+            el.textContent = text || '';
+            el.className = (text ? '' : 'hidden ') + 'text-xs mt-3 text-center ' + (bad ? 'font-semibold text-rose-600 dark:text-rose-400' : 'text-slate-500 dark:text-slate-400');
+        }
+        function felSaveBlob(blob, name) {
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url; a.download = name;
+            document.body.appendChild(a); a.click(); a.remove();
+            setTimeout(() => URL.revokeObjectURL(url), 10000);
+        }
+        // Descargar, imprimir o mandar por WhatsApp el PDF del documento certificado (el formato propio, con el logo del emisor)
+        async function felDocAction(act) {
+            const st = felState;
+            const api = felApi();
+            const doc = st && st.found && st.found.doc;
+            if (!api || !doc || st.view !== 'done' || st.busy) return;
+            st.busy = true;
+            felDoneMessage('Preparando el PDF...');
+            try {
+                const blob = await api.pdfBlob(doc.id, st.pdfBase64, doc);
+                const label = felDocLabel(doc.docType);
+                const name = label.replace(/\s+/g, '-') + '-' + (doc.number || doc.authNumber || doc.id) + '.pdf';
+                if (act === 'print') {
+                    // Iframe oculto, como el comprobante (printVoucher): no depende de las ventanas emergentes
+                    const url = URL.createObjectURL(blob);
+                    const frame = document.createElement('iframe');
+                    frame.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;';
+                    frame.src = url;
+                    frame.onload = function () {
+                        try { frame.contentWindow.focus(); frame.contentWindow.print(); } catch (err) { console.warn('fel: imprimir', err); }
+                        setTimeout(() => { try { URL.revokeObjectURL(url); document.body.removeChild(frame); } catch (e) { /* ya no esta */ } }, 60000);
+                    };
+                    document.body.appendChild(frame);
+                    felDoneMessage('');
+                    return;
+                }
+                if (act === 'whatsapp' && st.resident) {
+                    const r = st.resident;
+                    const seller = api.state.config && api.state.config.sellerName ? ' de ' + api.state.config.sellerName : '';
+                    const first = String(r.name || '').trim().split(/\s+/)[0] || '';
+                    const text = 'Hola' + (first ? ' ' + first : '') + ', le compartimos su ' + label.toLowerCase() + ' electrónico' + (doc.number ? ' No. ' + doc.number : '') + seller + ' por ' + formatMoney(doc.total) + '.\nAutorización SAT: ' + doc.authNumber;
+                    let file = null;
+                    try { file = new File([blob], name, { type: 'application/pdf' }); } catch (e) { file = null; }
+                    let canShare = false;
+                    try { canShare = !!(file && navigator.canShare && navigator.share && navigator.canShare({ files: [file] })); } catch (e) { canShare = false; }
+                    if (canShare) {
+                        try { await navigator.share({ files: [file], title: label, text }); felDoneMessage('Documento compartido. Si eligió WhatsApp, el PDF va adjunto.'); return; } catch (e) {
+                            if (e && e.name === 'AbortError') { felDoneMessage(''); return; }   // la persona cerro el menu de compartir
+                        }
+                    }
+                    felSaveBlob(blob, name);
+                    felDoneMessage(openMyWhatsApp(r.contact, text)
+                        ? 'Se descargó el PDF y se abrió WhatsApp con el mensaje para ' + (r.name || 'el residente') + ': adjunte el PDF (el clip) y pulse Enviar.'
+                        : 'Se descargó el PDF (' + name + '): envíelo por WhatsApp.');
+                    return;
+                }
+                felSaveBlob(blob, name);
+                felDoneMessage('Se descargó ' + name + '.');
+            } catch (error) {
+                console.warn('fel: no se pudo preparar el PDF', error);
+                felDoneMessage(felErrorText(error), true);
+            } finally { st.busy = false; }
         }
 
         /**
@@ -14764,6 +15394,7 @@
             // SISDEL: el editor del presupuesto no se cierra con cambios sin guardar sin preguntar
             if (id === 'modal-budget-edit') { if (!budCanClose()) return; budEdit = null; }
             if (id === 'modal-inc-doc') paintIncDocSummary();   // SISDEL: verificado, o el aviso de que falta verificar
+            if (id === 'modal-fel' && !felClosing()) return;   // SISDEL: el documento de la SAT no se cierra a medio certificar
             document.getElementById(id).classList.add('opacity-0');
             setTimeout(() => { document.getElementById(id).classList.add('hidden-section'); const f = document.getElementById(id).querySelector('form'); if (f) f.reset(); }, 300);
         }
@@ -14839,6 +15470,9 @@
         // documento (docNumProblem y boleta repetida).
         var INC_DOC_BANKS = ['Banco Industrial', 'Banrural', 'G&T Continental', 'BAM (Banco Agromercantil)', 'BAC Credomatic', 'Bantrab', 'Banco Promerica', 'Ficohsa', 'Interbanco', 'CHN (Crédito Hipotecario Nacional)', 'Banco Inmobiliario', 'Banco Azteca', 'Vivibanco'];
         function idvDayText(day) { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(day || '')); return m ? m[3] + '/' + m[2] + '/' + m[1] : String(day || ''); }
+        // SISDEL (2026-12-04): el campo se llama "Cuenta destino" porque es la cuenta DEL CONDOMINIO donde entro el dinero, no el
+        // banco del que salio (duda del dueno: "que pasa si deposita de otro banco, por ejemplo Banrural, para el Industrial": se
+        // elige la del Industrial; el banco de origen queda en la foto del comprobante).
         // SISDEL (2026-12-04, pedido del dueno: "solo deben aparecer los que tiene el sistema dados de alta"): el banco del
         // comprobante se elige SOLO entre las cuentas activas del condominio (menu Bancos); con una sola, ya queda elegida.
         // Quien ve Bancos las tiene en su puente; quien solo registra pagos, en window.parent.sisdelBankNames (finanzas.html:
@@ -16301,9 +16935,12 @@
             if (tx.bank || tx.docDate) {
                 html += `<div class="pt-3 border-t border-slate-100 dark:border-slate-700">
                     <p class="text-xs uppercase text-slate-400 font-semibold mb-1.5"><i class="fas fa-university mr-1"></i> Comprobante${tx.docChecked ? ' verificado' : ''}</p>
-                    <p class="text-sm text-slate-700 dark:text-slate-200">${[tx.bank ? 'Banco: ' + esc(tx.bank) : '', tx.docDate ? 'Fecha del comprobante: ' + esc(idvDayText(tx.docDate)) : ''].filter(Boolean).join(' · ')}</p>
+                    <p class="text-sm text-slate-700 dark:text-slate-200">${[tx.bank ? 'Cuenta destino: ' + esc(tx.bank) : '', tx.docDate ? 'Fecha del comprobante: ' + esc(idvDayText(tx.docDate)) : ''].filter(Boolean).join(' · ')}</p>
                 </div>`;
             }
+
+            // SISDEL: el documento de la SAT de este pago (FEL con Digifact): emitirlo o verlo (txFelBlock)
+            html += txFelBlock(tx);
 
             // Imagen del recibo (si la hay)
             if (tx.receiptImg) {
@@ -16321,6 +16958,7 @@
 
             body.innerHTML = html;
             if (isBalanceAdjust(tx)) sajLoadDetailImages(tx);
+            paintTxFel(tx);
 
             // Footer: botones contextuales
             const footer = document.getElementById('tx-detail-footer');

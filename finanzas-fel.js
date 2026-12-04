@@ -1,0 +1,117 @@
+/* ═══════════════════════════════════════════════════════════════
+   SISDEL - Documento de la SAT (FEL con Digifact) desde un pago del Sistema Financiero
+   ───────────────────────────────────────────────────────────────
+   finanzas.html lo arranca SOLO si el usuario puede emitir (privilegio "Emitir facturas y recibos") y OIKOS lo usa desde su
+   iframe (window.parent.sisdelFel) para extender el recibo de un pago sin salir del Sistema Financiero.
+   Aqui no hay credenciales ni se arma el documento: certificar lo hace el servidor (functions/src/fel, felIssue), con sus
+   mismas validaciones y su mismo contador. Este puente solo:
+   - escucha la configuracion publica del emisor (condominios/{c}/fel_config/emisor): si hay conexion, ambiente y tipos,
+   - lee un documento ya emitido (condominios/{c}/facturas/{id}; reglas: facturas.ver),
+   - llama a felIssue y felLookupNit,
+   - arma el PDF con el formato propio (factura-pdf.js) y, si no se puede, usa el que devolvio Digifact.
+   Que lineas lleva el recibo de cada pago lo calcula finanzas/sisdel-recibo.js.
+   Requiere firebase-client.js y factura-pdf.js.
+   ═══════════════════════════════════════════════════════════════ */
+
+const SisdelFinanzasFel = (() => {
+    const DOCS = { FACT: 'Factura', RECI: 'Recibo', RDON: 'Recibo por donación' };
+    const ENV_LABEL = { test: 'Pruebas', prod: 'Producción', simulado: 'Simulado' };
+    const PDF_LIBS = { jspdf: 'finanzas/vendor/jspdf.umd.min.js', qrcode: 'vendor/qrcode-generator-1.4.4.js' };
+
+    function loadScript(src) {
+        return new Promise((resolve, reject) => {
+            const tag = document.createElement('script');
+            tag.src = src;
+            tag.onload = resolve;
+            tag.onerror = () => reject(new Error('No se pudo cargar ' + src));
+            document.head.appendChild(tag);
+        });
+    }
+    // jsPDF y la libreria del QR se cargan la primera vez que se pide un PDF. Sin la del QR el PDF sale igual, sin codigo
+    async function pdfLibs() {
+        if (!(window.jspdf && window.jspdf.jsPDF)) await loadScript(PDF_LIBS.jspdf);
+        if (typeof window.qrcode !== 'function') await loadScript(PDF_LIBS.qrcode).catch((error) => console.warn('fel: QR', error));
+        return { jsPDF: window.jspdf.jsPDF, qrcode: typeof window.qrcode === 'function' ? window.qrcode : null };
+    }
+
+    function start(condoId, opts = {}) {
+        const fb = window.sisdelFirebase;
+        const isMaster = opts.isMaster === true;
+        const condoRef = fb.db.collection('condominios').doc(condoId);
+        const state = { config: null, ready: false, error: null };
+        const listeners = new Set();
+        let logo = null;
+        const emit = () => listeners.forEach((cb) => { try { cb(state); } catch (error) { console.error('fel: aviso a la pantalla', error); } });
+        // El Master no tiene condominio en su sesion: el servidor lo pide en cada llamada
+        const call = (name, data) => fb.functions.httpsCallable(name)({ ...data, ...(isMaster ? { condominioId: condoId } : {}) }).then((r) => r.data);
+
+        const stop = condoRef.collection('fel_config').doc('emisor').onSnapshot((snap) => {
+            state.config = snap.exists ? snap.data() : null;
+            state.ready = true;
+            state.error = null;
+            emit();
+        }, (error) => {
+            console.warn('fel: no se pudo leer la conexion con Digifact', error && error.code);
+            state.ready = true;
+            state.error = error;
+            emit();
+        });
+
+        // Los tipos de documento que el Master dejo activos para este emisor
+        const enabledDocs = () => Object.keys(DOCS).filter((type) => state.config && state.config.docs && state.config.docs[type] && state.config.docs[type].enabled);
+        // Hay con que emitir: conexion cargada, activa y con al menos un tipo de documento
+        const usable = () => !!(state.config && state.config.configured && state.config.active !== false && enabledDocs().length);
+
+        // Un documento ya pedido (null si no existe). id es el requestId con que se pidio
+        async function get(id) {
+            const snap = await condoRef.collection('facturas').doc(String(id)).get();
+            return snap.exists ? { id: snap.id, ...snap.data() } : null;
+        }
+
+        // El logo del emisor se lee una vez (null = no tiene)
+        function loadLogo() {
+            if (!logo) {
+                logo = condoRef.collection('fel_config').doc('logo').get()
+                    .then((snap) => { const d = snap.exists ? snap.data() : null; return d && d.data ? { data: d.data, width: d.width, height: d.height } : null; })
+                    .catch((error) => { console.warn('fel: logo', error); logo = null; return null; });
+            }
+            return logo;
+        }
+        // El PDF con el formato propio. known: el documento completo si la pantalla ya lo tiene
+        async function ownPdfBlob(id, known) {
+            if (typeof SisdelFacturaPdf === 'undefined') throw new Error('Falta factura-pdf.js');
+            const invoice = known && known.status && Array.isArray(known.items) ? known : await get(id);
+            if (!invoice || !invoice.authNumber) throw new Error('El documento no está certificado.');
+            const [libs, image] = await Promise.all([pdfLibs(), loadLogo()]);
+            return SisdelFacturaPdf.build({ jsPDF: libs.jsPDF, qrcode: libs.qrcode, invoice, config: state.config, logo: image }).output('blob');
+        }
+        async function pdfBlob(id, base64, known) {
+            try { return await ownPdfBlob(id, known); } catch (error) { console.warn('fel: PDF propio, se usa el de Digifact', error); }
+            let data = base64;
+            if (!data) {
+                const snap = await condoRef.collection('facturas').doc(String(id)).collection('archivos').doc('pdf').get();
+                data = snap.exists ? snap.data().data : null;
+            }
+            if (!data) throw new Error('Este documento no tiene PDF guardado.');
+            const bytes = Uint8Array.from(atob(data), (c) => c.charCodeAt(0));
+            return new Blob([bytes], { type: 'application/pdf' });
+        }
+
+        return {
+            state,
+            docs: DOCS,
+            envLabel: () => (state.config ? ENV_LABEL[state.config.env] || state.config.env || '' : ''),
+            live: () => !!(state.config && state.config.env === 'prod'),
+            enabledDocs,
+            usable,
+            get,
+            issue: (input) => call('felIssue', input),
+            lookupNit: (nit) => call('felLookupNit', { nit }),
+            pdfBlob,
+            onChange: (cb) => { listeners.add(cb); return () => listeners.delete(cb); },
+            stop: () => { stop(); listeners.clear(); }
+        };
+    }
+
+    return { start, DOCS, ENV_LABEL };
+})();

@@ -2,10 +2,12 @@
    SISDEL - Facturacion electronica FEL (SAT Guatemala) con Digifact
    ───────────────────────────────────────────────────────────────
    La pantalla de facturar.html: Emitir (a mano: tipo de documento, receptor y lineas libres), Historial del mes
-   (PDF, WhatsApp y anular) y Conexion (solo el Master: credenciales de Digifact y datos del emisor de ese condominio).
+   (PDF, WhatsApp y anular) y Conexion (solo el Master: credenciales de Digifact, datos del emisor y su logo).
    Todo lo hace el servidor (functions/src/fel): aqui no hay credenciales ni se arma el documento. El navegador solo lee
-   condominios/{c}/fel_config/emisor, fel_uso/{mes} y facturas (reglas: facturas.ver).
-   Requiere firebase-client.js, sisdel-core.js, sisdel-busqueda.js y styles.css.
+   condominios/{c}/fel_config/emisor y logo, fel_uso/{mes} y facturas (reglas: facturas.ver).
+   El PDF lo arma esta pantalla con factura-pdf.js (formato propio con el logo del emisor); si no se puede, usa el que
+   devolvio Digifact al certificar.
+   Requiere firebase-client.js, sisdel-core.js, sisdel-busqueda.js, factura-pdf.js y styles.css.
    ═══════════════════════════════════════════════════════════════ */
 const SisdelFacturacion = (() => {
     const DOCS = {
@@ -15,6 +17,9 @@ const SisdelFacturacion = (() => {
     };
     const ENV_LABEL = { test: 'Pruebas', prod: 'Producción', simulado: 'Simulado' };
     const CF_LIMIT = 2500;
+    const PDF_LIBS = { jspdf: 'finanzas/vendor/jspdf.umd.min.js', qrcode: 'vendor/qrcode-generator-1.4.4.js' };
+    const LOGO_MAX = 380000; // el servidor admite 400 000 caracteres
+    const LOGO_BOX = { width: 900, height: 420 }; // pixeles: de sobra para los 62 x 25 mm que ocupa en la hoja
     const ICON = {
         plus: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>',
         trash: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>',
@@ -22,6 +27,7 @@ const SisdelFacturacion = (() => {
         download: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>',
         print: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>',
         send: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>',
+        upload: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>',
         check: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>'
     };
 
@@ -46,6 +52,59 @@ const SisdelFacturacion = (() => {
     const parsePhrases = (value) => String(value || '').split(/[,;\n]+/).map((part) => /^\s*(\d{1,2})\s*[-/. ]\s*(\d{1,2})\s*$/.exec(part)).filter(Boolean).map((m) => ({ tipo: Number(m[1]), escenario: Number(m[2]) }));
     const phrasesText = (list) => (Array.isArray(list) ? list : []).map((p) => `${p.tipo}-${p.escenario}`).join(', ');
 
+    function loadScript(src) {
+        return new Promise((resolve, reject) => {
+            const tag = document.createElement('script');
+            tag.src = src;
+            tag.onload = resolve;
+            tag.onerror = () => reject(new Error('No se pudo cargar ' + src));
+            document.head.appendChild(tag);
+        });
+    }
+    // jsPDF y la libreria del QR se cargan la primera vez que se pide un PDF. Sin la del QR el PDF sale igual, sin codigo
+    async function pdfLibs() {
+        if (!(window.jspdf && window.jspdf.jsPDF)) await loadScript(PDF_LIBS.jspdf);
+        if (typeof window.qrcode !== 'function') await loadScript(PDF_LIBS.qrcode).catch((error) => console.warn('fel: QR', error));
+        return { jsPDF: window.jspdf.jsPDF, qrcode: typeof window.qrcode === 'function' ? window.qrcode : null };
+    }
+    // Una imagen elegida por el Master -> PNG reducido (y en grises) listo para guardar: { data, width, height }
+    function fileToLogo(file, gray) {
+        return new Promise((resolve, reject) => {
+            const url = URL.createObjectURL(file);
+            const img = new Image();
+            img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('No se pudo leer la imagen.')); };
+            img.onload = () => {
+                URL.revokeObjectURL(url);
+                try {
+                    if (img.naturalWidth < 16 || img.naturalHeight < 16) throw new Error('La imagen es demasiado pequeña.');
+                    let scale = Math.min(1, LOGO_BOX.width / img.naturalWidth, LOGO_BOX.height / img.naturalHeight);
+                    for (let attempt = 0; attempt < 6; attempt++) {
+                        const width = Math.max(16, Math.round(img.naturalWidth * scale));
+                        const height = Math.max(16, Math.round(img.naturalHeight * scale));
+                        const canvas = document.createElement('canvas');
+                        canvas.width = width; canvas.height = height;
+                        const ctx = canvas.getContext('2d');
+                        ctx.drawImage(img, 0, 0, width, height);
+                        if (gray) {
+                            const pixels = ctx.getImageData(0, 0, width, height);
+                            const d = pixels.data;
+                            for (let i = 0; i < d.length; i += 4) {
+                                const lum = Math.round(0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]);
+                                d[i] = lum; d[i + 1] = lum; d[i + 2] = lum;
+                            }
+                            ctx.putImageData(pixels, 0, 0);
+                        }
+                        const data = canvas.toDataURL('image/png');
+                        if (data.length <= LOGO_MAX) return resolve({ data, width, height });
+                        scale *= 0.75;
+                    }
+                    throw new Error('El logo es demasiado pesado. Use una imagen más sencilla.');
+                } catch (error) { reject(error); }
+            };
+            img.src = url;
+        });
+    }
+
     function mount(root, opts) {
         const { condominioId, isMaster } = opts;
         const can = opts.can || (() => false);
@@ -58,7 +117,7 @@ const SisdelFacturacion = (() => {
 
         const state = {
             config: null, usage: {}, tab: 'emitir', requestId: newId(), busy: false, last: null,
-            buyerKind: 'NIT', residents: null, resident: null, month: monthKey(), invoices: [], stops: []
+            buyerKind: 'NIT', residents: null, resident: null, month: monthKey(), invoices: [], stops: [], logo: null
         };
         const canIssue = isMaster || can('facturas.emitir');
         const canCancel = isMaster || can('facturas.anular');
@@ -365,7 +424,29 @@ const SisdelFacturacion = (() => {
         }
 
         // ── PDF: descargar, imprimir y WhatsApp ──
-        async function pdfBlob(id, base64) {
+        // El logo del emisor se lee una vez (null = no tiene). Lo cambia el Master en Conexion.
+        function loadLogo() {
+            if (!state.logo) {
+                state.logo = condoRef().collection('fel_config').doc('logo').get()
+                    .then((snap) => { const d = snap.exists ? snap.data() : null; return d && d.data ? { data: d.data, width: d.width, height: d.height } : null; })
+                    .catch((error) => { console.warn('fel: logo', error); state.logo = null; return null; });
+            }
+            return state.logo;
+        }
+        // El PDF con el formato propio (factura-pdf.js). known: el documento completo si ya se tiene (Historial)
+        async function ownPdfBlob(id, known) {
+            if (typeof SisdelFacturaPdf === 'undefined') throw new Error('Falta factura-pdf.js');
+            let invoice = known && known.status && Array.isArray(known.items) ? known : null;
+            if (!invoice) {
+                const snap = await condoRef().collection('facturas').doc(id).get();
+                invoice = snap.exists ? { id, ...snap.data() } : null;
+            }
+            if (!invoice || !invoice.authNumber) throw new Error('El documento no está certificado.');
+            const [libs, logo] = await Promise.all([pdfLibs(), loadLogo()]);
+            return SisdelFacturaPdf.build({ jsPDF: libs.jsPDF, qrcode: libs.qrcode, invoice, config: state.config, logo }).output('blob');
+        }
+        async function pdfBlob(id, base64, known) {
+            try { return await ownPdfBlob(id, known); } catch (error) { console.warn('fel: PDF propio, se usa el de Digifact', error); }
             let data = base64;
             if (!data) {
                 const snap = await condoRef().collection('facturas').doc(id).collection('archivos').doc('pdf').get();
@@ -378,7 +459,7 @@ const SisdelFacturacion = (() => {
         const fileName = (doc) => `${DOCS[doc.docType] ? DOCS[doc.docType].label.replace(/\s+/g, '-') : 'Documento'}-${doc.number || doc.authNumber || doc.id}.pdf`;
         async function documentAction(act, doc, base64) {
             try {
-                const blob = await pdfBlob(doc.id, base64);
+                const blob = await pdfBlob(doc.id, base64, doc);
                 const name = fileName(doc);
                 if (act === 'download') return save(blob, name);
                 if (act === 'print') {
@@ -472,7 +553,7 @@ const SisdelFacturacion = (() => {
                         <div class="fel-row-side">
                             <strong>${esc(money(f.total))}</strong>
                             <div class="fel-row-actions">
-                                ${f.hasPdf ? `<button class="btn btn-ghost btn-icon" data-doc="${esc(f.id)}" data-act="download" title="Descargar PDF" aria-label="Descargar PDF">${ICON.download}</button>
+                                ${f.authNumber && (f.status === 'certified' || f.status === 'canceled') ? `<button class="btn btn-ghost btn-icon" data-doc="${esc(f.id)}" data-act="download" title="Descargar PDF" aria-label="Descargar PDF">${ICON.download}</button>
                                 <button class="btn btn-ghost btn-icon" data-doc="${esc(f.id)}" data-act="print" title="Imprimir" aria-label="Imprimir">${ICON.print}</button>
                                 <button class="btn btn-ghost btn-icon" data-doc="${esc(f.id)}" data-act="whatsapp" title="Enviar por WhatsApp" aria-label="Enviar por WhatsApp">${ICON.send}</button>` : ''}
                                 ${f.status === 'certified' && canCancel ? `<button class="btn btn-ghost btn-sm" data-doc="${esc(f.id)}" data-act="cancel" style="color:var(--danger);">Anular</button>` : ''}
@@ -554,9 +635,91 @@ const SisdelFacturacion = (() => {
                         <button type="button" class="btn btn-ghost" id="cfgTest" style="border:1px solid var(--border-strong);"${c.configured ? '' : ' disabled'}>Probar conexión</button>
                     </div>
                     <p class="text-sm" id="cfgResult" style="margin:1rem 0 0;"></p>
-                </form>`;
+                </form>
+                <div class="card" id="felLogoCard" style="margin-top:1rem;">
+                    <h3 style="margin:0 0 0.25rem; font-size:1.05rem;">Logo para el PDF</h3>
+                    <p class="text-sm text-muted" style="margin:0;">Sale arriba a la izquierda de cada factura o recibo. Mejor un PNG con fondo transparente o blanco.</p>
+                    <div class="fel-logo-preview" id="cfgLogoPreview"><span class="text-sm text-muted">Cargando...</span></div>
+                    <label style="display:flex; align-items:center; gap:0.5rem; margin-bottom:1rem;"><input type="checkbox" id="cfgLogoGray" checked style="width:18px; height:18px;"> Convertirlo a grises al subirlo</label>
+                    <div class="fel-actions">
+                        <label class="btn btn-primary" id="cfgLogoPick" style="cursor:pointer;">${ICON.upload} Subir logo<input type="file" id="cfgLogoFile" accept="image/png,image/jpeg,image/webp" hidden></label>
+                        <button type="button" class="btn btn-ghost" id="cfgLogoSample" style="border:1px solid var(--border-strong);">Ver PDF de ejemplo</button>
+                        <button type="button" class="btn btn-ghost" id="cfgLogoRemove" style="color:var(--danger); display:none;">Quitar logo</button>
+                    </div>
+                </div>`;
             $('#felConfigForm').addEventListener('submit', saveConfig);
             $('#cfgTest').addEventListener('click', testConnection);
+            $('#cfgLogoFile').addEventListener('change', uploadLogo);
+            $('#cfgLogoRemove').addEventListener('click', removeLogo);
+            $('#cfgLogoSample').addEventListener('click', samplePdf);
+            paintLogo();
+        }
+        // ── Logo del emisor (solo el Master) ──
+        async function paintLogo() {
+            const logo = await loadLogo();
+            const box = $('#cfgLogoPreview');
+            if (!box) return;
+            box.textContent = '';
+            if (logo) {
+                const img = document.createElement('img');
+                img.alt = 'Logo del emisor';
+                img.src = logo.data;
+                box.appendChild(img);
+            } else {
+                const note = document.createElement('span');
+                note.className = 'text-sm text-muted';
+                note.textContent = 'Sin logo: el PDF sale con el nombre del emisor.';
+                box.appendChild(note);
+            }
+            $('#cfgLogoRemove').style.display = logo ? '' : 'none';
+        }
+        async function uploadLogo(event) {
+            const input = event.target;
+            const file = input.files && input.files[0];
+            input.value = '';
+            if (!file) return;
+            const pick = $('#cfgLogoPick');
+            pick.style.pointerEvents = 'none'; pick.style.opacity = '0.6';
+            try {
+                const logo = await fileToLogo(file, $('#cfgLogoGray').checked);
+                await call('felSaveLogo', { logo });
+                state.logo = Promise.resolve(logo);
+                toast('Logo guardado.', 'success');
+                paintLogo();
+            } catch (error) { toast(errorText(error), 'error'); } finally { pick.style.pointerEvents = ''; pick.style.opacity = ''; }
+        }
+        async function removeLogo() {
+            if (!confirm('¿Quitar el logo? Los PDF saldrán con el nombre del emisor.')) return;
+            const button = $('#cfgLogoRemove');
+            button.disabled = true;
+            try {
+                await call('felSaveLogo', { logo: null });
+                state.logo = Promise.resolve(null);
+                toast('Logo quitado.', 'success');
+                paintLogo();
+            } catch (error) { toast(errorText(error), 'error'); } finally { button.disabled = false; }
+        }
+        // Un PDF con datos inventados (marcado SIN VALIDEZ) para ver como queda el formato con el logo y los datos del emisor
+        async function samplePdf() {
+            if (!state.config || !state.config.configured) return toast('Guarde primero la conexión.', 'warning');
+            const win = window.open('', '_blank');
+            if (!win) return toast('Permita las ventanas emergentes para ver el ejemplo.', 'warning');
+            try {
+                const docType = enabledDocs()[0] || 'RECI';
+                const stamp = new Date(Date.now() - 6 * 3600 * 1000).toISOString().slice(0, 19) + '-06:00';
+                const invoice = {
+                    id: 'ejemplo', docType, env: 'test', status: 'certified', reference: 'SISDEL-EJEMPLO', issuedAt: stamp, certifiedAt: stamp,
+                    authNumber: '00000000-0000-0000-0000-000000000000', serial: '00000000', number: '0000000000',
+                    buyer: { kind: 'CF', taxId: 'CF', name: 'NOMBRE DEL RECEPTOR', address: 'Ciudad' },
+                    items: [{ description: 'Cuota de mantenimiento (ejemplo)', qty: 1, price: 300, type: 'Servicio' }, { description: 'Servicio de agua (ejemplo)', qty: 1, price: 80, type: 'Servicio' }],
+                    total: 380, tax: docType === 'FACT' ? 40.71 : 0, observaciones: 'Documento de ejemplo: no se envió a la SAT.'
+                };
+                const [libs, logo] = await Promise.all([pdfLibs(), loadLogo()]);
+                const blob = SisdelFacturaPdf.build({ jsPDF: libs.jsPDF, qrcode: libs.qrcode, invoice, config: state.config, logo }).output('blob');
+                const url = URL.createObjectURL(blob);
+                win.location.href = url;
+                setTimeout(() => URL.revokeObjectURL(url), 60000);
+            } catch (error) { win.close(); toast(errorText(error), 'error'); }
         }
         async function saveConfig(event) {
             event.preventDefault();

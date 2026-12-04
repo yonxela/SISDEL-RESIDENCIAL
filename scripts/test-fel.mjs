@@ -119,7 +119,8 @@ function merged(previous, data, merge) {
 const docRef = (path) => ({
     path,
     get: async () => ({ exists: store.has(path), data: () => (store.has(path) ? { ...store.get(path) } : undefined) }),
-    set: async (data, options) => { store.set(path, merged(store.get(path), data, options && options.merge)); }
+    set: async (data, options) => { store.set(path, merged(store.get(path), data, options && options.merge)); },
+    delete: async () => { store.delete(path); }
 });
 const db = {
     doc: docRef,
@@ -197,6 +198,27 @@ equal('al cambiar la contraseña el token guardado se descarta', store.get('_pri
 }
 await fel.saveConfig('c1', config(), MASTER);
 
+section('Logo del emisor para el PDF');
+{
+    const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUg==';
+    const path = 'condominios/c1/fel_config/logo';
+    equal('un condominio que no existe', await errorOf(() => fel.saveLogo('nadie', { logo: { data: PNG, width: 300, height: 100 } }, MASTER)), 'not-found');
+    equal('se guarda', await fel.saveLogo('c1', { logo: { data: PNG, width: 300.7, height: 100 } }, MASTER), { ok: true });
+    equal('queda la imagen, su tamaño y quien la subio', [store.get(path).data, store.get(path).width, store.get(path).height, store.get(path).updatedBy], [PNG, 300, 100, 'master']);
+    equal('lo que no es un PNG en base64 se rechaza', [
+        await errorOf(() => fel.saveLogo('c1', { logo: { data: 'data:image/svg+xml;base64,PHN2Zz4=', width: 300, height: 100 } }, MASTER)),
+        await errorOf(() => fel.saveLogo('c1', { logo: { data: 'data:image/png;base64,AAAA"><script>', width: 300, height: 100 } }, MASTER)),
+        await errorOf(() => fel.saveLogo('c1', { logo: { data: 'https://ejemplo.test/logo.png', width: 300, height: 100 } }, MASTER)),
+        await errorOf(() => fel.saveLogo('c1', { logo: {} }, MASTER))
+    ], ['invalid-argument', 'invalid-argument', 'invalid-argument', 'invalid-argument']);
+    equal('una imagen enorme tambien', await errorOf(() => fel.saveLogo('c1', { logo: { data: 'data:image/png;base64,' + 'A'.repeat(400000), width: 300, height: 100 } }, MASTER)), 'invalid-argument');
+    equal('y un tamaño sin sentido', [await errorOf(() => fel.saveLogo('c1', { logo: { data: PNG, width: 0, height: 100 } }, MASTER)), await errorOf(() => fel.saveLogo('c1', { logo: { data: PNG, width: 300, height: 9000 } }, MASTER))], ['invalid-argument', 'invalid-argument']);
+    equal('un rechazo no toca el logo guardado', store.get(path).data, PNG);
+    await fel.saveConfig('c1', config({ sellerName: 'ASOCIACION DE PRUEBA' }), MASTER);
+    yes('guardar la conexion no borra el logo', store.has(path));
+    equal('se quita', [await fel.saveLogo('c1', { logo: null }, MASTER), store.has(path)], [{ ok: true, removed: true }, false]);
+}
+
 section('Emitir');
 calls.length = 0;
 {
@@ -209,6 +231,7 @@ calls.length = 0;
     const doc = store.get('condominios/c1/facturas/solicitud-0001');
     equal('queda en el historial como certificado, con quien lo emitio', [doc.status, doc.authNumber, doc.number, doc.env, doc.total, doc.buyer.taxId, doc.emittedBy, doc.emittedByName, doc.hasPdf, doc.reference], ['certified', 'AUTH-1', '12345', 'test', 460, BUYER, 'u-admin', 'Ana Admin', true, 'SISDEL-SOLICITUD0001']);
     equal('el PDF se guarda aparte', store.get('condominios/c1/facturas/solicitud-0001/archivos/pdf').data, 'UERGLWRlLXBydWViYQ==');
+    equal('guarda el establecimiento y las frases con que se emitio (para su PDF)', [doc.branch, doc.frases], [{ code: '2', name: 'OFICINA', address: 'CALLE 1', postalCode: '11001', municipio: 'San Felipe', departamento: 'Retalhuleu' }, [{ tipo: 4, escenario: 5 }]]);
     equal('en pruebas cuenta como prueba, no como documento del mes', [store.get('condominios/c1/fel_uso/2026-12').pruebas, store.get('condominios/c1/fel_uso/2026-12').pruebas_RECI, store.get('condominios/c1/fel_uso/2026-12').emitidos], [1, 1, undefined]);
     yes('el historial no guarda nada secreto', !JSON.stringify(doc).includes('secreta') && !JSON.stringify(doc).includes('TOKEN'));
 }

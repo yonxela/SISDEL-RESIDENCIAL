@@ -39,7 +39,7 @@ const { pushDevice, onMessagePush, residentMessages } = require('./src/avisos-pu
 const { auditUsers, auditVehicles, auditFinanceResidents, auditFinanceMovements, auditFinanceSettings, auditBankAccounts, auditBankMovements, auditBudgets, auditPanicConfig, auditVecinoConfig } = require('./src/bitacora');
 
 // Facturacion electronica FEL con Digifact (facturar.html)
-const { felSaveConfig, felTestConnection, felLookupNit, felIssue, felCancel } = require('./src/fel');
+const { felSaveConfig, felSaveLogo, felTestConnection, felLookupNit, felIssue, felCancel } = require('./src/fel');
 
 module.exports = {
     login, verifyAccessCode, confirmOwnCode, easyLogin, deleteCondominio, renameCondominio, renameAdmin, setFavoriteBank, anprWebhook,
@@ -49,5 +49,5 @@ module.exports = {
     onPanicCreated, dailyRondas, linkPanicDevice, panicDevice, panicCodeDelivery, panicCodeReveal, testPanicNotice, panicAudio,
     pushDevice, onMessagePush, residentMessages,
     auditUsers, auditVehicles, auditFinanceResidents, auditFinanceMovements, auditFinanceSettings, auditBankAccounts, auditBankMovements, auditBudgets, auditPanicConfig, auditVecinoConfig,
-    felSaveConfig, felTestConnection, felLookupNit, felIssue, felCancel
+    felSaveConfig, felSaveLogo, felTestConnection, felLookupNit, felIssue, felCancel
 };

@@ -1,6 +1,6 @@
 // Facturacion electronica FEL con Digifact: las funciones que llama la pantalla (facturar.html, facturacion-ui.js).
 // La logica esta en core.js y el armado del documento en digifact.js. Todo son funciones invocables (callables).
-// - Configurar y probar la conexion: solo el Master (el socio de Digifact da de alta a cada emisor y carga sus credenciales).
+// - Configurar, cargar el logo y probar la conexion: solo el Master (el socio de Digifact da de alta a cada emisor y carga sus credenciales).
 // - Emitir y buscar un NIT: privilegio facturas.emitir. Anular: facturas.anular. El historial se lee con facturas.ver (reglas).
 // La contraseña y el token viven en _privado/fel/emisores/{condominio}: nunca salen del servidor.
 const { onCall, HttpsError } = require('firebase-functions/v2/https');
@@ -66,6 +66,12 @@ const felSaveConfig = wrap('felSaveConfig', { timeoutSeconds: 30 }, async (reque
     return fel.saveConfig(who.condominioId, data, who.actor);
 });
 
+// Guardar o quitar el logo del emisor para el PDF. Solo el Master.
+const felSaveLogo = wrap('felSaveLogo', { timeoutSeconds: 30 }, async (request, data) => {
+    const who = await authorize(request, null);
+    return fel.saveLogo(who.condominioId, data, who.actor);
+});
+
 // Probar las credenciales guardadas (pide un token nuevo a Digifact). Solo el Master.
 const felTestConnection = wrap('felTestConnection', { timeoutSeconds: 60 }, async (request) => {
     const who = await authorize(request, null);
@@ -90,4 +96,4 @@ const felCancel = wrap('felCancel', { timeoutSeconds: 120 }, async (request, dat
     return fel.cancel(who.condominioId, data, who.actor);
 });
 
-module.exports = { felSaveConfig, felTestConnection, felLookupNit, felIssue, felCancel };
+module.exports = { felSaveConfig, felSaveLogo, felTestConnection, felLookupNit, felIssue, felCancel };

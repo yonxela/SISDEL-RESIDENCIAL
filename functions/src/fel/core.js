@@ -4,6 +4,7 @@
 // Donde vive cada cosa:
 //   _privado/fel/emisores/{condominio}          usuario, contraseña y token de Digifact. Las reglas niegan todo al navegador.
 //   condominios/{c}/fel_config/emisor           datos del emisor que no son secretos (NIT, nombre, establecimiento, frases).
+//   condominios/{c}/fel_config/logo             el logo del emisor para el PDF que arma la pantalla (factura-pdf.js).
 //   condominios/{c}/facturas/{id}               cada documento emitido (o fallido), con su estado. Solo lo escribe el servidor.
 //   condominios/{c}/facturas/{id}/archivos/pdf  el PDF que devuelve Digifact al certificar (no hay forma de pedirlo despues).
 //   condominios/{c}/fel_uso/{AAAA-MM}           contador de documentos del mes.
@@ -14,10 +15,13 @@ const TOKEN_DAYS = 300; // el token de Digifact dura unos 360 dias
 const PROCESSING_MS = 3 * 60 * 1000; // un documento "en proceso" mas viejo que esto se da por interrumpido
 const MAX_PDF = 900000; // limite de un documento de Firestore (base64)
 const REQUEST_ID = /^[A-Za-z0-9_-]{8,64}$/;
+const MAX_LOGO = 400000; // el logo del emisor (PNG en base64) cabe holgado en un documento de Firestore
+const LOGO_DATA = /^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/;
 
 function createFel({ db, fetchImpl, FieldValue, now = () => Date.now(), allowSimulated = false, logger = console }) {
     const privateRef = (c) => db.doc(`_privado/fel/emisores/${c}`);
     const publicRef = (c) => db.doc(`condominios/${c}/fel_config/emisor`);
+    const logoRef = (c) => db.doc(`condominios/${c}/fel_config/logo`);
     const invoiceRef = (c, id) => db.doc(`condominios/${c}/facturas/${id}`);
     const usageRef = (c, ms) => db.doc(`condominios/${c}/fel_uso/${D.guatemalaDateTime(ms).slice(0, 7)}`);
 
@@ -74,6 +78,26 @@ function createFel({ db, fetchImpl, FieldValue, now = () => Date.now(), allowSim
             env, taxId, sellerName, afiliacionIVA, tipoPersoneria, branch, docs, quota, active, configured: true,
             updatedAt: stamp, updatedBy: actor.id, updatedByName: actor.name
         });
+        return { ok: true };
+    }
+
+    // El logo del emisor para el PDF (solo el Master). data.logo: { data: 'data:image/png;base64,...', width, height } o null
+    // para quitarlo. La pantalla ya lo manda reducido; aqui solo se comprueba que sea un PNG de tamano razonable.
+    async function saveLogo(condominioId, data, actor) {
+        const condo = await db.doc(`condominios/${condominioId}`).get();
+        if (!condo.exists) fail('El condominio no existe.', 'not-found');
+        const logo = data && data.logo;
+        if (logo == null) {
+            await logoRef(condominioId).delete();
+            return { ok: true, removed: true };
+        }
+        const image = typeof logo.data === 'string' ? logo.data : '';
+        if (image.length > MAX_LOGO) fail('El logo es demasiado grande. Use una imagen más pequeña.');
+        if (!LOGO_DATA.test(image)) fail('El logo debe ser una imagen PNG.');
+        const width = Math.trunc(Number(logo.width));
+        const height = Math.trunc(Number(logo.height));
+        if (!(width >= 16 && width <= 2000 && height >= 16 && height <= 2000)) fail('El tamaño del logo no es válido.');
+        await logoRef(condominioId).set({ data: image, width, height, updatedAt: new Date(now()).toISOString(), updatedBy: actor.id, updatedByName: actor.name });
         return { ok: true };
     }
 
@@ -167,6 +191,9 @@ function createFel({ db, fetchImpl, FieldValue, now = () => Date.now(), allowSim
         const base = {
             id: requestId, docType: input.docType, env: emitter.env, reference, issuedAt,
             sellerTaxId: emitter.taxId, sellerName: emitter.sellerName, branchCode: String((emitter.branch || {}).code || '1'),
+            // Foto del establecimiento y de las frases con que se emitio: el PDF de un documento viejo no cambia si despues
+            // se edita la conexion
+            branch: branchSnapshot(emitter.branch), frases: D.normalizePhrases(docConfig.frases),
             buyer: built.buyer, items: built.items, total: built.total, tax: built.tax, currency: 'GTQ',
             observaciones: D.text(input.observaciones, 500), residentId: D.text(input.residentId, 100) || null,
             emittedBy: actor.id, emittedByName: actor.name, createdAt: new Date(startedAt).toISOString()
@@ -284,7 +311,15 @@ function createFel({ db, fetchImpl, FieldValue, now = () => Date.now(), allowSim
         return { ok: true };
     }
 
-    return { saveConfig, testConnection, lookupNit, issue, cancel };
+    return { saveConfig, saveLogo, testConnection, lookupNit, issue, cancel };
+}
+
+function branchSnapshot(branch) {
+    const b = branch || {};
+    return {
+        code: String(b.code || '1'), name: D.text(b.name, 200), address: D.text(b.address, 200), postalCode: D.text(b.postalCode, 10),
+        municipio: D.text(b.municipio, 80), departamento: D.text(b.departamento, 80)
+    };
 }
 
 // Certificacion de mentira (solo en el emulador): para probar la pantalla sin credenciales ni documentos reales

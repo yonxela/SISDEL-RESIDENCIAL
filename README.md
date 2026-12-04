@@ -397,6 +397,7 @@ condominios/{condoId}
     whatsapp_chats/{telefono}       chat de WhatsApp con un residente (nombres, lotes, ultimo mensaje, no leidos); lo escribe solo el servidor
       wa_mensajes/{id}              cada mensaje que entra o sale, con sus palomitas (en cola, enviado, entregado, leido); no se borran
     fel_config/emisor               emisor de facturación electrónica (NIT, establecimiento, documentos y frases; sin credenciales); lo escribe solo el servidor
+    fel_config/logo                 logo del emisor para el PDF de sus documentos (PNG en grises); lo escribe solo el servidor
     facturas/{id}                   documento electrónico emitido con Digifact (estado, receptor, líneas, autorización) y su PDF en archivos/pdf; lo escribe solo el servidor
     fel_uso/{AAAA-MM}               contador de documentos electrónicos del mes
     bitacora/{id}                   rastro de cada cambio a usuarios, vehiculos y Sistema Financiero: quien, cuando y el valor de antes y de despues (solo la escribe el servidor)

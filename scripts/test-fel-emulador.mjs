@@ -97,6 +97,10 @@ equal('el Master guarda la conexion', await master.call('felSaveConfig', config)
 equal('y la prueba', await master.call('felTestConnection', { condominioId: A }), { ok: true, env: 'simulado' });
 await fails('nadie lee las credenciales desde el navegador (ni el Master)', () => getDoc(doc(master.db, `_privado/fel/emisores/${A}`)), 'permission-denied');
 equal('en el servidor quedaron guardadas', ((await admin.doc(`_privado/fel/emisores/${A}`).get()).data() || {}).password, 'clave-de-prueba');
+const LOGO = { data: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUg==', width: 300, height: 100 };
+await fails('el administrador no sube el logo', () => boss.call('felSaveLogo', { logo: LOGO }), 'permission-denied');
+equal('el Master sube el logo del emisor', await master.call('felSaveLogo', { condominioId: A, logo: LOGO }), { ok: true });
+await fails('un logo que no es PNG se rechaza', () => master.call('felSaveLogo', { condominioId: A, logo: { ...LOGO, data: 'data:image/svg+xml;base64,PHN2Zz4=' } }), 'invalid-argument');
 
 console.log('\nSin el privilegio (ningun rol lo trae)');
 await fails('el administrador no lee la configuracion', () => getDoc(doc(boss.db, `condominios/${A}/fel_config/emisor`)), 'permission-denied');
@@ -109,11 +113,14 @@ await withFel({ 'facturas.ver': true });
 {
     const pub = (await getDoc(doc(boss.db, `condominios/${A}/fel_config/emisor`))).data();
     equal('lee la configuracion publica, sin nada secreto', [pub.taxId, pub.sellerName, 'password' in pub, 'username' in pub], [SELLER, 'ASOCIACION DE PRUEBA', false, false]);
+    equal('lee el logo para el PDF', (await getDoc(doc(boss.db, `condominios/${A}/fel_config/logo`))).data().data, LOGO.data);
+    await fails('no escribe el logo desde el navegador', () => setDoc(doc(boss.db, `condominios/${A}/fel_config/logo`), LOGO), 'permission-denied');
     equal('busca el nombre de un NIT', (await boss.call('felLookupNit', { nit: BUYER })).ok, true);
     const r = await boss.call('felIssue', recibo('emu-solicitud-01'));
     equal('emite un recibo', [r.ok, r.total, typeof r.authNumber, typeof r.pdfBase64], [true, 460, 'string', 'string']);
     const saved = (await getDoc(doc(boss.db, `condominios/${A}/facturas/emu-solicitud-01`))).data();
     equal('lo ve en el historial', [saved.status, saved.docType, saved.buyer.taxId, saved.emittedBy, saved.env], ['certified', 'RECI', BUYER, ADMIN_ID, 'simulado']);
+    equal('con el establecimiento y las frases con que se emitio', [saved.branch.address, saved.frases], ['CALLE 1', [{ tipo: 4, escenario: 5 }]]);
     equal('y su PDF', (await getDoc(doc(boss.db, `condominios/${A}/facturas/emu-solicitud-01/archivos/pdf`))).data().data, r.pdfBase64);
     const month = (await getDocs(collection(boss.db, `condominios/${A}/fel_uso`))).docs.map((d) => d.data().pruebas);
     equal('el contador del mes', month, [1]);

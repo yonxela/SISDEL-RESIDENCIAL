@@ -884,8 +884,17 @@ yes('admin.html carga la pantalla de privilegios', /privilegios-ui\.js/.test(rea
     yes('en el celular el menu de OIKOS se esconde, se abre con su boton y se cierra al elegir una opcion', /@media \(max-width: 767px\) \{\s*#oikos-sidebar \{ position: fixed;[^}]*transform: translateX\(-100%\)/.test(oikos) && /body\.oikos-menu-open #oikos-sidebar \{ transform: none;/.test(oikos)
         && /<aside id="oikos-sidebar"/.test(oikos) && /id="oikos-menu-btn" onclick="oikosMenu\(true\)"/.test(oikos) && /<div id="oikos-menu-backdrop" onclick="oikosMenu\(false\)"><\/div>/.test(oikos) && /oikosMenu\(false\);\s*\/\/ SISDEL: en el celular, al elegir una opcion/.test(oikos));
     yes('en el celular la lista de Residentes cabe (sin DPI, telefono ni lote) y la barra de SISDEL va en una linea', /#view-residents table tr > th:nth-child\(3\)/.test(oikos) && /\.fin-bar \{ flex-wrap: nowrap;/.test(read('finanzas.html')) && /\.sync-pill\[data-state="ok"\] #syncText \{ display: none; \}/.test(read('finanzas.html')));
-    yes('Contabilidad ya no trae la lista de movimientos ni sus filtros, y lleva al Estado de cuenta general', !oikos.includes('id="accounting-table-body"') && !/onclick="setTxFilter\(/.test(oikos) && /id="acc-moves-note"/.test(oikos) && /function openMovementsReport\(\) \{\s*navigate\('reports'\);\s*selectReport\('account-statement'\);/.test(oikos)
-        && /if \(!document\.getElementById\('accounting-table-body'\)\) \{ renderCharges\(\); return; \}/.test(oikos));
+    yes('Contabilidad ya no trae la lista completa de movimientos ni sus filtros, y lleva al Estado de cuenta general', !oikos.includes('id="accounting-table-body"') && !/onclick="setTxFilter\(/.test(oikos) && /id="acc-moves-note"/.test(oikos) && /function openMovementsReport\(\) \{\s*navigate\('reports'\);\s*selectReport\('account-statement'\);/.test(oikos));
+    // Contabilidad: solo los ultimos 8 movimientos de dinero y el boton "Ver todos los movimientos" (2026-12-04)
+    const accCard = (oikos.match(/<div id="acc-moves-note"[\s\S]*?\n {20}<\/div>/) || [''])[0];
+    const accJs = oikos.slice(oikos.indexOf('function lastCashMovements()'), oikos.indexOf('function renderCharges()'));
+    yes('Contabilidad muestra "Ultimos movimientos" y el boton dice "Ver todos los movimientos"', /Últimos movimientos/.test(accCard) && /<div id="acc-last-list"/.test(accCard)
+        && /<button type="button" onclick="openMovementsReport\(\)"[^>]*>Ver todos los movimientos</.test(accCard) && !/Dónde están los movimientos/.test(oikos));
+    yes('son los ultimos 8 pagos y gastos vivos (sin cuotas, cargos ni saldos de apertura), del mas reciente al mas antiguo', /const LAST = 8;/.test(accJs)
+        && /filter\(t => t && !t\.deleted && isCashTx\(t\)\)/.test(accJs) && /\.slice\(0, LAST\)/.test(accJs) && /time\.get\(b\)\[0\] - time\.get\(a\)\[0\]/.test(accJs));
+    yes('cada fila abre su detalle sin el id dentro del onclick y escapa lo que viene de la base', /data-id="\$\{esc\(t\.id\)\}" onclick="openTxDetail\(this\.dataset\.id\)"/.test(accJs)
+        && /\$\{esc\(main\)\}/.test(accJs) && /\$\{esc\(sub\)\}/.test(accJs) && !/\$\{(main|sub|who|t\.concept|t\.category)\}/.test(accJs));
+    yes('solo se pinta con Contabilidad a la vista (la funcion se llama despues de cada cambio)', /if \(box && currentView === 'accounting'\)/.test(accJs));
     // Cuota del mes: privilegio con su nombre y, en cobro manual, la clave de quien la aplica
     const auth = read('functions/src/auth.js');
     yes('el privilegio se llama como el boton: "Cuota del mes: aplicarla a todos los residentes" y avisa que pide la clave en cobro manual', (() => { const k = P.itemOf('finanzas.cuotas_mes'); return !!k && /^Cuota del mes/.test(k.label) && /pide la clave/.test(k.description) && k.sensitive === true; })());

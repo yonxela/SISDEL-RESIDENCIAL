@@ -121,7 +121,26 @@ async function run() {
         await waitFor('el servidor le pone su sello', async () => !!(await txRef(payment.id).get()).get('server_at'));
         copy = await page.evaluate(COPY);
         equal('y no queda nada pendiente en el equipo', copy.pendientes, []);
-        // Contabilidad ya no tiene la lista (2026-11-20): el pago esta en Reportes > Estado de cuenta general, con su boton de detalle
+        // Contabilidad muestra solo los ultimos 8 movimientos de dinero (2026-12-04): el pago recien registrado va primero y abre su detalle
+        const lastMoves = await oikos(`(() => {
+            navigate('accounting');
+            const rows = [...document.querySelectorAll('#acc-last-list .acc-last-row')];
+            const cash = Store.get('transactions').filter(isCashTx);
+            const first = rows[0];
+            const out = { count: rows.length, expected: Math.min(8, cash.length), firstId: first && first.dataset.id, firstText: first ? first.innerText.replace(/\\s+/g, ' ').trim() : '',
+                onlyCash: rows.every((row) => cash.some((t) => String(t.id) === row.dataset.id)), button: document.querySelector('#acc-moves-note button[onclick="openMovementsReport()"]').innerText.trim() };
+            const dates = rows.map((row) => new Date(cash.find((t) => String(t.id) === row.dataset.id).date) - 0);
+            out.sorted = dates.every((d, i) => !i || dates[i - 1] >= d);
+            first.click();
+            const modal = document.getElementById('modal-tx-detail');
+            out.detail = !!modal && !modal.classList.contains('hidden-section');
+            if (out.detail) closeModal('modal-tx-detail');
+            return out;
+        })()`);
+        equal('Contabilidad muestra los ultimos movimientos (8 como mucho), solo pagos y gastos, del mas reciente al mas antiguo', [lastMoves.count === lastMoves.expected, lastMoves.count <= 8, lastMoves.onlyCash, lastMoves.sorted], [true, true, true, true]);
+        equal('el pago recien registrado va primero, con el residente y el monto', [lastMoves.firstId, /Ana/.test(lastMoves.firstText), /500\.00/.test(lastMoves.firstText)], [payment.id, true, true]);
+        equal('la fila abre el detalle del movimiento y el boton dice "Ver todos los movimientos"', [lastMoves.detail, lastMoves.button], [true, 'Ver todos los movimientos']);
+        // La lista completa esta en Reportes > Estado de cuenta general, con su boton de detalle
         equal('el Estado de cuenta general (Reportes) lo muestra y abre su detalle', await oikos(`(() => { navigate('accounting'); const noList = !document.getElementById('accounting-table-body'); openMovementsReport(); const btn = [...document.querySelectorAll('#view-reports button[onclick^="openTxDetail("]')].find((b) => b.getAttribute('onclick').includes(${JSON.stringify(payment.id)})); return [noList, currentView, !!btn]; })()`), [true, 'reports', true]);
 
         console.log('\nAnular, deshacer y rehacer');

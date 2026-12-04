@@ -50,11 +50,8 @@ const DIGEST = `(() => {
     navigate('residents');
     out.pantallaResidentes = [...document.querySelectorAll('#residents-table-body tr')].map(tr => tr.innerText.replace(/\\s+/g, ' ').trim());
     navigate('accounting');
-    out.contabilidad = [...document.querySelectorAll('#accounting-table-body tr')].slice(0, 300).map(tr => tr.innerText.replace(/\\s+/g, ' ').trim());
+    out.contabilidad = [...document.querySelectorAll('#acc-last-list .acc-last-row')].map(tr => tr.innerText.replace(/\\s+/g, ' ').trim());
     out.contabilidadTotalFilas = (() => { let n = Store.get('transactions').filter(t => t.type !== 'charge').length; return n; })();
-    setTxFilter('expense');
-    out.contabilidadEgresos = [...document.querySelectorAll('#accounting-table-body tr')].slice(0, 300).map(tr => tr.innerText.replace(/\\s+/g, ' ').trim());
-    setTxFilter('all');
     navigate('reports');
     const report = (key, build) => { selectReport(key); const r = build(); return { title: r.title, summary: r.summary, headers: r.headers, rows: r.rows, totals: r.totals, chartValues: r.chartValues }; };
     out.reporteIngresos = report('income', buildIncomeReport);

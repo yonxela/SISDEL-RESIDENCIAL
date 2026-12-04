@@ -652,13 +652,14 @@
                             <button onclick="openModal('modal-expense')" class="flex-1 sm:flex-none bg-rose-50 text-rose-700 hover:bg-rose-100 dark:bg-rose-900/40 dark:text-rose-300 dark:hover:bg-rose-900/60 border border-rose-200 dark:border-rose-800 px-4 py-2 rounded-xl text-sm font-semibold transition flex items-center justify-center"><i class="fas fa-arrow-up mr-2"></i><span id="btn-new-exp">Gasto</span></button>
                         </div>
                     </div>
-                    <!-- SISDEL: la lista de movimientos se quito de Contabilidad (pedido del usuario el 2026-11-20: limitaba la pantalla,
-                         sobre todo en el celular). Cada pago y gasto se ve, se reimprime y se anula desde Reportes > Estado de cuenta
-                         general (su No. de documento abre el detalle) y los de un residente desde su estado de cuenta (Con movimientos) -->
-                    <div id="acc-moves-note" class="bg-white dark:bg-slate-800 rounded-2xl shadow-sm border border-slate-100 dark:border-slate-700 p-5 text-sm text-slate-600 dark:text-slate-300">
-                        <p class="font-semibold text-slate-800 dark:text-white mb-1"><i class="fas fa-circle-info text-blue-500 mr-1.5"></i>¿Dónde están los movimientos?</p>
-                        <p>Cada pago y cada gasto se consulta en <b>Reportes &rsaquo; Estado de cuenta general</b>: al tocar su número de documento se abre su detalle, desde donde se reimprime el comprobante o se anula. Los de un residente también están en su estado de cuenta (pestaña Con movimientos).</p>
-                        <button type="button" onclick="openMovementsReport()" class="mt-3 px-4 py-2 bg-blue-50 text-blue-700 hover:bg-blue-100 dark:bg-blue-900/40 dark:text-blue-300 dark:hover:bg-blue-900/60 border border-blue-200 dark:border-blue-800 rounded-xl text-sm font-semibold transition"><i class="fas fa-table mr-2"></i>Ver los movimientos</button>
+                    <!-- SISDEL: Contabilidad muestra solo los ultimos 8 movimientos de dinero, muy sobria, y el boton "Ver todos los
+                         movimientos" (pedido del usuario el 2026-12-04; el 2026-11-20 se habia quitado la lista completa porque limitaba
+                         la pantalla). La lista completa esta en Reportes > Estado de cuenta general; cada fila abre su detalle
+                         (reimprimir, anular). La pinta renderAccounting -->
+                    <div id="acc-moves-note" class="bg-white dark:bg-slate-800 rounded-2xl shadow-sm border border-slate-100 dark:border-slate-700 overflow-hidden">
+                        <p class="px-5 pt-4 pb-2 text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">Últimos movimientos</p>
+                        <div id="acc-last-list" class="divide-y divide-slate-100 dark:divide-slate-700/60"></div>
+                        <button type="button" onclick="openMovementsReport()" class="w-full flex items-center justify-center gap-2 px-5 py-3 border-t border-slate-100 dark:border-slate-700/60 text-sm font-semibold text-slate-700 hover:text-slate-900 hover:bg-slate-50 dark:text-slate-200 dark:hover:text-white dark:hover:bg-slate-700/40 transition">Ver todos los movimientos<i class="fas fa-arrow-right text-[11px]"></i></button>
                     </div>
                     <!-- Panel "Cargos Emitidos (Pendientes de Cobro)" removido a
                          pedido del usuario. La información de cargos y saldos
@@ -6128,50 +6129,51 @@
             }).join('');
         }
 
-        let currentTxFilter = 'all';
-        // SISDEL: la tabla se pinta por tramos (los mas recientes primero); "Mostrar más" agrega otro tramo
-        const ACCOUNTING_PAGE = 300;
-        let accountingShown = ACCOUNTING_PAGE;
-        function setTxFilter(f) { currentTxFilter = f; accountingShown = ACCOUNTING_PAGE; renderAccounting(); }
-        function showMoreAccounting() { accountingShown += ACCOUNTING_PAGE; renderAccounting(); }
-
-        function renderAccounting() {
-            // SISDEL: la lista se quito de Contabilidad (2026-11-20); la funcion queda porque muchos lugares la llaman
-            if (!document.getElementById('accounting-table-body')) { renderCharges(); return; }
-            let txs;
+        // SISDEL: Contabilidad muestra solo los ultimos movimientos de dinero (pedido del usuario el 2026-12-04: "muy minimalista
+        // las ultimas 8 transacciones y el boton que diga ver todos los movimientos"). Son pagos y gastos vivos (isCashTx: sin
+        // cuotas, cargos, descuentos de mora ni saldos de apertura), del mas reciente al mas antiguo por su fecha y, a igual
+        // fecha, el que se registro despues. La lista completa sigue en Reportes > Estado de cuenta general
+        function lastCashMovements() {
+            const LAST = 8;
+            const stamp = (v) => new Date(v) - 0 || 0;
+            const pick = (all) => {
+                const live = (all || []).filter(t => t && !t.deleted && isCashTx(t));
+                const time = new Map(live.map(t => [t, [stamp(t.date), stamp(t.created_at || t.date)]]));
+                return live.sort((a, b) => (time.get(b)[0] - time.get(a)[0]) || (time.get(b)[1] - time.get(a)[1])).slice(0, LAST);
+            };
             const mem = sisdelMem();
-            if (mem) {
-                // SISDEL: el orden por fecha se calcula una vez por cambio de la lista (mismo orden que abajo: la misma
-                // comparacion sobre la misma lista). Son los registros guardados: aqui solo se leen.
-                txs = sisdelDerived(mem, 'byDateDesc', all => {
-                    const live = all.filter(x => x && !x.deleted);
-                    const time = new Map(live.map(t => [t, new Date(t.date) - 0]));
-                    return live.sort((a, b) => time.get(b) - time.get(a)).filter(isCashTx);
-                });
-            } else {
-                txs = Store.get('transactions').sort((a, b) => new Date(b.date) - new Date(a.date));
-                txs = txs.filter(isCashTx);
+            // Dentro de SISDEL se calcula una vez por cambio de la lista (son los registros guardados: aqui solo se leen)
+            return mem ? sisdelDerived(mem, 'lastCash', pick) : pick(Store.get('transactions'));
+        }
+        // "04 dic" (con el ano si no es el actual), en el dia local del movimiento
+        function accShortDate(iso) {
+            const d = new Date(iso);
+            if (isNaN(d)) return '';
+            const months = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+            const day = String(d.getDate()).padStart(2, '0') + ' ' + months[d.getMonth()];
+            return d.getFullYear() === new Date().getFullYear() ? day : day + ' ' + d.getFullYear();
+        }
+        function renderAccounting() {
+            const box = document.getElementById('acc-last-list');
+            // Solo se pinta con Contabilidad a la vista: muchos lugares llaman a esta funcion despues de cada cambio
+            if (box && currentView === 'accounting') {
+                const esc = (v) => SisdelBusqueda.escapeHtml(v == null ? '' : String(v));
+                const list = lastCashMovements();
+                const byId = new Map(Store.get('residents').map(r => [String(r.id), r]));
+                box.innerHTML = list.length ? list.map(t => {
+                    const isInc = t.type === 'income';
+                    const r = t.resiId ? byId.get(String(t.resiId)) : null;
+                    const who = r ? (r.name || '') + (r.unit ? ' · ' + r.unit : '') : '';
+                    // Un pago: quien pago y, en gris, el concepto. Un gasto: el concepto y su categoria si es otra
+                    const main = isInc && who ? who : (t.concept || t.category || '');
+                    const sub = isInc && who ? (t.concept || '') : (t.category && t.category !== t.concept ? t.category : '');
+                    return `<button type="button" data-id="${esc(t.id)}" onclick="openTxDetail(this.dataset.id)" title="Ver el detalle del movimiento" class="acc-last-row w-full flex items-center gap-3 px-5 py-3 text-left hover:bg-slate-50 dark:hover:bg-slate-700/40 transition">
+                        <span class="w-14 shrink-0 text-xs text-slate-400 dark:text-slate-500 tabular-nums">${esc(accShortDate(t.date))}</span>
+                        <span class="min-w-0 flex-1 truncate text-sm"><span class="font-medium text-slate-800 dark:text-slate-100">${esc(main)}</span>${sub ? `<span class="text-slate-400 dark:text-slate-500"> · ${esc(sub)}</span>` : ''}</span>
+                        <span class="shrink-0 text-sm font-semibold tabular-nums ${isInc ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-700 dark:text-slate-200'}">${isInc ? '+' : '&minus;'}&nbsp;${formatMoney(t.amount)}</span>
+                    </button>`;
+                }).join('') : '<p class="px-5 py-6 text-sm text-slate-500 dark:text-slate-400">Aún no hay pagos ni gastos registrados.</p>';
             }
-            if (currentTxFilter !== 'all') txs = txs.filter(t => t.type === currentTxFilter);
-            const res = Store.get('residents');
-            const totalRows = txs.length;
-            if (mem) txs = txs.slice(0, accountingShown);   // fuera de SISDEL la tabla se pinta completa, como antes
-            const moreRow = totalRows > txs.length
-                ? `<tr><td colspan="3" class="py-4 px-6 text-center"><button onclick="showMoreAccounting()" class="px-5 py-2 bg-slate-100 hover:bg-slate-200 dark:bg-slate-700 dark:hover:bg-slate-600 rounded-lg text-sm font-semibold">Mostrar más (${txs.length} de ${totalRows})</button></td></tr>`
-                : '';
-            document.getElementById('accounting-table-body').innerHTML = txs.map(t => {
-                const rName = t.resiId ? (res.find(r => r.id === t.resiId)?.name || 'Desconocido') : (t.category || '');
-                const isInc = t.type === 'income';
-                // Badges de "# referencia" y "📄 documento" RETIRADOS de esta
-                // vista a pedido del usuario. El detalle completo (incluye No.
-                // de Documento, foto del recibo, observaciones) sigue
-                // disponible al hacer click en la fila → openTxDetail.
-                return `<tr onclick="openTxDetail('${String(t.id).replace(/'/g, "\\'")}')" class="hover:bg-indigo-50 dark:hover:bg-indigo-900/20 cursor-pointer transition" title="Ver detalle del movimiento">
-                    <td class="py-4 px-6 text-sm"><i class="fas fa-chevron-right text-slate-300 dark:text-slate-600 mr-2 text-[10px]"></i>${new Date(t.date).toLocaleDateString()}</td>
-                    <td class="py-4 px-6"><span class="font-semibold block">${t.concept}</span><span class="text-xs text-slate-500 dark:text-slate-400">${rName}</span></td>
-                    <td class="py-4 px-6 text-right font-bold ${isInc ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'}">${isInc ? '+' : '-'}${formatMoney(t.amount)}</td>
-                </tr>`;
-            }).join('') + moreRow;
             renderCharges();
         }
 

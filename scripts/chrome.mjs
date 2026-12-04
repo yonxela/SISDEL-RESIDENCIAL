@@ -142,6 +142,15 @@ export async function launch(chromePath, extraArgs = []) {
             // Sin marcar "Recordar mi clave": el ingreso no pregunta ni guarda nada (esa casilla la prueba test-ingreso-navegador.mjs)
             await page.evaluate(`(() => { document.getElementById('accessCode').value = ${JSON.stringify(code)}; document.getElementById('btnSubmit').click(); })()`);
             await page.waitFor(`!location.pathname.endsWith('/index.html') && location.pathname !== '/' && document.readyState === 'complete'`, 'pagina de inicio tras el ingreso');
+            // La pagina de inicio guarda su diagnostico de carga (_diag) al quedar lista. Si la prueba navega a otra pagina con esa
+            // escritura a medias, el emulador de Firestore deja sin respuesta las escrituras de la pagina siguiente y, con ellas,
+            // sus lecturas nuevas (asi se trababa test-recibo-navegador.mjs en su segundo ingreso): se espera a que suba
+            await page.evaluate(`(async () => {
+                await new Promise((r) => setTimeout(r, 300));
+                const fb = window.sisdelFirebase;
+                if (fb && fb.db && fb.db.waitForPendingWrites) await Promise.race([fb.db.waitForPendingWrites(), new Promise((r) => setTimeout(r, 5000))]);
+                return true;
+            })()`);
         };
         return page;
     }

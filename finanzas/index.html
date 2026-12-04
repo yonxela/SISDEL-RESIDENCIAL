@@ -20,7 +20,7 @@
     <!-- SISDEL: mora de cada cuota vencida, cargada una vez al mes (el dia 6 con 5 dias de plazo; settings.moraRules); la misma que usa el servidor -->
     <script src="./sisdel-mora.js?v=20261120a"></script>
     <!-- SISDEL: meses pendientes en el pago (que se marca, cuanto suma y su descripcion) -->
-    <script src="./sisdel-pago.js?v=20261204a"></script>
+    <script src="./sisdel-pago.js?v=20261204b"></script>
     <!-- SISDEL: calculos de los reportes (ingresos, egresos y saldo por mes) y su paso a Excel y WhatsApp con el modulo de
          reportes de SISDEL (reportes-export.js, el mismo del panel Reportes) -->
     <script src="./sisdel-reportes.js?v=20261204a"></script>
@@ -2165,6 +2165,7 @@
                             <label for="idv-bank" class="flex items-center text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1">Banco<i id="idv-ok-bank" class="fas fa-check-circle ml-auto text-slate-300 dark:text-slate-600"></i></label>
                             <select id="idv-bank" onchange="paintIncDocVerify()" class="w-full px-3 py-2 bg-slate-50 dark:bg-slate-700 dark:text-white border border-slate-200 dark:border-slate-600 rounded-lg font-semibold outline-none focus:ring-2 focus:ring-blue-500 cursor-pointer"></select>
                             <input type="text" id="idv-bank-other" maxlength="80" oninput="paintIncDocVerify()" placeholder="Nombre del banco" class="hidden mt-2 w-full px-3 py-2 bg-slate-50 dark:bg-slate-700 dark:text-white border border-slate-200 dark:border-slate-600 rounded-lg outline-none focus:ring-2 focus:ring-blue-500">
+                            <p id="idv-bank-hint" class="hidden text-[11px] text-slate-400 dark:text-slate-500 mt-1">Registre las cuentas del condominio en Bancos y aquí saldrán solo esas.</p>
                         </div>
                         <div class="px-4 py-3">
                             <label for="idv-ref" class="flex items-center text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1">No. de referencia<i id="idv-ok-ref" class="fas fa-check-circle ml-auto text-slate-300 dark:text-slate-600"></i></label>
@@ -14620,11 +14621,15 @@
                 const on = ch.upTo <= incMonths.count;
                 const tag = ch.kind === 'year' ? ch.count + ' cuotas' : ch.moraOnly ? 'solo mora' : ch.partial ? 'saldo' : (!ch.overdue ? 'en plazo' : '');
                 const title = [ch.capital > 0 ? 'Cuota ' + formatMoney(ch.capital) : '', withMora && ch.mora > 0 ? 'mora ' + formatMoney(ch.mora) : '', ch.dueDate ? (ch.overdue ? 'venció el ' : 'vence el ') + sisdelDayText(ch.dueDate) : ''].filter(Boolean).join(' · ');
+                // SISDEL (2026-12-04, pedido del dueno): cada casilla con su mora aparte: "Q300.00 + mora Q13.80 = Q313.80"
+                const amountText = withMora && ch.mora > 0
+                    ? (ch.capital > 0 ? `${formatMoney(ch.capital)} + mora ${formatMoney(ch.mora)} = <strong>${formatMoney(ch.total)}</strong>` : `mora <strong>${formatMoney(ch.mora)}</strong>`)
+                    : formatMoney(ch.capital);
                 const tone = on ? 'bg-emerald-600 border-emerald-600 text-white'
                     : 'bg-white dark:bg-slate-700 text-slate-700 dark:text-slate-100 hover:border-emerald-500 ' + (ch.overdue ? 'border-rose-300 dark:border-rose-700' : 'border-slate-300 dark:border-slate-500');
                 return `<button type="button" class="inc-month px-2.5 py-1.5 rounded-lg border text-left leading-tight transition ${tone}" data-upto="${ch.upTo}" aria-pressed="${on}" onclick="incMonthPick(${ch.upTo})" title="${ecEsc(title)}">
                     <span class="block text-xs font-bold whitespace-nowrap">${on ? '<i class="fas fa-check mr-1 text-[10px]"></i>' : ''}${ecEsc(ch.label.length > 22 ? ch.label.slice(0, 21) + '...' : ch.label)}${tag ? ` <span class="font-medium opacity-70">· ${tag}</span>` : ''}</span>
-                    <span class="block text-[11px] font-mono whitespace-nowrap ${on ? 'opacity-90' : 'opacity-70'}">${formatMoney(withMora ? ch.total : ch.capital)}</span>
+                    <span class="block text-[11px] font-mono whitespace-nowrap ${on ? 'opacity-90' : 'opacity-75'}">${amountText}</span>
                 </button>`;
             }).join('');
             const note = document.getElementById('inc-months-note');
@@ -14834,18 +14839,33 @@
         // documento (docNumProblem y boleta repetida).
         var INC_DOC_BANKS = ['Banco Industrial', 'Banrural', 'G&T Continental', 'BAM (Banco Agromercantil)', 'BAC Credomatic', 'Bantrab', 'Banco Promerica', 'Ficohsa', 'Interbanco', 'CHN (Crédito Hipotecario Nacional)', 'Banco Inmobiliario', 'Banco Azteca', 'Vivibanco'];
         function idvDayText(day) { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(day || '')); return m ? m[3] + '/' + m[2] + '/' + m[1] : String(day || ''); }
-        // Primero las cuentas del condominio (Bancos), despues los bancos y "Otro"
+        // SISDEL (2026-12-04, pedido del dueno: "solo deben aparecer los que tiene el sistema dados de alta"): el banco del
+        // comprobante se elige SOLO entre las cuentas activas del condominio (menu Bancos); con una sola, ya queda elegida.
+        // Quien ve Bancos las tiene en su puente; quien solo registra pagos, en window.parent.sisdelBankNames (finanzas.html:
+        // nombre del banco y numero de cuenta, sin saldos). La lista general de bancos y "Otro..." quedan unicamente para el
+        // condominio que todavia no registro ninguna cuenta: sin eso no podria confirmar ningun comprobante.
+        function incDocOwnBanks() {
+            let accounts = [];
+            try {
+                if (sisdelBanks()) accounts = bankData().accounts;
+                else {
+                    const names = window.parent && window.parent !== window ? window.parent.sisdelBankNames : null;
+                    accounts = names ? SisdelBancos.byOpening(names.list) : [];
+                }
+            } catch (e) { accounts = []; }
+            return [...new Set((accounts || []).filter(a => a && a.active !== false && !a.deleted).map(a => [a.bankName, a.accountNumber].filter(Boolean).join(' · ')).filter(Boolean))];
+        }
         function incDocBankOptions(selected) {
-            let own = [];
-            try { own = (bankData().accounts || []).filter(a => a && a.active !== false && !a.deleted).map(a => [a.bankName, a.accountNumber].filter(Boolean).join(' · ')).filter(Boolean); } catch (e) { own = []; }
-            own = [...new Set(own)];
-            const banks = INC_DOC_BANKS.filter(b => !own.includes(b));
-            const known = own.concat(banks);
-            const opt = (v) => `<option value="${bankEsc(v)}"${v === selected ? ' selected' : ''}>${bankEsc(v)}</option>`;
-            const other = !!selected && !known.includes(selected);
-            return { html: `<option value="" disabled${selected ? '' : ' selected'}>Seleccione...</option>`
-                + (own.length ? `<optgroup label="Cuentas del condominio">${own.map(opt).join('')}</optgroup><optgroup label="Otro banco">${banks.map(opt).join('')}</optgroup>` : banks.map(opt).join(''))
-                + `<option value="__otro"${other ? ' selected' : ''}>Otro...</option>`, other };
+            const own = incDocOwnBanks();
+            const opt = (v, picked) => `<option value="${bankEsc(v)}"${v === picked ? ' selected' : ''}>${bankEsc(v)}</option>`;
+            if (own.length) {
+                // Un banco confirmado antes que ya no esta entre las cuentas se vuelve a elegir
+                const picked = own.includes(selected) ? selected : (own.length === 1 ? own[0] : '');
+                return { html: `<option value="" disabled${picked ? '' : ' selected'}>Seleccione...</option>` + own.map(v => opt(v, picked)).join(''), other: false, registered: true };
+            }
+            const other = !!selected && !INC_DOC_BANKS.includes(selected);
+            return { html: `<option value="" disabled${selected ? '' : ' selected'}>Seleccione...</option>` + INC_DOC_BANKS.map(v => opt(v, selected)).join('')
+                + `<option value="__otro"${other ? ' selected' : ''}>Otro...</option>`, other, registered: false };
         }
         function openIncDocVerify() {
             if (!receiptSrc.inc) return;
@@ -14860,6 +14880,7 @@
             const bank = incDocBankOptions(info.bank || '');
             el('idv-bank').innerHTML = bank.html;
             el('idv-bank-other').value = bank.other ? info.bank : '';
+            el('idv-bank-hint').classList.toggle('hidden', bank.registered);
             incDocZoomLevel = 1;
             openModal('modal-inc-doc');
             paintIncDocVerify();

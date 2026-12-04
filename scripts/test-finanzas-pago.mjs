@@ -30,7 +30,7 @@ equal('dos meses', P.monthsText(['2026-09', '2026-10']), 'septiembre y octubre d
 equal('tres meses seguidos se nombran', P.monthsText(['2026-09', '2026-10', '2026-11']), 'septiembre, octubre y noviembre de 2026');
 equal('cuatro o mas seguidos: de ... a ...', P.monthsText(['2026-03', '2026-04', '2026-05', '2026-06', '2026-07']), 'marzo a julio de 2026');
 equal('cruzando el ano', P.monthsText(['2025-11', '2025-12', '2026-01', '2026-02']), 'noviembre de 2025 a febrero de 2026');
-equal('con huecos, cada tramo aparte', P.monthsText(['2026-03', '2026-09', '2026-10', '2026-11']), 'marzo de 2026 y septiembre a noviembre de 2026');
+equal('con huecos, cada tramo aparte', P.monthsText(['2026-03', '2026-09', '2026-10', '2026-11']), 'marzo de 2026 y de septiembre a noviembre de 2026');
 equal('desordenados y repetidos', P.monthsText(['2026-11', '2026-09', '2026-10', '2026-09']), 'septiembre, octubre y noviembre de 2026');
 equal('sin meses o con basura', [P.monthsText([]), P.monthsText(null), P.monthsText(['x', '2026-13'])], ['', '', '']);
 
@@ -117,7 +117,8 @@ console.log('\nCasillas');
     const few = P.chips(items.slice(0, 3));
     equal('pocas: una por cuota', few.map((c) => [c.label, c.upTo]), [['Ene 2024', 1], ['Feb 2024', 2], ['Mar 2024', 3]]);
     const long = P.concept(P.select(items, 36));
-    equal('muchos meses: un tramo', long, 'Pago de cuotas de mantenimiento y servicio de agua correspondientes a enero de 2024 a diciembre de 2026 y mora');
+    equal('muchos meses: un tramo', long, 'Pago de cuotas de mantenimiento y servicio de agua de enero de 2024 a diciembre de 2026 y mora');
+    equal('cuatro meses seguidos: "de septiembre a diciembre" (no "a septiembre a diciembre")', P.concept(P.select(items.slice(32), 4)), 'Pago de cuotas de mantenimiento y servicio de agua de septiembre a diciembre de 2026 y mora');
 }
 
 console.log('\nIntegracion en OIKOS');
@@ -128,6 +129,7 @@ console.log('\nIntegracion en OIKOS');
     yes('las casillas estan en la pestana Pago, antes del concepto', /id="inc-pane-pago"[^>]*>\s*<!--[^>]*-->\s*<div id="inc-months"[\s\S]{0,1400}<select id="inc-concept-type"/.test(oikos));
     yes('el saldo las pone al dia despues del Detalle por concepto', /syncIncAlloc\(r\);\s*syncIncMonths\(r\);/.test(oikos) && /syncIncAlloc\(null\); syncIncMonths\(null\);/.test(oikos));
     yes('antes de marcar se comprueba con el motor (covers) y lo marcado vale mientras el monto sea el suyo', /SisdelPago\.covers\(incMonths\.before, after, sel/.test(oikos) && /if \(incMonths\.count && amtCents !== incMonths\.cents\)/.test(oikos));
+    yes('cada casilla dice su cuota, su mora y el total (Q300.00 + mora Q13.80 = Q313.80)', /\$\{formatMoney\(ch\.capital\)\} \+ mora \$\{formatMoney\(ch\.mora\)\} = /.test(oikos));
     yes('anotar a mano en el Detalle quita lo marcado', /incAlloc\.manual = true;\s*incMonths\.count = 0;/.test(oikos));
     yes('lo que debe por mes se oculta y se bloquea sin ver estados de cuenta', /'#inc-months'/.test(lock) && /incMonthPick\|incMonthsMora\|incMonthsClear/.test(lock));
 }

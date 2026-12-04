@@ -475,6 +475,28 @@
                 }
             }
 
+            // Los bancos dados de alta, para elegir el del comprobante al registrar un pago (Verificar comprobante de OIKOS, pedido
+            // del dueno el 2026-12-04: "solo deben aparecer los que tiene el sistema dados de alta"). "Ver bancos" solo lo trae el
+            // administrador, asi que a quien registra pagos sin el se le da UNICAMENTE el nombre del banco y el numero de cada
+            // cuenta (lo que ya dice cada boleta), sin saldos ni movimientos. Las reglas dejan leer las cuentas a quien lee Finanzas.
+            window.sisdelBankNames = null;
+            if (!window.sisdelBancos && SISDEL.can('finanzas.pagos_registrar')) {
+                const bankNames = { list: [], ready: false };
+                const text = (v) => (v == null ? '' : String(v));
+                try {
+                    window.sisdelFirebase.db.collection('condominios').doc(condoId).collection('finanzas_bancos').onSnapshot((snap) => {
+                        bankNames.list = snap.docs.map((d) => {
+                            const x = d.data() || {};
+                            return { id: d.id, bankName: text(x.bankName), accountNumber: text(x.accountNumber), active: x.active !== false, openedAt: text(x.openedAt) };
+                        });
+                        bankNames.ready = true;
+                    }, (error) => { console.warn('Sistema Financiero: no se pudieron leer los bancos del condominio', error && error.code); });
+                    window.sisdelBankNames = bankNames;
+                } catch (error) {
+                    console.error('Sistema Financiero: no se pudieron abrir los bancos del condominio', error);
+                }
+            }
+
             // Presupuesto anual y mensual (finanzas-presupuesto.js): las lineas por categoria y ano en tiempo real. OIKOS las lee desde
             // su iframe (window.parent.sisdelPresupuesto). Solo si el usuario puede verlo; las reglas protegen cada escritura.
             window.sisdelPresupuesto = null;

@@ -2899,6 +2899,8 @@ async function run() {
                 out.upTo = upTo;
                 incMonthPick(upTo);
                 out.picked = snap();
+                // Lo que dice cada casilla (la primera puede deber solo mora: la cuota ya la cubrio un pago)
+                out.chipTexts = [...document.querySelectorAll('.inc-month')].map((el) => el.textContent.replace(/\\s+/g, ' ').trim());
                 out.sel = (() => { const s = SisdelPago.select(incMonths.items, upTo); return { amount: s.amount, mora: s.mora, alloc: s.alloc, periods: s.periods }; })();
                 out.allocShown = incAllocValues();
                 // Sin la mora: solo las cuotas (el reparto de siempre ya paga eso: el pago no queda dirigido)
@@ -2919,7 +2921,7 @@ async function run() {
             record('con residente elegido salen sus meses pendientes, sin nada marcado y con el aviso de como se usan', mp.start.shown && mp.start.chips >= 3 && mp.start.on === 0 && mp.start.amount === '' && /Toque el último mes que paga/.test(mp.start.note), JSON.stringify(mp.start));
             record('las tres cuotas de prueba salen en orden, de la mas antigua a la mas nueva', mp.order.filter((x) => /^mp-\d/.test(x)).length === 3 && mp.order.filter((x) => /^mp-\d/.test(x)).join() === [...mp.order.filter((x) => /^mp-\d/.test(x))].sort().join(), JSON.stringify(mp.order));
             record('marcar un mes marca ese y los anteriores y pone el monto de lo marcado (cuotas y su mora)', mp.picked.on === mp.upTo && mp.picked.count === mp.upTo && mp.picked.amount === mp.sel.amount.toFixed(2) && mp.sel.mora > 0, JSON.stringify([mp.picked, mp.sel]));
-            record('llena la descripcion con los meses y la mora, en el campo de dos renglones', mp.tag === 'TEXTAREA' && mp.picked.type === 'custom' && /^Pago de cuotas? de mantenimiento y servicio de agua correspondientes? a .+ de \d{4} y mora$/.test(mp.picked.concept), mp.picked.concept);
+            record('llena la descripcion con los meses y la mora, en el campo de dos renglones', mp.tag === 'TEXTAREA' && mp.picked.type === 'custom' && /^Pago de cuotas? de mantenimiento y servicio de agua (correspondientes? a|de) .+ de \d{4} y mora$/.test(mp.picked.concept) && mp.chipTexts.some((x) => /Q[\d,.]+ \+ mora Q[\d,.]+ = Q[\d,.]+$/.test(x)), mp.picked.concept);
             record('el pago queda dirigido a esas cuotas y a su mora (el reparto de siempre pagaria la cuota siguiente antes que la mora)', mp.picked.manual === true && JSON.stringify(mp.allocShown) === JSON.stringify(mp.sel.alloc) && /^Marcado: \d+ cuotas?/.test(mp.picked.note), JSON.stringify([mp.allocShown, mp.sel.alloc, mp.picked.note]));
             record('sin "Con su mora" el monto son solo las cuotas, la descripcion no nombra la mora y el pago es uno normal', Number(mp.noMora.amount) === Math.round((mp.sel.amount - mp.sel.mora) * 100) / 100 && !/mora/.test(mp.noMora.concept) && mp.noMora.manual === false && mp.back.amount === mp.picked.amount && mp.back.manual === true, JSON.stringify([mp.noMora, mp.back]));
             record('escribir otro monto quita las marcas y el concepto que se lleno solo', mp.typed.on === 0 && mp.typed.count === 0 && mp.typed.concept === '' && mp.typed.type === '' && mp.typed.amount === '50' && mp.typed.manual === false, JSON.stringify(mp.typed));
@@ -2944,6 +2946,27 @@ async function run() {
             record('el pago se guarda con la descripcion y el reparto de lo marcado', !!paid.tx && paid.tx.amount === mp.sel.amount && paid.tx.concept === mp.picked.concept && JSON.stringify(paid.tx.alloc) === JSON.stringify(mp.sel.alloc), JSON.stringify(paid.tx));
             record('las dos cuotas marcadas quedan pagadas con su mora y la tercera sigue completa', JSON.stringify(paid.items.slice(0, 2)) === '[[0,0],[0,0]]' && paid.items[2][0] === 380, JSON.stringify(paid.items));
             equal('el pago sube a la nube', await idle(), 'ok');
+        }
+
+        console.log('\nVerificar comprobante: solo los bancos dados de alta en Bancos');
+        {
+            // La cuenta se abre de verdad (va a la nube) y al final se desactiva: no se borra y no estorba a las demas pruebas
+            const banks = await inside(`
+                const b = window.sisdelBancos;
+                const options = () => { const o = w.incDocBankOptions(''); return { registered: o.registered, otro: /__otro/.test(o.html), values: (o.html.match(/<option value="[^"]+"( selected)?/g) || []).map((x) => x.replace('<option value="', '').replace('"', '')) }; };
+                const waitFor = async (test) => { for (let i = 0; i < 80 && !test(); i++) await new Promise((r) => setTimeout(r, 100)); };
+                const out = { bridge: !!b, none: options() };
+                const account = await b.createAccount({ bankName: 'Banco Industrial', accountName: 'Villa Ferrer', accountNumber: '1234567890', accountType: 'monetaria', currency: 'GTQ', openingBalance: 0 });
+                await waitFor(() => b.state.accounts.some((a) => a.id === account.id));
+                out.one = options();
+                await b.updateAccount(account.id, { active: false });
+                await waitFor(() => b.state.accounts.some((a) => a.id === account.id && a.active === false));
+                out.off = options();
+                return out;
+            `);
+            record('sin cuentas en Bancos sale la lista general de bancos con "Otro..."', banks.bridge && !banks.none.registered && banks.none.otro && banks.none.values.length > 10, JSON.stringify(banks.none));
+            record('con una cuenta registrada solo sale esa, ya elegida, sin la lista general ni "Otro..."', banks.one.registered && !banks.one.otro && JSON.stringify(banks.one.values) === JSON.stringify(['Banco Industrial · 1234567890 selected']), JSON.stringify(banks.one));
+            record('una cuenta desactivada ya no sale', !banks.off.registered && banks.off.otro, JSON.stringify(banks.off));
         }
 
         console.log('\nCerrar sesion');

@@ -143,13 +143,15 @@
         return out;
     }
 
-    // "septiembre de 2026", "septiembre y octubre de 2026", "septiembre, octubre y noviembre de 2026",
-    // "marzo a noviembre de 2026" (cuatro o mas seguidos), "noviembre de 2025 a febrero de 2026";
-    // con huecos, cada tramo aparte: "marzo de 2026 y septiembre a noviembre de 2026"
-    function monthsText(periods) {
+    // Los meses en palabras: { text, range }.
+    //   "septiembre de 2026", "septiembre y octubre de 2026", "septiembre, octubre y noviembre de 2026" (se nombran)
+    //   "marzo a noviembre de 2026" (cuatro o mas seguidos) y "noviembre de 2025 a febrero de 2026": un tramo (range: true),
+    //   que se dice "de marzo a noviembre de 2026" (pedido del dueno el 2026-12-04: no "a septiembre a diciembre")
+    //   con huecos, cada tramo aparte: "marzo de 2026 y de septiembre a noviembre de 2026"
+    function monthsInfo(periods) {
         const seen = {};
         const list = (periods || []).map(periodParts).filter((p) => p && !seen[p.n] && (seen[p.n] = true)).sort((a, b) => a.n - b.n);
-        if (!list.length) return '';
+        if (!list.length) return { text: '', range: false };
         const runs = [];
         list.forEach((p) => {
             const last = runs[runs.length - 1];
@@ -165,14 +167,16 @@
         if (runs.length === 1) {
             const run = runs[0];
             const sameYear = run[0].y === run[run.length - 1].y;
-            if (run.length <= 3 && sameYear) return `${joinList(run.map(name))} de ${run[0].y}`;
-            return range(run);
+            if (run.length <= 3 && sameYear) return { text: `${joinList(run.map(name))} de ${run[0].y}`, range: false };
+            return { text: range(run), range: true };
         }
-        return joinList(runs.map(range));
+        return { text: joinList(runs.map((run) => (run.length > 1 ? 'de ' : '') + range(run))), range: false };
     }
+    const monthsText = (periods) => monthsInfo(periods).text;
 
     // La descripcion del pago de lo marcado:
     //   "Pago de cuotas de mantenimiento y servicio de agua correspondientes a septiembre, octubre y noviembre de 2026 y mora"
+    //   "Pago de cuotas de mantenimiento y servicio de agua de septiembre a diciembre de 2026 y mora" (cuatro o mas seguidos)
     // Una cuota sin desglose es "cuota" a secas. Los cargos que no son cuota se nombran por su concepto.
     function concept(sel, opts) {
         if (!sel || !sel.count) return '';
@@ -180,7 +184,9 @@
         if (sel.periods.length) {
             const many = sel.periods.length > 1;
             const named = PART_PHRASES.filter(([key]) => sel.partKeys.indexOf(key) >= 0).map(([, phrase]) => phrase);
-            parts.push(`${many ? 'cuotas' : 'cuota'}${named.length ? ' de ' + joinList(named) : ''} ${many ? 'correspondientes' : 'correspondiente'} a ${monthsText(sel.periods)}`);
+            const months = monthsInfo(sel.periods);
+            // Un tramo se dice "de septiembre a diciembre de 2026"; los meses nombrados, "correspondientes a septiembre y octubre de 2026"
+            parts.push(`${many ? 'cuotas' : 'cuota'}${named.length ? ' de ' + joinList(named) : ''} ${months.range ? 'de' : (many ? 'correspondientes a' : 'correspondiente a')} ${months.text}`);
         }
         // Cada cargo se nombra una vez (cuatro "Pago de marbetes" son uno en la descripcion)
         const names = sel.extras.filter((text, i) => sel.extras.indexOf(text) === i);

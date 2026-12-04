@@ -239,6 +239,37 @@
         .code-glow { animation: pulse-glow 2s infinite; }
         /* SISDEL: la X de cerrar de las ventanas, 30 % mas grande (antes 1.125 rem y 1 rem) */
         .sisdel-x-lg { font-size: 1.46rem; }
+        /* SISDEL: el Documento de la SAT se arma sobre una "hoja" con la forma del documento ya emitido (factura-pdf.js): #fel-sheet.
+           La hoja es blanca tambien con OIKOS en oscuro (es la vista previa de un papel) y sus casillas son lineas punteadas:
+           el id les gana a las reglas .dark de los campos */
+        #fel-sheet { background: #fff; color: #1a1a1a; color-scheme: light; border: 1px solid #e2e8f0; border-radius: 6px; box-shadow: 0 1px 2px rgba(15, 23, 42, .06), 0 10px 28px rgba(15, 23, 42, .08); padding: 1.25rem; }
+        @media (min-width: 640px) { #fel-sheet { padding: 2rem 2.25rem; } }
+        #fel-sheet .fel-lbl { font-size: 10px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: #8c8c8c; }
+        #fel-sheet .fel-mid { color: #585858; }
+        #fel-sheet .fel-in, .dark #fel-sheet .fel-in { width: 100%; background-color: transparent !important; border: 0; border-bottom: 1px dashed #cbd5e1 !important; border-radius: 0; padding: 3px 4px; font-size: 13px; line-height: 1.35; color: #1a1a1a; outline: none; box-shadow: none; }
+        #fel-sheet .fel-in:hover, .dark #fel-sheet .fel-in:hover { border-bottom-color: #94a3b8 !important; }
+        #fel-sheet .fel-in:focus, .dark #fel-sheet .fel-in:focus { border-bottom: 1px solid #1a1a1a !important; background-color: #f8fafc !important; box-shadow: none; }
+        #fel-sheet .fel-in::placeholder, .dark #fel-sheet .fel-in::placeholder { color: #a3a3a3; }
+        #fel-sheet textarea.fel-in { resize: none; overflow: hidden; display: block; }
+        #fel-sheet .fel-num { text-align: right; font-variant-numeric: tabular-nums; -moz-appearance: textfield; appearance: textfield; }
+        #fel-sheet .fel-num::-webkit-outer-spin-button, #fel-sheet .fel-num::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+        #fel-sheet .fel-seg { font-size: 11px; font-weight: 700; padding: 3px 10px; border: 1px solid #d4d4d4; border-radius: 999px; color: #525252; background: #fff; transition: background-color .15s, color .15s, border-color .15s; }
+        #fel-sheet .fel-seg:hover { border-color: #737373; }
+        #fel-sheet .fel-seg.on { background: #1a1a1a; border-color: #1a1a1a; color: #fff; }
+        #fel-sheet .fel-act { font-size: 11px; font-weight: 700; color: #525252; padding: 4px 8px; border-radius: 6px; }
+        #fel-sheet .fel-act:hover { background: #f1f5f9; color: #1a1a1a; }
+        /* Las lineas: en el celular la descripcion va arriba y abajo cantidad, precio, total y quitar */
+        .fel-row { display: grid; grid-template-columns: 4.5rem minmax(0, 1fr) minmax(0, 1fr) 1.5rem; column-gap: .5rem; row-gap: .25rem; align-items: start; padding: .45rem .5rem; }
+        .fel-row .fel-c-n, .fel-row .fel-c-type { display: none; }
+        .fel-row .fel-c-desc { grid-column: 1 / -1; order: -1; min-width: 0; }
+        @media (min-width: 640px) {
+            .fel-row { grid-template-columns: 1.75rem 4.5rem 4rem minmax(0, 1fr) 7rem 7rem 1.5rem; column-gap: .75rem; }
+            .fel-row .fel-c-n, .fel-row .fel-c-type { display: block; }
+            .fel-row .fel-c-desc { grid-column: auto; order: 0; }
+        }
+        #fel-sheet .fel-head { background: #262626; color: #fff; font-size: 10px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; align-items: center; }
+        #fel-lines .fel-line:nth-child(even) { background: #f6f6f6; }
+        #fel-lines .fel-line { border-bottom: 1px solid #ececec; }
         /* SISDEL: recortar la boleta en Verificar comprobante (#idv-crop cubre la boleta; el recuadro oscurece lo que se quita) */
         #idv-crop { position: absolute; overflow: hidden; touch-action: none; cursor: crosshair; -webkit-user-select: none; user-select: none; }
         #idv-crop-box { position: absolute; box-sizing: border-box; border: 1.5px solid #fff; box-shadow: 0 0 0 9999px rgba(15, 23, 42, .62); cursor: move; }
@@ -2778,7 +2809,7 @@
          solo: el cajero revisa las lineas (finanzas/sisdel-recibo.js) y pulsa Emitir; certificar lo hace el servidor (felIssue).
          Un pago, un documento (su identificador sale del pago). Sin <form>: closeModal reinicia los formularios. -->
     <div id="modal-fel" class="fixed inset-0 z-[80] flex items-center justify-center glass-overlay hidden-section opacity-0" onclick="if(event.target===this){closeFel()}">
-        <div class="bg-white dark:bg-slate-800 rounded-2xl shadow-2xl w-full max-w-xl max-h-[92vh] overflow-y-auto border border-slate-200 dark:border-slate-700">
+        <div id="fel-card" class="bg-white dark:bg-slate-800 rounded-2xl shadow-2xl w-full max-w-xl max-h-[92vh] overflow-y-auto border border-slate-200 dark:border-slate-700">
             <div class="sticky top-0 z-10 bg-white dark:bg-slate-800 border-b border-slate-200 dark:border-slate-700 px-6 py-4 flex items-start justify-between gap-3 rounded-t-2xl">
                 <div class="min-w-0">
                     <h3 class="text-base font-bold text-slate-800 dark:text-white flex items-center gap-2 flex-wrap"><i class="fas fa-file-invoice text-slate-500 dark:text-slate-300"></i><span id="fel-title">Documento de la SAT</span><span id="fel-env" class="hidden px-2 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wide"></span></h3>
@@ -13766,6 +13797,16 @@
         function felEligible(tx) { return felCash(tx) && !tx.deleted; }
         function felDocLabel(type) { const api = felApi(); return (api && api.docs[type]) || 'Documento'; }
         function felErrorText(error) { return error && error.message && !/^internal$/i.test(error.message) ? error.message : 'No se pudo completar. Intente de nuevo.'; }
+        // SISDEL (2026-12-04, tras una captura del usuario con el rechazo "FEL, verificcion MINIRTU: [9004] ... FEL_RCP302 ..."): los
+        // rechazos de la SAT llegan de Digifact con codigos y asteriscos. Los conocidos se dicen en claro y el texto original queda
+        // en "Detalle tecnico". Lo que no se reconoce se muestra tal cual.
+        function felRejection(raw) {
+            const text = String(raw == null ? '' : raw).trim();
+            if (/FEL_INFO_NIT|FELINFOFISCALNIT|MINIRTU|FEL_RCP30[123]/i.test(text)) {
+                return { text: 'La SAT rechazó el documento y no se emitió nada: según su registro (RTU), el NIT del emisor no aparece afiliado al IVA como lo declara el documento. Intente de nuevo; si se repite, revise la afiliación al IVA del emisor en la Agencia Virtual de la SAT o consulte a Digifact (código 9004).', detail: text };
+            }
+            return { text, detail: '' };
+        }
         function felCertified(found) { return !!(found && found.doc && found.doc.status === 'certified'); }
         // El documento vigente de un pago: se recorren sus intentos y se salta cada uno anulado. Siempre se lee (lo pudieron anular
         // en Facturar); felFound solo guarda lo ultimo que se supo, para pintarlo mientras llega la lectura
@@ -13939,6 +13980,9 @@
             const st = felState;
             const body = document.getElementById('fel-body');
             if (!st || !body) return;
+            // La vista previa del documento pide una ventana ancha (como la hoja); lo demas, la angosta de siempre
+            const card = document.getElementById('fel-card');
+            if (card) { card.classList.toggle('max-w-4xl', st.view === 'form'); card.classList.toggle('max-w-xl', st.view !== 'form'); }
             const ghost = 'px-4 py-2.5 rounded-lg text-sm font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-600 transition';
             if (st.view === 'loading') { body.innerHTML = '<p class="text-sm text-slate-500 dark:text-slate-400 py-8 text-center"><i class="fas fa-spinner fa-spin mr-2"></i>Buscando si este pago ya tiene documento...</p>'; return; }
             if (st.view === 'error') {
@@ -13954,15 +13998,54 @@
             if (st.view === 'done') { felPaintDone(body); return; }
             felPaintForm(body);
         }
+        // SISDEL (pedido del usuario el 2026-12-04: "amplia en lo ancho el container y debe parecerse mas a una factura ya realizada
+        // porque al final es la previa"): el formulario es una HOJA (#fel-sheet) con la forma del documento que arma factura-pdf.js:
+        // el emisor y el titulo arriba, la franja de la autorizacion y las fechas, emisor y receptor, el detalle en una tabla con
+        // su encabezado oscuro, el total en letras y el total, las frases y las observaciones. Lo que se puede corregir son
+        // casillas sobre la hoja (lineas punteadas); lo que asigna la SAT al certificar lo dice en gris.
+        function felPdfLib() { try { return window.parent && window.parent !== window && window.parent.SisdelFacturaPdf ? window.parent.SisdelFacturaPdf : null; } catch (e) { return null; } }
+        // El emisor y las frases tal como saldran en el documento (el mismo modelo del PDF); sin esa libreria, lo de la conexion
+        function felSheetModel() {
+            const st = felState, api = felApi();
+            const cfg = (api && api.state && api.state.config) || {};
+            const branch = cfg.branch || {};
+            const lib = felPdfLib();
+            if (lib) {
+                try {
+                    const m = lib.model({ docType: st.docType, env: cfg.env, buyer: {}, items: [], total: 0 }, cfg);
+                    return { seller: m.seller, phrases: m.phrases || [], certifier: (m.certifier && m.certifier.name) || '' };
+                } catch (e) { console.warn('fel: no se pudo armar la vista previa con el modelo del PDF', e); }
+            }
+            return { seller: { name: cfg.sellerName || '', taxId: cfg.taxId || '', tradeName: branch.name || '', address: branch.address || '', place: [branch.municipio, branch.departamento].filter(Boolean).join(', ') }, phrases: [], certifier: '' };
+        }
+        function felTodayText() { const d = new Date(), two = (n) => String(n).padStart(2, '0'); return two(d.getDate()) + '/' + two(d.getMonth() + 1) + '/' + d.getFullYear(); }
+        // La casilla de la descripcion crece con su texto, como un renglon de la hoja
+        function felGrow(el) { if (!el) return; el.style.height = 'auto'; if (el.scrollHeight) el.style.height = el.scrollHeight + 'px'; }
+        // El logo del emisor (el del PDF) en lugar de su nombre, si lo tiene
+        var felLogoData = '';   // el logo ya leido (una imagen PNG en data:), para pintarlo de una vez al repintar
+        function felPaintLogo() {
+            const st = felState, api = felApi();
+            if (!st || felLogoData || !api || typeof api.logo !== 'function') return;
+            Promise.resolve(api.logo()).then((image) => {
+                if (!image || !/^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(String(image.data || ''))) return;
+                const probe = new Image();
+                probe.onload = () => {
+                    felLogoData = image.data;
+                    const img = document.getElementById('fel-logo'), title = document.getElementById('fel-seller-title');
+                    if (felState !== st || !img) return;
+                    img.src = felLogoData; img.classList.remove('hidden');
+                    if (title) title.classList.add('hidden');
+                };
+                probe.src = image.data;
+            }).catch((error) => console.warn('fel: logo', error));
+        }
         function felPaintForm(body) {
             const st = felState;
             const api = felApi();
             const types = api.enabledDocs();
             const doc = st.found && st.found.doc;
             const b = st.buyer;
-            const input = 'w-full px-3 py-2 bg-slate-50 dark:bg-slate-700 dark:text-white border border-slate-200 dark:border-slate-600 rounded-lg text-sm outline-none focus:ring-2 focus:ring-slate-400';
-            const label = 'block text-xs font-bold uppercase text-slate-400 mb-1.5';
-            const seg = (on) => 'flex-1 px-3 py-2 rounded-lg text-sm font-bold border transition ' + (on ? 'bg-slate-900 border-slate-900 text-white dark:bg-slate-100 dark:border-slate-100 dark:text-slate-900' : 'bg-white dark:bg-slate-700 border-slate-200 dark:border-slate-600 text-slate-600 dark:text-slate-200 hover:border-slate-400');
+            const seg = (on) => 'flex-1 sm:flex-none sm:min-w-[11rem] px-4 py-2 rounded-lg text-sm font-bold border transition ' + (on ? 'bg-slate-900 border-slate-900 text-white dark:bg-slate-100 dark:border-slate-100 dark:text-slate-900' : 'bg-white dark:bg-slate-700 border-slate-200 dark:border-slate-600 text-slate-600 dark:text-slate-200 hover:border-slate-400');
             const box = 'p-3 rounded-lg text-sm mb-4 border ';
             let notice = '';
             if (doc && doc.status === 'uncertain') {
@@ -13972,82 +14055,113 @@
                     <label class="flex items-start gap-2 mt-2 text-xs font-semibold cursor-pointer"><input type="checkbox" id="fel-force" class="mt-0.5" ${st.force ? 'checked' : ''} onchange="felSetForce(this.checked)"><span>Ya revisé en Digifact: no se certificó</span></label>
                 </div>`;
             } else if (doc && (doc.status === 'failed' || doc.status === 'processing')) {
-                notice = `<div class="${box}bg-slate-50 dark:bg-slate-700/50 border-slate-200 dark:border-slate-600 text-slate-600 dark:text-slate-300" id="fel-failed"><i class="fas fa-circle-info mr-1"></i>El intento anterior no se certificó${doc.error ? ': ' + bankEsc(doc.error) : '.'}</div>`;
+                notice = `<div class="${box}bg-white dark:bg-slate-700/50 border-slate-200 dark:border-slate-600 text-slate-600 dark:text-slate-300" id="fel-failed"><i class="fas fa-circle-info mr-1"></i>El intento anterior no se certificó${doc.error ? ': ' + bankEsc(felRejection(doc.error).text) : '.'}</div>`;
             } else if (st.found && st.found.canceled) {
-                notice = `<div class="${box}bg-slate-50 dark:bg-slate-700/50 border-slate-200 dark:border-slate-600 text-slate-600 dark:text-slate-300" id="fel-canceled"><i class="fas fa-circle-info mr-1"></i>El documento anterior de este pago se anuló: este es uno nuevo.</div>`;
+                notice = `<div class="${box}bg-white dark:bg-slate-700/50 border-slate-200 dark:border-slate-600 text-slate-600 dark:text-slate-300" id="fel-canceled"><i class="fas fa-circle-info mr-1"></i>El documento anterior de este pago se anuló: este es uno nuevo.</div>`;
             }
             const typeHtml = types.length > 1
                 ? `<div class="flex gap-2 flex-wrap" id="fel-types">${types.map(t => `<button type="button" data-type="${t}" onclick="felSetDocType('${t}')" class="${seg(st.docType === t)}">${bankEsc(felDocLabel(t))}</button>`).join('')}</div>`
                 : `<p class="text-sm font-bold text-slate-700 dark:text-slate-200" id="fel-types">${bankEsc(felDocLabel(st.docType))}</p>`;
-            const idLabel = b.kind === 'CUI' ? 'DPI (13 números)' : 'NIT';
-            const buyerFields = b.kind === 'CF'
-                ? `<div><label class="${label}" for="fel-name">Nombre (opcional)</label><input id="fel-name" maxlength="200" value="${bankEsc(b.name)}" oninput="felBuyerInput('name', this.value)" class="${input}" placeholder="CONSUMIDOR FINAL"></div>`
-                : `<div class="grid grid-cols-1 sm:grid-cols-5 gap-3">
-                        <div class="sm:col-span-2"><label class="${label}" for="fel-taxid">${idLabel}</label>
-                            <div class="flex gap-2">
-                                <input id="fel-taxid" maxlength="20" inputmode="${b.kind === 'CUI' ? 'numeric' : 'text'}" autocomplete="off" value="${bankEsc(b.taxId)}" oninput="felBuyerInput('taxId', this.value)" onkeydown="if(event.key==='Enter'){event.preventDefault();felLookupNit(false)}" class="${input}">
-                                ${b.kind === 'NIT' ? `<button type="button" id="fel-lookup" onclick="felLookupNit(false)" class="px-3 py-2 rounded-lg text-sm font-bold border border-slate-200 dark:border-slate-600 text-slate-600 dark:text-slate-200 hover:border-slate-400 transition whitespace-nowrap"><i class="fas fa-magnifying-glass mr-1"></i>Buscar</button>` : ''}
-                            </div>
+            const m = felSheetModel();
+            const seller = m.seller || {};
+            const sellerTitle = seller.tradeName || seller.name || '';
+            const sellerLines = [seller.taxId ? 'NIT ' + seller.taxId : '', seller.tradeName && seller.tradeName !== seller.name ? seller.tradeName : '', seller.address, seller.place].filter(Boolean);
+            const soon = (text) => `<span class="italic" style="color:#8c8c8c">${text}</span>`;
+            const cell = (name, value) => `<div class="px-3 py-2 min-w-0"><p class="fel-lbl">${name}</p><p class="text-xs font-semibold mt-0.5 truncate">${value}</p></div>`;
+            const kindBtn = (kind, text) => `<button type="button" data-kind="${kind}" onclick="felSetBuyerKind('${kind}')" class="fel-seg${b.kind === kind ? ' on' : ''}">${text}</button>`;
+            const field = (name, forId, html) => `<div class="flex items-end gap-2"><label class="fel-lbl w-16 shrink-0 pb-1" for="${forId}">${name}</label><div class="min-w-0 flex-1 flex items-end gap-2">${html}</div></div>`;
+            const idField = b.kind === 'CF' ? '' : field(b.kind === 'CUI' ? 'DPI' : 'NIT', 'fel-taxid',
+                `<input id="fel-taxid" maxlength="20" inputmode="${b.kind === 'CUI' ? 'numeric' : 'text'}" autocomplete="off" value="${bankEsc(b.taxId)}" placeholder="${b.kind === 'CUI' ? '13 números' : 'Número de NIT'}" oninput="felBuyerInput('taxId', this.value)" onkeydown="if(event.key==='Enter'){event.preventDefault();felLookupNit(false)}" class="fel-in font-semibold">
+                 ${b.kind === 'NIT' ? '<button type="button" id="fel-lookup" onclick="felLookupNit(false)" class="fel-seg whitespace-nowrap shrink-0"><i class="fas fa-magnifying-glass mr-1"></i>Buscar</button>' : ''}`);
+            body.innerHTML = `<div class="-m-6 p-4 sm:p-6 bg-slate-100 dark:bg-slate-900/40 rounded-b-2xl">
+                ${notice}
+                ${api.live() ? '' : '<p class="text-xs font-semibold text-amber-600 dark:text-amber-400 mb-3" id="fel-test-note"><i class="fas fa-flask mr-1"></i>Ambiente de pruebas: este documento no tiene validez ante la SAT.</p>'}
+                <div class="mb-4 flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-4"><p class="text-xs font-bold uppercase text-slate-400 shrink-0">Tipo de documento</p>${typeHtml}</div>
+                <div id="fel-sheet">
+                    <div class="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3 sm:gap-4">
+                        <div class="min-w-0">
+                            <img id="fel-logo" alt="Logo del emisor" ${felLogoData ? 'src="' + felLogoData + '"' : 'class="hidden"'} style="max-height:4.25rem;max-width:min(13rem,100%);width:auto;height:auto;object-fit:contain">
+                            <p id="fel-seller-title" class="${felLogoData ? 'hidden ' : ''}text-base sm:text-lg font-bold leading-tight">${bankEsc(sellerTitle)}</p>
                         </div>
-                        <div class="sm:col-span-3"><label class="${label}" for="fel-name">Nombre</label><input id="fel-name" maxlength="200" value="${bankEsc(b.name)}" oninput="felBuyerInput('name', this.value)" class="${input}"></div>
-                    </div>`;
-            body.innerHTML = `${notice}
-                ${api.live() ? '' : '<p class="text-xs font-semibold text-amber-600 dark:text-amber-400 mb-4" id="fel-test-note"><i class="fas fa-flask mr-1"></i>Ambiente de pruebas: este documento no tiene validez ante la SAT.</p>'}
-                <div class="mb-4"><p class="${label}">Tipo de documento</p>${typeHtml}</div>
-                <div class="mb-4">
-                    <p class="${label}">Receptor</p>
-                    <div class="flex gap-2 flex-wrap mb-3" id="fel-kinds">
-                        <button type="button" data-kind="NIT" onclick="felSetBuyerKind('NIT')" class="${seg(b.kind === 'NIT')}">NIT</button>
-                        <button type="button" data-kind="CUI" onclick="felSetBuyerKind('CUI')" class="${seg(b.kind === 'CUI')}">DPI</button>
-                        <button type="button" data-kind="CF" onclick="felSetBuyerKind('CF')" class="${seg(b.kind === 'CF')}">Consumidor final</button>
+                        <div class="sm:text-right sm:shrink-0">
+                            <p class="fel-lbl">Documento tributario electrónico</p>
+                            <p id="fel-doc-title" class="text-2xl sm:text-3xl font-bold uppercase leading-none mt-1.5" style="letter-spacing:-.01em">${bankEsc(felDocLabel(st.docType))}</p>
+                            <p class="text-xs mt-2 fel-mid">Serie y número ${soon('al certificar')}</p>
+                        </div>
                     </div>
-                    ${buyerFields}
-                    <p class="hidden text-xs mt-2" id="fel-buyer-note"></p>
-                    <p class="hidden text-sm font-semibold text-rose-600 dark:text-rose-400 mt-2" id="fel-buyer-warn"></p>
-                </div>
-                <div class="mb-4">
-                    <div class="flex items-center justify-between mb-1.5">
-                        <p class="text-xs font-bold uppercase text-slate-400">Detalle</p>
-                        <button type="button" onclick="felResetLines()" class="text-xs font-semibold text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200" title="Volver a armar las líneas con lo que cubrió el pago"><i class="fas fa-rotate-left mr-1"></i>Como el pago</button>
+                    <div class="mt-4" style="border-top:2px solid #1a1a1a"></div>
+                    <div class="grid grid-cols-2 sm:grid-cols-4" style="background:#f0f0f0">
+                        ${cell('Número de autorización', soon('Se asigna al certificar'))}
+                        ${cell('Fecha de emisión', bankEsc(felTodayText()))}
+                        ${cell('Fecha de certificación', soon('Al certificar'))}
+                        ${cell('Moneda', 'GTQ')}
                     </div>
-                    <div id="fel-lines" class="space-y-2"></div>
-                    <button type="button" onclick="felAddLine()" class="mt-2 px-3 py-1.5 rounded-lg text-xs font-bold border border-slate-200 dark:border-slate-600 text-slate-600 dark:text-slate-200 hover:border-slate-400 transition"><i class="fas fa-plus mr-1"></i>Agregar línea</button>
-                </div>
-                <details class="mb-4" id="fel-more" ${st.more ? 'open' : ''} ontoggle="if(felState)felState.more=this.open">
-                    <summary class="text-xs font-bold text-slate-500 dark:text-slate-400 cursor-pointer select-none">Información completa</summary>
-                    <div class="mt-3 space-y-3">
-                        <div><label class="${label}" for="fel-address">Dirección del receptor</label><input id="fel-address" maxlength="200" value="${bankEsc(b.address)}" oninput="felBuyerInput('address', this.value)" class="${input}" placeholder="CIUDAD"></div>
-                        <div><label class="${label}" for="fel-notes">Observaciones</label><input id="fel-notes" maxlength="500" value="${bankEsc(st.notes)}" oninput="if(felState)felState.notes=this.value" class="${input}"></div>
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-x-10 gap-y-5 mt-5">
+                        <div class="min-w-0" id="fel-seller">
+                            <p class="fel-lbl">Emisor</p>
+                            <p class="text-sm font-bold mt-1.5 leading-snug">${bankEsc(seller.name || sellerTitle)}</p>
+                            ${sellerLines.map(line => `<p class="text-xs fel-mid leading-relaxed">${bankEsc(line)}</p>`).join('')}
+                        </div>
+                        <div class="min-w-0">
+                            <div class="flex items-center justify-between gap-2 flex-wrap">
+                                <p class="fel-lbl">Receptor</p>
+                                <div class="flex gap-1 flex-wrap" id="fel-kinds">${kindBtn('NIT', 'NIT')}${kindBtn('CUI', 'DPI')}${kindBtn('CF', 'Consumidor final')}</div>
+                            </div>
+                            <div class="mt-2 space-y-1.5">
+                                ${idField}
+                                ${field('Nombre', 'fel-name', `<input id="fel-name" maxlength="200" value="${bankEsc(b.name)}" oninput="felBuyerInput('name', this.value)" class="fel-in font-semibold" placeholder="${b.kind === 'CF' ? 'CONSUMIDOR FINAL' : 'Nombre del receptor'}">`)}
+                                ${field('Dirección', 'fel-address', `<input id="fel-address" maxlength="200" value="${bankEsc(b.address)}" oninput="felBuyerInput('address', this.value)" class="fel-in" placeholder="CIUDAD">`)}
+                            </div>
+                            <p class="hidden text-xs mt-2" id="fel-buyer-note"></p>
+                            <p class="hidden text-xs font-semibold mt-2" style="color:#be123c" id="fel-buyer-warn"></p>
+                        </div>
                     </div>
-                </details>
-                <div class="flex items-center justify-between py-3 border-t border-slate-200 dark:border-slate-700">
-                    <span class="text-sm text-slate-500 dark:text-slate-400">Total del documento</span>
-                    <strong class="text-lg text-slate-800 dark:text-white" id="fel-total"></strong>
+                    <div class="mt-6">
+                        <div class="fel-row fel-head"><span class="fel-c-n">No.</span><span class="text-right">Cantidad</span><span class="fel-c-type">Tipo</span><span class="fel-c-desc">Descripción</span><span class="text-right">Precio unitario</span><span class="text-right">Total</span><span></span></div>
+                        <div id="fel-lines"></div>
+                        <div class="flex items-center gap-1 mt-1.5">
+                            <button type="button" onclick="felAddLine()" class="fel-act"><i class="fas fa-plus mr-1"></i>Agregar línea</button>
+                            <button type="button" onclick="felResetLines()" class="fel-act" title="Volver a armar las líneas con lo que cubrió el pago"><i class="fas fa-rotate-left mr-1"></i>Como el pago</button>
+                        </div>
+                    </div>
+                    <div class="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4 mt-5">
+                        <div class="min-w-0"><p class="fel-lbl">Total en letras</p><p class="text-xs mt-1 leading-snug" id="fel-words"></p></div>
+                        <div class="shrink-0 sm:w-64">
+                            <div id="fel-tax-rows" class="hidden text-xs fel-mid px-3.5 pb-1.5 space-y-0.5"></div>
+                            <div class="flex items-center justify-between gap-4 px-3.5 py-2.5" style="background:#262626;color:#fff"><span class="fel-lbl" style="color:#fff">Total</span><strong class="text-lg tabular-nums" id="fel-total"></strong></div>
+                        </div>
+                    </div>
+                    <div class="grid grid-cols-1 ${m.phrases.length ? 'sm:grid-cols-2' : ''} gap-x-10 gap-y-4 mt-5">
+                        ${m.phrases.length ? `<div class="min-w-0" id="fel-phrases"><p class="fel-lbl">Frases</p><ul class="mt-1 space-y-0.5 text-xs fel-mid list-disc pl-4">${m.phrases.map(text => `<li>${bankEsc(text)}</li>`).join('')}</ul></div>` : ''}
+                        <div class="min-w-0"><label class="fel-lbl" for="fel-notes">Observaciones</label><textarea id="fel-notes" rows="1" maxlength="500" oninput="if(felState)felState.notes=this.value; felGrow(this)" class="fel-in mt-1" placeholder="Ninguna">${bankEsc(st.notes)}</textarea></div>
+                    </div>
+                    <p class="mt-6 pt-3 text-[10px] leading-snug" style="border-top:1px solid #cdcdcd;color:#8c8c8c" id="fel-sheet-foot">Vista previa del documento. La serie, el número y la autorización los asigna la SAT al certificar${m.certifier ? ' · Certificador: ' + bankEsc(m.certifier) : ''}.</p>
                 </div>
-                <p class="hidden text-sm font-semibold text-rose-600 dark:text-rose-400 mb-3" id="fel-warn"></p>
-                <div class="flex gap-3">
-                    <button type="button" onclick="closeFel()" class="px-4 py-3 rounded-lg text-sm font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700 transition">Cancelar</button>
-                    <button type="button" id="fel-submit" onclick="felSubmit()" class="flex-1 px-4 py-3 bg-slate-900 hover:bg-slate-700 text-white dark:bg-slate-100 dark:hover:bg-white dark:text-slate-900 disabled:opacity-40 disabled:cursor-not-allowed rounded-lg font-semibold transition flex items-center justify-center gap-2"><i class="fas fa-file-invoice"></i><span id="fel-submit-text"></span></button>
-                </div>`;
+                <p class="hidden text-sm font-semibold text-rose-600 dark:text-rose-400 mt-4" id="fel-warn"></p>
+                <details class="hidden mt-1 text-xs text-slate-500 dark:text-slate-400" id="fel-warn-detail"><summary class="cursor-pointer select-none font-semibold">Detalle técnico (para Digifact o la contadora)</summary><p class="mt-1 break-words" id="fel-warn-raw"></p></details>
+                <div class="flex gap-3 mt-4 sm:justify-end">
+                    <button type="button" onclick="closeFel()" class="px-4 py-3 rounded-lg text-sm font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 transition">Cancelar</button>
+                    <button type="button" id="fel-submit" onclick="felSubmit()" class="flex-1 sm:flex-none sm:min-w-[18rem] px-6 py-3 bg-slate-900 hover:bg-slate-700 text-white dark:bg-slate-100 dark:hover:bg-white dark:text-slate-900 disabled:opacity-40 disabled:cursor-not-allowed rounded-lg font-semibold transition flex items-center justify-center gap-2"><i class="fas fa-file-invoice"></i><span id="fel-submit-text"></span></button>
+                </div>
+            </div>`;
             felPaintLines();
+            felGrow(document.getElementById('fel-notes'));
+            felPaintLogo();
         }
         function felPaintLines() {
             const st = felState;
             const box = document.getElementById('fel-lines');
             if (!st || !box) return;
-            const input = 'w-full px-2.5 py-1.5 bg-white dark:bg-slate-700 dark:text-white border border-slate-200 dark:border-slate-600 rounded-lg text-sm outline-none focus:ring-2 focus:ring-slate-400';
-            const small = 'block text-[10px] font-bold uppercase text-slate-400 mb-0.5';
-            box.innerHTML = st.lines.map((line, i) => `<div class="fel-line p-2.5 rounded-lg border border-slate-200 dark:border-slate-600 bg-slate-50 dark:bg-slate-700/40">
-                    <div class="flex items-start gap-2">
-                        <textarea rows="2" maxlength="500" aria-label="Descripción de la línea ${i + 1}" placeholder="Descripción" oninput="felLineInput(${i}, 'description', this.value)" class="${input} resize-none flex-1 fel-line-desc">${bankEsc(line.description)}</textarea>
-                        <button type="button" onclick="felRemoveLine(${i})" class="p-2 text-slate-400 hover:text-rose-600 disabled:opacity-30 disabled:hover:text-slate-400 transition" title="Quitar esta línea" aria-label="Quitar la línea ${i + 1}" ${st.lines.length < 2 ? 'disabled' : ''}><i class="fas fa-trash"></i></button>
-                    </div>
-                    <div class="grid grid-cols-3 gap-2 mt-2 items-end">
-                        <div><label class="${small}">Cantidad</label><input type="number" min="0" step="any" inputmode="decimal" value="${bankEsc(line.qty)}" oninput="felLineInput(${i}, 'qty', this.value)" class="${input} fel-line-qty"></div>
-                        <div><label class="${small}">Precio</label><input type="number" min="0" step="0.01" inputmode="decimal" value="${bankEsc(line.price)}" oninput="felLineInput(${i}, 'price', this.value)" class="${input} fel-line-price"></div>
-                        <div class="text-right"><span class="${small}">Total</span><p class="text-sm font-bold text-slate-700 dark:text-slate-200 py-1.5 fel-line-total"></p></div>
-                    </div>
+            box.innerHTML = st.lines.map((line, i) => `<div class="fel-row fel-line">
+                    <span class="fel-c-n text-xs fel-mid pt-1.5 tabular-nums">${i + 1}</span>
+                    <input type="number" min="0" step="any" inputmode="decimal" aria-label="Cantidad de la línea ${i + 1}" value="${bankEsc(line.qty)}" oninput="felLineInput(${i}, 'qty', this.value)" class="fel-in fel-num fel-line-qty">
+                    <span class="fel-c-type text-xs fel-mid pt-1.5">Servicio</span>
+                    <div class="fel-c-desc"><textarea rows="1" maxlength="500" aria-label="Descripción de la línea ${i + 1}" placeholder="Descripción" oninput="felLineInput(${i}, 'description', this.value); felGrow(this)" class="fel-in fel-line-desc">${bankEsc(line.description)}</textarea></div>
+                    <input type="number" min="0" step="0.01" inputmode="decimal" aria-label="Precio de la línea ${i + 1}" value="${bankEsc(line.price)}" oninput="felLineInput(${i}, 'price', this.value)" class="fel-in fel-num fel-line-price">
+                    <p class="text-right font-semibold tabular-nums fel-line-total" style="font-size:13px;line-height:1.35;padding:3px 0"></p>
+                    <button type="button" onclick="felRemoveLine(${i})" class="text-slate-400 hover:text-rose-600 disabled:opacity-30 disabled:hover:text-slate-400 transition" style="padding-top:5px;font-size:12px" title="Quitar esta línea" aria-label="Quitar la línea ${i + 1}" ${st.lines.length < 2 ? 'disabled' : ''}><i class="fas fa-trash"></i></button>
                 </div>`).join('');
+            box.querySelectorAll('.fel-line-desc').forEach(felGrow);
             felPaintTotals();
         }
         // Lo que falta para poder emitir: las lineas, el total (el del pago) y el receptor
@@ -14081,11 +14195,24 @@
             });
             const total = document.getElementById('fel-total');
             if (total) total.textContent = formatMoney(check.total);
+            // El total en letras, con el mismo texto del documento
+            const words = document.getElementById('fel-words');
+            if (words) { const lib = felPdfLib(); let text = ''; try { text = lib ? lib.amountInWords(check.total) : ''; } catch (e) { text = ''; } words.textContent = text; words.parentElement.classList.toggle('invisible', !text); }
+            // En la factura, el subtotal y el IVA incluido (12 %), como los trae el documento
+            const taxRows = document.getElementById('fel-tax-rows');
+            if (taxRows) {
+                const tax = st.docType === 'FACT' ? Math.round((check.total - check.total / 1.12) * 100) / 100 : 0;
+                taxRows.classList.toggle('hidden', st.docType !== 'FACT');
+                taxRows.innerHTML = st.docType !== 'FACT' ? '' : [['Subtotal sin IVA', check.total - tax], ['IVA 12 % (incluido)', tax]].map(row => `<div class="flex justify-between gap-4"><span>${row[0]}</span><span class="tabular-nums">${bankEsc(formatMoney(row[1]))}</span></div>`).join('');
+            }
             const buyerWarn = document.getElementById('fel-buyer-warn');
             if (buyerWarn) { buyerWarn.textContent = check.buyerProblem; buyerWarn.classList.toggle('hidden', !check.buyerProblem); }
             const warn = document.getElementById('fel-warn');
-            const text = st.message || check.lineProblem || check.forceProblem;
+            const said = st.message ? felRejection(st.message) : { text: check.lineProblem || check.forceProblem, detail: '' };
+            const text = said.text;
             if (warn) { warn.textContent = text; warn.classList.toggle('hidden', !text); }
+            const detail = document.getElementById('fel-warn-detail'), rawText = document.getElementById('fel-warn-raw');
+            if (detail && rawText) { rawText.textContent = said.detail; detail.classList.toggle('hidden', !said.detail); if (!said.detail) detail.open = false; }
             const button = document.getElementById('fel-submit');
             if (button) button.disabled = st.busy || !!check.problem;
             const label = document.getElementById('fel-submit-text');
@@ -14095,7 +14222,8 @@
             const el = document.getElementById('fel-buyer-note');
             if (!el) return;
             el.textContent = text || '';
-            el.className = (text ? '' : 'hidden ') + 'text-xs mt-2 ' + (bad ? 'font-semibold text-amber-600 dark:text-amber-400' : 'text-slate-500 dark:text-slate-400');
+            el.className = (text ? '' : 'hidden ') + 'text-xs mt-2 ' + (bad ? 'font-semibold' : '');
+            el.style.color = bad ? '#b45309' : '#8c8c8c';   // sobre la hoja blanca, tambien con OIKOS en oscuro
         }
         function felSetDocType(type) {
             const st = felState;

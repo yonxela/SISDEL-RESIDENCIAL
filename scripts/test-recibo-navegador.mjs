@@ -11,6 +11,7 @@ import { launch, sleep } from './chrome.mjs';
 const require = createRequire(import.meta.url);
 const R = require('../finanzas/sisdel-recibo.js');
 const M = require('../finanzas/sisdel-mora.js');
+const PDF = require('../factura-pdf.js');
 const args = parseArgs();
 const BASE = String(args.url || 'http://127.0.0.1:5050').replace(/\/$/, '');
 const CONDO = 'condo-villa-ferrer';
@@ -160,6 +161,22 @@ async function run() {
         equal('las lineas: las cuotas por mes en una sola y la mora como "Gastos administrativos"', form.lines, expectedLines);
         record('como el recibo de La Perla: "Cuota de mantenimiento y agua - <mes> a <mes>" por 3 y sin nombrar la mora', expectedLines.length === 2 && /^Cuota de mantenimiento y agua - \S+( \d{4})? a \S+ \d{4}$/.test(expectedLines[0][0]) && expectedLines[0][1] === 3 && expectedLines[0][2] === 380 && expectedLines[1][0] === 'Gastos administrativos' && form.lines.every((l) => !/mora/i.test(l[0])), JSON.stringify(expectedLines));
         equal('el total es el del pago y se puede emitir', [form.shown, form.total, form.disabled, form.buyerWarn, form.warn], [2, money(PAID), false, '', '']);
+        // La vista previa es una hoja como el documento ya emitido (pedido del usuario el 2026-12-04: "amplia en lo ancho el container
+        // y debe parecerse mas a una factura ya realizada porque al final es la previa")
+        const sheet = await oikos(`(() => {
+            const d = document, s = d.getElementById('fel-sheet'), card = d.getElementById('fel-card'); const text = (id) => { const e = d.getElementById(id); return e ? e.textContent.replace(/\\s+/g, ' ').trim() : ''; };
+            const two = (n) => String(n).padStart(2, '0'), now = new Date();
+            return { dark: d.documentElement.classList.contains('dark'), bg: s ? getComputedStyle(s).backgroundColor : '', ink: s ? getComputedStyle(s).color : '', field: getComputedStyle(d.getElementById('fel-name')).backgroundColor,
+                wide: card.classList.contains('max-w-4xl') && !card.classList.contains('max-w-xl'), fits: !!s && s.scrollWidth <= s.clientWidth + 1 && card.scrollWidth <= card.clientWidth + 1,
+                title: text('fel-doc-title'), seller: text('fel-seller'), words: text('fel-words'), phrases: text('fel-phrases'), foot: text('fel-sheet-foot'), tax: !d.getElementById('fel-tax-rows').classList.contains('hidden'),
+                today: s.textContent.includes(two(now.getDate()) + '/' + two(now.getMonth() + 1) + '/' + now.getFullYear()), head: [...d.querySelectorAll('#fel-sheet .fel-head span')].map((e) => e.textContent.trim()).filter(Boolean),
+                notes: d.getElementById('fel-notes').tagName };
+        })()`);
+        record('la vista previa es una hoja blanca (tambien con OIKOS en oscuro), en una ventana ancha y sin desbordarse', sheet.dark === true && sheet.bg === 'rgb(255, 255, 255)' && sheet.ink === 'rgb(26, 26, 26)' && sheet.field === 'rgba(0, 0, 0, 0)' && sheet.wide && sheet.fits, JSON.stringify(sheet));
+        record('la hoja se lee como el documento: titulo, emisor con su NIT y direccion, fecha de hoy, columnas, frases y el total en letras',
+            /^recibo$/i.test(sheet.title) && sheet.seller.includes('ASOCIACION DE VECINOS DE PRUEBA') && sheet.seller.includes('NIT 12345679') && sheet.seller.includes('CALLE 1') && sheet.seller.includes('San Felipe, Retalhuleu') && sheet.today
+            && JSON.stringify(sheet.head) === JSON.stringify(['No.', 'Cantidad', 'Tipo', 'Descripción', 'Precio unitario', 'Total']) && sheet.words === PDF.amountInWords(PAID) && /QUETZALES/.test(sheet.words)
+            && /Exenta del IVA/.test(sheet.phrases) && /al certificar/i.test(sheet.foot) && sheet.tax === false && sheet.notes === 'TEXTAREA', JSON.stringify(sheet));
         equal('avisa que es el ambiente de pruebas y dice de que pago es', [form.env, form.testNote, /Pago No\. RB-PAGO-1 · RB-1 - Inquilino Con Nit/.test(form.subtitle)], ['Simulado', true, true]);
         equal('la observacion lleva la propiedad, el comprobante y la boleta', form.notes, 'Propiedad RB-1. Comprobante No. RB-PAGO-1. Boleta 3226534');
         await oikos(`felLineInput(1, 'price', '1')`);
@@ -193,6 +210,7 @@ async function run() {
         equal('con las lineas y el receptor que se vieron', [(saved.items || []).map((i) => [i.description, i.qty, i.price]), saved.buyer && [saved.buyer.kind, saved.buyer.taxId, saved.buyer.name, saved.buyer.address], saved.observaciones], [expectedLines, ['NIT', NIT, `CONTRIBUYENTE DE PRUEBA ${NIT}`, '1a calle 2-3 zona 1'], 'Propiedad RB-1. Comprobante No. RB-PAGO-1. Boleta 3226534']);
         const done = await oikos(`(() => ({ title: document.getElementById('fel-done-title').textContent, data: document.getElementById('fel-done-data').textContent.replace(/\\s+/g, ' ').trim(), buttons: [...document.querySelectorAll('#fel-body button[onclick^="felDocAction"]')].map((b) => b.textContent.trim()) }))()`);
         record('la ventana muestra el recibo certificado con su numero, serie y autorizacion, y sus tres salidas', done.title === 'Recibo certificado' && done.data.includes(saved.number) && done.data.includes(saved.authNumber) && JSON.stringify(done.buttons) === JSON.stringify(['Descargar PDF', 'Imprimir', 'WhatsApp']), JSON.stringify(done));
+        equal('y la ventana vuelve a su ancho de siempre (la hoja es solo la vista previa)', await oikos(`(() => { const c = document.getElementById('fel-card'); return [c.classList.contains('max-w-xl'), c.classList.contains('max-w-4xl'), !!document.getElementById('fel-sheet')]; })()`), [true, false, false]);
 
         console.log('\nEl PDF y WhatsApp');
         const pdf = await oikos(`(async () => {
@@ -263,6 +281,15 @@ async function run() {
         form = await oikos(FORM);
         const failed = (await invoices.doc('recibo_rb-pago-3').get()).data() || {};
         record('si Digifact lo rechaza, la ventana dice por que y el documento no queda certificado', form.view === 'form' && /rechazado/i.test(form.warn) && failed.status === 'failed' && form.lines[0][0] === 'RECHAZAR esta prueba', JSON.stringify([form.view, form.warn, failed.status]));
+        // El rechazo que vio el usuario en produccion (afiliacion al IVA del emisor contra su RTU) se dice en claro; el texto de la SAT queda en el detalle
+        const RAW = 'FEL, verificción MINIRTU: [9004] - ****** Mensaje ****** FEL_RCP302 El NIT no está afiliado al IVA. La afilicion de IVA ingresada EXE No es correcta según su RTU ****** Información técnica. ****** FELINFOFISCALNIT 9004 FEL_INFO_NIT';
+        const said = await oikos(`(() => {
+            const d = document, hidden = (id) => d.getElementById(id).classList.contains('hidden'); const before = hidden('fel-warn-detail');
+            felState.message = ${JSON.stringify(RAW)}; felPaintTotals();
+            return { before, warn: d.getElementById('fel-warn').textContent, detail: !hidden('fel-warn-detail'), raw: d.getElementById('fel-warn-raw').textContent, open: d.getElementById('fel-warn-detail').open };
+        })()`);
+        record('un rechazo de la SAT por la afiliacion al IVA del emisor (9004) se dice en claro y el texto original queda en "Detalle tecnico"',
+            said.before === true && /no se emitió nada/.test(said.warn) && /afiliado al IVA/.test(said.warn) && /9004/.test(said.warn) && !/\*{3}|FEL_RCP|MINIRTU/.test(said.warn) && said.detail && said.raw === RAW && said.open === false, JSON.stringify(said));
         await closeFel();
         form = await openFel('rb-pago-3');
         equal('al volver a abrir avisa que el intento anterior no se certifico', [form.view, form.notice], ['form', 'fel-failed']);

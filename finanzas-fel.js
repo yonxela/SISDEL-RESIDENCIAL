@@ -108,6 +108,7 @@ const SisdelFinanzasFel = (() => {
             issue: (input) => call('felIssue', input),
             lookupNit: (nit) => call('felLookupNit', { nit }),
             pdfBlob,
+            logo: loadLogo,   // el logo del emisor ({ data, width, height } o null), para la vista previa del documento
             onChange: (cb) => { listeners.add(cb); return () => listeners.delete(cb); },
             stop: () => { stop(); listeners.clear(); }
         };

@@ -1653,6 +1653,18 @@ console.log('\nRecordatorios por WhatsApp a todos (servidor)');
             && /if \(!confirm\(ask\)\) return;\s*const input = \{/.test(felSrc) && (oikos.match(/felSubmit\(/g) || []).length === 2 && /onclick="felSubmit\(\)"/.test(felSrc)
             && /function felUsable\(\) \{ const api = felApi\(\); return !!\(api && typeof SisdelRecibo !== 'undefined' && api\.usable\(\)\); \}/.test(felSrc)
             && /<div id="modal-fel"/.test(oikos) && /<script src="\.\/sisdel-recibo\.js\?v=/.test(oikos));
+        // La vista previa como una hoja (pedido del usuario el 2026-12-04: "debe parecerse mas a una factura ya realizada")
+        yes('Documento de la SAT: la vista previa es una hoja blanca (tambien en oscuro) en una ventana ancha, y lo demas de la ventana sigue angosto',
+            /#fel-sheet \{ background: #fff; color: #1a1a1a; color-scheme: light;/.test(oikos) && /#fel-sheet \.fel-in, \.dark #fel-sheet \.fel-in \{[^}]*background-color: transparent !important;/.test(oikos)
+            && /<div id="fel-sheet">/.test(felSrc) && /<div id="fel-card" class="[^"]*\bmax-w-xl\b/.test(oikos)
+            && /card\.classList\.toggle\('max-w-4xl', st\.view === 'form'\); card\.classList\.toggle\('max-w-xl', st\.view !== 'form'\);/.test(felSrc));
+        yes('Documento de la SAT: el emisor, las frases y el total en letras de la hoja salen del mismo modelo del PDF, y el logo del puente (solo una imagen PNG)',
+            /lib\.model\(\{ docType: st\.docType, env: cfg\.env, buyer: \{\}, items: \[\], total: 0 \}, cfg\)/.test(felSrc) && /lib \? lib\.amountInWords\(check\.total\) : ''/.test(felSrc)
+            && /logo: loadLogo,/.test(bridge) && /\/\^data:image\\\/png;base64,\[A-Za-z0-9\+\/=\]\+\$\/\.test\(String\(image\.data \|\| ''\)\)/.test(felSrc)
+            && /<textarea id="fel-notes" rows="1" maxlength="500"/.test(felSrc) && /id="fel-words"/.test(felSrc) && /id="fel-tax-rows"/.test(felSrc));
+        yes('Documento de la SAT: un rechazo conocido de la SAT se dice en claro y el texto original queda en el detalle tecnico (nunca como HTML)',
+            /function felRejection\(raw\) \{/.test(oikos) && /FEL_INFO_NIT\|FELINFOFISCALNIT\|MINIRTU\|FEL_RCP30\[123\]/.test(oikos) && /const said = st\.message \? felRejection\(st\.message\) :/.test(felSrc)
+            && /<details class="hidden[^"]*" id="fel-warn-detail">/.test(felSrc) && /rawText\.textContent = /.test(felSrc) && /felRejection\(doc\.error\)\.text/.test(felSrc));
     }
     // El Estado de cuenta siempre en el tema claro (pedido del usuario el 2026-12-04)
     yes('Estado de cuenta en el tema claro: el modo oscuro de Tailwind no entra en una ventana .oikos-claro (sin sumar especificidad) y la ventana la lleva; sus campos tambien claros', /darkMode: \['variant', '&:is\(\.dark \*\):where\(:not\(\.oikos-claro, \.oikos-claro \*\)\)'\]/.test(oikos) && /<div id="modal-estado-cuenta" class="oikos-claro /.test(oikos) && /\.dark #modal-estado-cuenta select, \.dark #modal-estado-cuenta textarea \{ background-color: #ffffff !important;/.test(oikos) && (oikos.match(/class="[^"]*\boikos-claro\b/g) || []).length === 1);

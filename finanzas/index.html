@@ -12890,91 +12890,281 @@
             window.open(`https://api.whatsapp.com/send?text=${encodeURIComponent(msg)}`, '_blank');
         }
 
+        // SISDEL (2026-12-04, pedido del dueno: "este lo siento informal, coloquemoslo mas formal y facil de entender, tambien
+        // podria ir una grafica"): el Reporte financiero con el diseno de los estados de cuenta (carta, un solo azul y grises)
+        // y en el orden en que se lee: la caja del periodo (ingresos - gastos = balance), la grafica (ingresos contra gastos y
+        // en que se gasto), lo que se cobro a los vecinos, lo que deben hoy y los movimientos con sus totales.
+        // finReportModel() arma lo que comparten el PDF y la impresion, para que digan lo mismo.
+        function finReportModel() {
+            const d = repCurrentData; if (!d) return null;
+            const s = Store.get('settings') || {};
+            const names = new Map((Store.get('residents') || []).map(r => [String(r.id), r.name || '']));
+            const num = (v) => parseFloat(v) || 0;
+            const rows = getReportTransactions().map(t => ({
+                date: new Date(t.date).toLocaleDateString('es-MX'), concept: String(t.concept || ''),
+                resident: t.resiId ? (names.get(String(t.resiId)) || '') : '', income: t.type === 'income', amount: num(t.amount)
+            }));
+            const incRows = rows.filter(r => r.income), expRows = rows.filter(r => !r.income);
+            const sum = (list) => list.reduce((a, r) => a + r.amount, 0);
+            // En que se gasto: las categorias con mas gasto (el concepto del gasto es su categoria); con mas de cinco, las cuatro
+            // mayores y las demas juntas en "Otros" (en gris)
+            const byCat = new Map();
+            expRows.forEach(r => { const cat = r.concept.trim() || 'Sin categoría'; byCat.set(cat, (byCat.get(cat) || 0) + r.amount); });
+            const sorted = Array.from(byCat, ([name, total]) => ({ name, total })).sort((a, b) => b.total - a.total);
+            const cats = sorted.length > 5 ? sorted.slice(0, 4).concat([{ name: 'Otros (' + (sorted.length - 4) + ' categorías)', other: true, total: sum(sorted.slice(4).map(c => ({ amount: c.total }))) }]) : sorted;
+            const expSum = sum(expRows);
+            cats.forEach(c => { c.percent = expSum > 0 ? Math.round(c.total * 100 / expSum) : 0; });
+            // La barra mas larga es la de la mayor (puede ser "Otros")
+            const catTop = cats.reduce((top, c) => Math.max(top, c.total), 0);
+            // El signo va antes de la moneda (-Q10.00, no Q-10.00)
+            const signed = (v) => (num(v) < -0.004 ? '-' : '') + formatMoney(Math.abs(num(v)));
+            const plural = (n, one, many) => n + ' ' + (n === 1 ? one : many);
+            return {
+                d, rows, cats, catTop, signed, name: s.name || 'OIKOS', label: String(d.label || '').replace(/\s*[—–]\s*/g, ' al '),
+                generated: new Date().toLocaleString('es-MX'), today: new Date().toLocaleDateString('es-MX'),
+                incSum: sum(incRows), expSum,
+                incText: plural(incRows.length, 'pago recibido', 'pagos recibidos'), expText: plural(expRows.length, 'gasto pagado', 'gastos pagados'),
+                movesText: plural(rows.length, 'movimiento', 'movimientos'),
+                balText: d.bal > 0.004 ? 'Ingresó más de lo que se gastó' : (d.bal < -0.004 ? 'Se gastó más de lo que ingresó' : 'Ingresos y gastos iguales')
+            };
+        }
+
         function downloadReportPDF() {
             if (!window.jspdf || !window.jspdf.jsPDF) return alert('Cargando PDF, intente en 2s.');
-            const s = Store.get('settings');
-            const d = repCurrentData; if (!d) return;
-            const txs = getReportTransactions();
-            const res = Store.get('residents');
-            const { jsPDF } = window.jspdf; const doc = new jsPDF();
-            // Header
-            doc.setFillColor(30, 78, 140); doc.rect(0, 0, 210, 32, 'F');
-            doc.setTextColor(255, 255, 255); doc.setFontSize(20); doc.setFont('helvetica', 'bold');
-            doc.text('REPORTE FINANCIERO', 14, 15);
-            doc.setFontSize(11); doc.setFont('helvetica', 'normal');
-            doc.text((s.name || 'OIKOS') + '  |  ' + d.label, 14, 25);
-            // Summary boxes
-            doc.setFillColor(236, 253, 245); doc.roundedRect(14, 40, 55, 22, 3, 3, 'F');
-            doc.setFillColor(255, 241, 242); doc.roundedRect(77, 40, 55, 22, 3, 3, 'F');
-            doc.setFillColor(234, 242, 251); doc.roundedRect(140, 40, 55, 22, 3, 3, 'F');
-            doc.setFontSize(8); doc.setFont('helvetica', 'bold');
-            doc.setTextColor(22, 163, 74); doc.text('INGRESOS NETOS', 16, 48); doc.setFontSize(14); doc.text(formatMoney(d.inc), 16, 57);
-            doc.setFontSize(8); doc.setTextColor(225, 29, 72); doc.text('TOTAL GASTOS', 79, 48); doc.setFontSize(14); doc.text(formatMoney(d.exp), 79, 57);
-            doc.setFontSize(8); doc.setTextColor(30, 78, 140); doc.text('BALANCE', 142, 48); doc.setFontSize(14); doc.text(formatMoney(d.bal), 142, 57);
-            // SISDEL: cobros a los vecinos (aparte de la caja) y el aviso si no hay pagos ni gastos
-            doc.setFillColor(255, 251, 235); doc.roundedRect(14, 68, 87, 22, 3, 3, 'F');
-            doc.setFillColor(255, 247, 237); doc.roundedRect(108, 68, 87, 22, 3, 3, 'F');
-            doc.setFontSize(8); doc.setFont('helvetica', 'bold');
-            doc.setTextColor(180, 83, 9); doc.text('CUOTAS Y CARGOS EMITIDOS', 16, 76); doc.setFontSize(14); doc.text(formatMoney(d.chg || 0), 16, 85);
-            doc.setFontSize(8); doc.setTextColor(194, 65, 12); doc.text('POR COBRAR AL CIERRE (SIN MORA)', 110, 76); doc.setFontSize(14); doc.text(formatMoney(d.rec || 0), 110, 85);
-            let tableY = 98;
-            // SISDEL: lo que deben hoy los residentes (cuotas y cargos pendientes + mora a hoy = total)
+            const m = finReportModel(); if (!m) return;
+            const d = m.d;
+            const L = (v) => (typeof SisdelReportExport !== 'undefined' ? SisdelReportExport.latin1(v) : String(v == null ? '' : v));
+            const { jsPDF } = window.jspdf;
+            const doc = new jsPDF({ format: 'letter' });
+            const W = doc.internal.pageSize.getWidth(), H = doc.internal.pageSize.getHeight();
+            const M = 14, CW = W - 2 * M;
+            const BLUE = [30, 78, 140], NAVY = [16, 42, 67], GREY = [82, 96, 109], MID = [148, 163, 184], LIGHT = [234, 242, 251], LINE = [201, 214, 227], WHITE = [255, 255, 255], PALE = [214, 228, 244];
+            const font = (style, size, color) => { doc.setFont('helvetica', style); doc.setFontSize(size); doc.setTextColor(...color); };
+            // Recorta un texto al ancho dado (con la letra ya puesta)
+            const fit = (text, width) => { let t = String(text); if (doc.getTextWidth(t) <= width) return t; while (t.length > 1 && doc.getTextWidth(t + '...') > width) t = t.slice(0, -1); return t.trim() + '...'; };
+            // Encabezado: el condominio y el recuadro REPORTE FINANCIERO con el periodo y cuando se genero
+            const boxW = 92, boxX = W - M - boxW, boxY = 12, boxH = 19;
+            font('bold', 15, BLUE);
+            doc.text(doc.splitTextToSize(L(m.name), boxX - M - 6).slice(0, 2), M, boxY + 7);
+            font('normal', 8, GREY);
+            doc.text(L('Administración · Reporte financiero'), M, boxY + 18, { maxWidth: boxX - M - 6 });
+            doc.setFillColor(...BLUE); doc.rect(boxX, boxY, boxW, 7, 'F');
+            font('bold', 9, WHITE);
+            { const t = 'REPORTE FINANCIERO', sp = 0.8, tw = doc.getTextWidth(t) + sp * (t.length - 1); doc.text(t, boxX + boxW / 2 - tw / 2, boxY + 4.9, { charSpace: sp }); }
+            [['Período', m.label], ['Generado', m.generated]].forEach(([label, value], i) => {
+                const cx = boxX + (boxW / 2) * i + boxW / 4;
+                font('normal', 7, GREY); doc.text(L(label), cx, boxY + 11.3, { align: 'center' });
+                font('bold', 8, NAVY);
+                const text = L(value);
+                if (doc.getTextWidth(text) > boxW / 2 - 3) doc.setFontSize(Math.max(5.5, 8 * (boxW / 2 - 3) / doc.getTextWidth(text)));
+                doc.text(text, cx, boxY + 16, { align: 'center' });
+            });
+            doc.setDrawColor(...LINE); doc.setLineWidth(0.2); doc.line(boxX + boxW / 2, boxY + 7, boxX + boxW / 2, boxY + boxH);
+            doc.setDrawColor(...BLUE); doc.setLineWidth(0.5); doc.roundedRect(boxX, boxY, boxW, boxH, 1.2, 1.2, 'S');
+            doc.setDrawColor(...LINE); doc.setLineWidth(0.3); doc.line(M, 36, W - M, 36);
+            // Titulo de cada parte: en azul, con una frase corta en gris que dice que es
+            const section = (text, hint, yy) => {
+                font('bold', 7.5, BLUE); doc.text(L(text), M, yy, { charSpace: 0.5 });
+                if (hint) { const tw = doc.getTextWidth(L(text)) + 0.5 * text.length; font('normal', 7.5, GREY); doc.text(L(hint), M + tw + 2.5, yy); }
+            };
+            const cols = (n) => { const gap = 5, w = (CW - gap * (n - 1)) / n; return { w, x: (i) => M + i * (w + gap) }; };
+            const CARD_H = 22;
+            // Un recuadro con su cifra: con borde; el resultado va relleno (fill) o en azul claro (light)
+            const card = (x, yy, w, o) => {
+                if (o.fill) { doc.setFillColor(...BLUE); doc.roundedRect(x, yy, w, CARD_H, 1.2, 1.2, 'F'); }
+                else if (o.light) { doc.setFillColor(...LIGHT); doc.setDrawColor(...BLUE); doc.setLineWidth(0.4); doc.roundedRect(x, yy, w, CARD_H, 1.2, 1.2, 'FD'); }
+                else { doc.setDrawColor(...LINE); doc.setLineWidth(0.3); doc.roundedRect(x, yy, w, CARD_H, 1.2, 1.2, 'S'); }
+                font('bold', 7, o.fill ? WHITE : GREY); doc.text(L(o.label), x + 4, yy + 6);
+                font('bold', o.fill ? 14.5 : 12.5, o.fill ? WHITE : NAVY); doc.text(o.value, x + 4, yy + 13.6);
+                if (o.sub) { font('normal', 6.8, o.fill ? PALE : GREY); doc.text(L(o.sub), x + 4, yy + 18.6); }
+            };
+            let y = 43;
+            // 1. La caja del periodo: ingresos - gastos = balance
+            section('CAJA DEL PERÍODO', 'el dinero que entró y el que salió', y); y += 3;
+            const three = cols(3), two = cols(2);
+            card(three.x(0), y, three.w, { label: 'INGRESOS', value: formatMoney(d.inc), sub: m.incText });
+            card(three.x(1), y, three.w, { label: '- GASTOS', value: formatMoney(d.exp), sub: m.expText });
+            card(three.x(2), y, three.w, { label: '= BALANCE DEL PERÍODO', value: m.signed(d.bal), sub: m.balText, fill: true });
+            y += CARD_H + 5;
+            // 2. La grafica: ingresos contra gastos y en que se gasto (barras en azul y gris, con su cifra)
+            const PH = 41;
+            [0, 1].forEach(i => { doc.setDrawColor(...LINE); doc.setLineWidth(0.3); doc.roundedRect(two.x(i), y, two.w, PH, 1.2, 1.2, 'S'); });
+            font('bold', 7, GREY);
+            doc.text('INGRESOS CONTRA GASTOS', two.x(0) + 4, y + 6); doc.text(L('EN QUÉ SE GASTÓ'), two.x(1) + 4, y + 6);
+            {
+                const x0 = two.x(0) + 4, right = two.x(0) + two.w - 4, labelW = 15, barMax = two.w - 8 - labelW - 26;
+                const top = Math.max(d.inc, d.exp, 0);
+                [['Ingresos', d.inc, BLUE], ['Gastos', d.exp, MID]].forEach(([label, value, color], i) => {
+                    const by = y + 10.5 + i * 10.5;
+                    font('normal', 8, NAVY); doc.text(label, x0, by + 4.9);
+                    doc.setFillColor(...LIGHT); doc.rect(x0 + labelW, by, barMax, 7, 'F');
+                    if (top > 0 && value > 0) { doc.setFillColor(...color); doc.rect(x0 + labelW, by, Math.max(0.6, barMax * value / top), 7, 'F'); }
+                    font('bold', 8, NAVY); doc.text(formatMoney(value), right, by + 4.9, { align: 'right' });
+                });
+                doc.setDrawColor(...LINE); doc.setLineWidth(0.2); doc.line(x0, y + PH - 9, right, y + PH - 9);
+                font('normal', 7.5, GREY); doc.text(L(m.balText), x0, y + PH - 4.2);
+                font('bold', 8, NAVY); doc.text(m.signed(d.bal), right, y + PH - 4.2, { align: 'right' });
+            }
+            {
+                const x0 = two.x(1) + 4, right = two.x(1) + two.w - 4, labelW = 31, barMax = two.w - 8 - labelW - 29;
+                if (!m.cats.length) { font('normal', 8, GREY); doc.text(L('Sin gastos en este período.'), x0, y + 15); }
+                m.cats.forEach((c, i) => {
+                    const by = y + 9.6 + i * 6;
+                    font('normal', 7.5, NAVY); doc.text(fit(L(c.name), labelW - 1.5), x0, by + 3.3);
+                    doc.setFillColor(...LIGHT); doc.rect(x0 + labelW, by, barMax, 4.2, 'F');
+                    doc.setFillColor(...(c.other ? MID : BLUE)); doc.rect(x0 + labelW, by, Math.max(0.6, barMax * c.total / m.catTop), 4.2, 'F');
+                    font('bold', 7.5, NAVY); doc.text(formatMoney(c.total), right - 8.5, by + 3.3, { align: 'right' });
+                    font('normal', 7, GREY); doc.text(c.percent + '%', right, by + 3.3, { align: 'right' });
+                });
+            }
+            y += PH + 7;
+            // 3. Lo que se cobro a los vecinos en el periodo (aparte de la caja)
+            section('COBROS A LOS VECINOS', 'no es dinero recibido: es lo que se les cobró y lo que faltaba por pagar', y); y += 3;
+            card(two.x(0), y, two.w, { label: 'CUOTAS Y CARGOS EMITIDOS', value: formatMoney(d.chg || 0), sub: 'cobrado a los vecinos en el período' });
+            card(two.x(1), y, two.w, { label: 'POR COBRAR AL CIERRE (SIN MORA)', value: formatMoney(d.rec || 0), sub: 'pendiente de pago al terminar el período' });
+            y += CARD_H + 7;
+            // 4. Lo que deben hoy los residentes (cuotas y cargos pendientes + mora a hoy = total)
             if (d.owed) {
-                doc.setFillColor(255, 241, 242); doc.roundedRect(14, 96, 56, 22, 3, 3, 'F');
-                doc.setFillColor(255, 247, 237); doc.roundedRect(77, 96, 56, 22, 3, 3, 'F');
-                doc.setFillColor(241, 245, 249); doc.roundedRect(140, 96, 55, 22, 3, 3, 'F');
-                doc.setFontSize(8); doc.setFont('helvetica', 'bold');
-                doc.setTextColor(190, 18, 60); doc.text('DEBEN HOY: CUOTAS', 16, 104); doc.setFontSize(13); doc.text(formatMoney(d.owed.pending), 16, 113);
-                doc.setFontSize(8); doc.setTextColor(194, 65, 12); doc.text('MORA A HOY', 79, 104); doc.setFontSize(13); doc.text(formatMoney(d.owed.mora), 79, 113);
-                doc.setFontSize(8); doc.setTextColor(15, 23, 42); doc.text('TOTAL QUE DEBEN', 142, 104); doc.setFontSize(13); doc.text(formatMoney(d.owed.total), 142, 113);
-                tableY = 126;
+                section('LO QUE DEBEN HOY LOS RESIDENTES', 'al ' + m.today + ', sin importar el período', y); y += 3;
+                card(three.x(0), y, three.w, { label: 'CUOTAS Y CARGOS PENDIENTES', value: formatMoney(d.owed.pending), sub: 'sin la mora' });
+                card(three.x(1), y, three.w, { label: '+ MORA A HOY', value: formatMoney(d.owed.mora), sub: 'sobre las cuotas vencidas' });
+                card(three.x(2), y, three.w, { label: '= TOTAL QUE DEBEN', value: formatMoney(d.owed.total), sub: 'cuotas + mora', light: true });
+                y += CARD_H + 6;
             }
             if (d.notice) {
-                doc.setFontSize(9); doc.setFont('helvetica', 'normal'); doc.setTextColor(146, 64, 14);
-                const lines = doc.splitTextToSize(typeof SisdelReportExport !== 'undefined' ? SisdelReportExport.latin1(d.notice) : d.notice, 181);
-                doc.text(lines, 14, tableY);
-                tableY += 2 + lines.length * 5;
+                font('italic', 7.5, GREY);
+                const lines = doc.splitTextToSize(L(d.notice), CW);
+                doc.text(lines, M, y); y += lines.length * 3.4 + 4;
             }
-            // Transactions table
-            if (txs.length > 0) {
-                const body = txs.map(t => { const rn = t.resiId ? (res.find(r => r.id === t.resiId)?.name || '') : ''; const isI = t.type === 'income'; return [new Date(t.date).toLocaleDateString('es-MX'), t.concept, rn, isI ? 'Ingreso' : 'Egreso', (isI ? '+' : '-') + formatMoney(t.amount)]; });
-                doc.autoTable({ startY: tableY, head: [['Fecha', 'Concepto', 'Residente', 'Tipo', 'Monto']], body, theme: 'striped', headStyles: { fillColor: [30, 78, 140], fontSize: 9 }, bodyStyles: { fontSize: 8 }, columnStyles: { 4: { halign: 'right' } } });
+            // 5. Los movimientos: cada pago en su columna de ingreso y cada gasto en la de egreso, con los totales al final
+            if (y > H - 45) { doc.addPage(); y = 20; }
+            section('MOVIMIENTOS DEL PERÍODO', m.rows.length ? m.movesText : '', y);
+            if (m.rows.length) {
+                doc.autoTable({
+                    startY: y + 2, theme: 'plain', margin: { left: M, right: M, bottom: 16 },
+                    head: [['Fecha', 'Concepto', 'Residente', 'Ingreso', 'Egreso']],
+                    body: m.rows.map(r => [r.date, L(r.concept), L(r.resident), r.income ? formatMoney(r.amount) : '', r.income ? '' : formatMoney(r.amount)]),
+                    foot: [['', L('Totales del período'), '', formatMoney(m.incSum), formatMoney(m.expSum)], ['', 'Balance (ingresos menos gastos)', '', { content: m.signed(m.incSum - m.expSum), colSpan: 2 }]],
+                    showFoot: 'lastPage',
+                    headStyles: { fillColor: BLUE, textColor: WHITE, fontStyle: 'bold', fontSize: 8.5 },
+                    bodyStyles: { fontSize: 8.5, textColor: [31, 41, 51], lineColor: LINE, lineWidth: { bottom: 0.1 } },
+                    alternateRowStyles: { fillColor: LIGHT }, footStyles: { fillColor: [220, 231, 244], textColor: NAVY, fontStyle: 'bold', fontSize: 9 },
+                    tableLineColor: LINE, tableLineWidth: 0.2,
+                    // La fecha y los montos no se parten en dos lineas; el concepto y el residente se llevan el resto del ancho
+                    columnStyles: { 0: { cellWidth: 'wrap' }, 3: { halign: 'right', cellWidth: 'wrap' }, 4: { halign: 'right', cellWidth: 'wrap' } },
+                    didParseCell: (data) => { if (data.section !== 'body' && data.column.index >= 3) data.cell.styles.halign = 'right'; }
+                });
+            } else {
+                font('normal', 9, GREY); doc.text(L('No hay pagos ni gastos en este período.'), M, y + 8);
             }
-            // Footer
-            const fy = doc.lastAutoTable ? doc.lastAutoTable.finalY + 10 : tableY + 5;
-            doc.setFontSize(7); doc.setTextColor(150, 150, 170); doc.text('Generado el ' + new Date().toLocaleString('es-MX'), 105, fy, { align: 'center' });
-            doc.save('Reporte_' + d.label.replace(/[\s\/]+/g, '_') + '.pdf');
+            // Pie de cada hoja: cuando se genero y la pagina
+            const pages = doc.getNumberOfPages();
+            for (let i = 1; i <= pages; i++) {
+                doc.setPage(i);
+                font('normal', 7, GREY);
+                doc.text(L('Generado el ' + m.generated + ' · garita.app'), M, H - 6);
+                doc.text(L('Página ' + i + ' de ' + pages), W - M, H - 6, { align: 'right' });
+            }
+            doc.save('Reporte_' + m.label.replace(/[\s\/]+/g, '_') + '.pdf');
             showToast('PDF del reporte generado.');
         }
 
         function printReport() {
-            const s = Store.get('settings');
-            const d = repCurrentData; if (!d) return;
-            const txs = getReportTransactions();
-            const res = Store.get('residents');
-            // SISDEL: el concepto y el nombre los escriben los usuarios: se escapan antes de escribirlos en la ventana
+            const m = finReportModel(); if (!m) return;
+            const d = m.d;
+            // SISDEL: el concepto, el nombre y el condominio los escriben los usuarios: se escapan antes de escribirlos en la ventana
             const escText = (v) => String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-            const rowsHtml = txs.map(t => { const rn = escText(t.resiId ? (res.find(r => r.id === t.resiId)?.name || '') : ''); const isI = t.type === 'income'; return `<tr><td style="padding:6px 10px;border-bottom:1px solid #e2e8f0;font-size:12px">${new Date(t.date).toLocaleDateString('es-MX')}</td><td style="padding:6px 10px;border-bottom:1px solid #e2e8f0;font-size:12px;font-weight:500">${escText(t.concept)}</td><td style="padding:6px 10px;border-bottom:1px solid #e2e8f0;font-size:12px">${rn}</td><td style="padding:6px 10px;border-bottom:1px solid #e2e8f0;font-size:12px"><span style="padding:2px 8px;border-radius:4px;font-size:11px;font-weight:700;${isI ? 'background:#dcfce7;color:#166534' : 'background:#ffe4e6;color:#9f1239'}">${isI ? 'Ingreso' : 'Egreso'}</span></td><td style="padding:6px 10px;border-bottom:1px solid #e2e8f0;text-align:right;font-weight:700;color:${isI ? '#059669' : '#e11d48'}">${isI ? '+' : '-'}${formatMoney(t.amount)}</td></tr>`; }).join('');
-            const html = `<!DOCTYPE html><html><head><title>Reporte - ${escText(d.label)}</title><style>@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap');body{font-family:'Inter',sans-serif;margin:0;padding:30px;color:#1e293b}@media print{body{padding:15px}}</style></head><body>
-                <div style="background:#1e4e8c;color:white;padding:18px 22px;border-radius:12px;margin-bottom:20px"><h1 style="margin:0;font-size:22px">REPORTE FINANCIERO</h1><p style="margin:4px 0 0;font-size:14px;opacity:.8">${escText(s.name || 'OIKOS')}  |  ${escText(d.label)}</p></div>
-                <div style="display:flex;gap:12px;margin-bottom:24px">
-                    <div style="flex:1;background:#ecfdf5;border:1px solid #a7f3d0;padding:14px;border-radius:10px;text-align:center"><p style="font-size:11px;font-weight:700;color:#059669;margin:0">INGRESOS NETOS</p><p style="font-size:20px;font-weight:700;color:#166534;margin:4px 0 0">${formatMoney(d.inc)}</p></div>
-                    <div style="flex:1;background:#fff1f2;border:1px solid #fecdd3;padding:14px;border-radius:10px;text-align:center"><p style="font-size:11px;font-weight:700;color:#e11d48;margin:0">TOTAL GASTOS</p><p style="font-size:20px;font-weight:700;color:#9f1239;margin:4px 0 0">${formatMoney(d.exp)}</p></div>
-                    <div style="flex:1;background:#eaf2fb;border:1px solid #c9d6e3;padding:14px;border-radius:10px;text-align:center"><p style="font-size:11px;font-weight:700;color:#1e4e8c;margin:0">BALANCE</p><p style="font-size:20px;font-weight:700;color:${d.bal >= 0 ? '#166534' : '#9f1239'};margin:4px 0 0">${formatMoney(d.bal)}</p></div>
+            const card = (o) => `<div class="card${o.fill ? ' fill' : ''}${o.light ? ' light' : ''}"><p class="lb">${escText(o.label)}</p><p class="vl">${escText(o.value)}</p>${o.sub ? `<p class="sb">${escText(o.sub)}</p>` : ''}</div>`;
+            const title = (text, hint) => `<h3>${escText(text)}${hint ? `<span>${escText(hint)}</span>` : ''}</h3>`;
+            const top = Math.max(d.inc, d.exp, 0);
+            const width = (value, max) => (max > 0 && value > 0 ? Math.max(1, Math.min(100, value * 100 / max)) : 0).toFixed(1);
+            const cashBar = (label, value, color) => `<div class="bar big"><span class="bl">${label}</span><span class="bt"><i style="width:${width(value, top)}%;background:${color}"></i></span><b>${formatMoney(value)}</b></div>`;
+            const catBars = m.cats.length
+                ? m.cats.map(c => `<div class="bar"><span class="bl cat">${escText(c.name)}</span><span class="bt"><i style="width:${width(c.total, m.catTop)}%;background:${c.other ? '#94a3b8' : '#1e4e8c'}"></i></span><b>${formatMoney(c.total)}</b><em>${c.percent}%</em></div>`).join('')
+                : '<p class="sb" style="margin-top:10px">Sin gastos en este período.</p>';
+            const rowsHtml = m.rows.map(r => `<tr><td class="nw">${escText(r.date)}</td><td>${escText(r.concept)}</td><td>${escText(r.resident)}</td><td class="r">${r.income ? formatMoney(r.amount) : ''}</td><td class="r">${r.income ? '' : formatMoney(r.amount)}</td></tr>`).join('');
+            const html = `<!DOCTYPE html><html><head><title>Reporte - ${escText(m.label)}</title><style>@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap');
+                body{font-family:'Inter',Helvetica,Arial,sans-serif;margin:0;padding:28px;color:#1f2933;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+                @page{size:letter;margin:12mm}
+                @media print{body{padding:0}}
+                .head{display:flex;justify-content:space-between;align-items:flex-start;gap:20px;padding-bottom:12px;border-bottom:1px solid #c9d6e3;margin-bottom:16px}
+                .head h1{margin:0;font-size:21px;color:#1e4e8c}
+                .head p{margin:4px 0 0;font-size:11px;color:#52606d}
+                .box{border:1.5px solid #1e4e8c;border-radius:5px;overflow:hidden;min-width:330px;flex:0 0 auto}
+                .box .band{background:#1e4e8c;color:#fff;font-size:12px;font-weight:700;letter-spacing:.14em;text-align:center;padding:5px 8px}
+                .box .cells{display:flex}
+                .box .cells div{flex:1;text-align:center;padding:6px 8px}
+                .box .cells div+div{border-left:1px solid #c9d6e3}
+                .box small{display:block;font-size:10px;color:#52606d}
+                .box b{font-size:11.5px;color:#102a43;white-space:nowrap}
+                h3{font-size:10.5px;letter-spacing:.07em;text-transform:uppercase;color:#1e4e8c;margin:0 0 6px}
+                h3 span{font-weight:400;letter-spacing:0;text-transform:none;color:#52606d;margin-left:8px}
+                .row{display:flex;gap:12px;margin-bottom:16px;page-break-inside:avoid}
+                .card,.panel{flex:1;min-width:0;border:1px solid #c9d6e3;border-radius:5px;padding:10px 12px}
+                .lb{margin:0;font-size:10px;font-weight:700;color:#52606d;letter-spacing:.02em;text-transform:uppercase}
+                .vl{margin:4px 0 0;font-size:19px;font-weight:700;color:#102a43;white-space:nowrap}
+                .sb{margin:3px 0 0;font-size:10px;color:#52606d}
+                .card.fill{background:#1e4e8c;border-color:#1e4e8c}
+                .card.fill .lb,.card.fill .vl{color:#fff}
+                .card.fill .sb{color:#d6e4f4}
+                .card.light{background:#eaf2fb;border-color:#1e4e8c}
+                .bar{display:flex;align-items:center;gap:8px;margin-top:7px;font-size:11px;color:#102a43}
+                .bar .bl{flex:0 0 58px}
+                .bar .bl.cat{flex:0 0 118px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+                .bar .bt{flex:1;background:#eaf2fb;height:11px}
+                .bar.big{margin-top:10px;font-size:12px}
+                .bar.big .bt{height:20px}
+                .bar .bt i{display:block;height:100%}
+                .bar b{white-space:nowrap;flex:0 0 82px;text-align:right}
+                .bar.big b{flex:0 0 98px}
+                .bar em{font-style:normal;color:#52606d;font-size:10.5px;flex:0 0 30px;text-align:right}
+                .bal{display:flex;justify-content:space-between;margin-top:12px;padding-top:8px;border-top:1px solid #c9d6e3;font-size:11px;color:#52606d}
+                .bal b{color:#102a43;white-space:nowrap}
+                .note{font-size:10.5px;color:#52606d;font-style:italic;margin:-6px 0 16px}
+                table{width:100%;border-collapse:collapse;border:1px solid #c9d6e3}
+                thead{display:table-header-group}
+                tr{page-break-inside:avoid}
+                th{background:#1e4e8c;color:#fff;font-size:11px;text-align:left;padding:7px 10px}
+                td{font-size:11.5px;padding:6px 10px;border-bottom:1px solid #c9d6e3}
+                tbody tr:nth-child(even) td{background:#eaf2fb}
+                .r{text-align:right;white-space:nowrap}
+                .nw{white-space:nowrap}
+                /* Los totales van una sola vez, al final (un tfoot normal se repite en cada hoja) */
+                tfoot{display:table-row-group}
+                tfoot td{background:#dce7f4;color:#102a43;font-weight:700}
+                .foot{text-align:center;color:#52606d;font-size:10px;margin-top:20px}
+            </style></head><body>
+                <div class="head">
+                    <div><h1>${escText(m.name)}</h1><p>Administración · Reporte financiero</p></div>
+                    <div class="box"><div class="band">REPORTE FINANCIERO</div><div class="cells"><div><small>Período</small><b>${escText(m.label)}</b></div><div><small>Generado</small><b>${escText(m.generated)}</b></div></div></div>
                 </div>
-                <div style="display:flex;gap:12px;margin-bottom:${d.notice ? '12px' : '24px'}">
-                    <div style="flex:1;background:#fffbeb;border:1px solid #fde68a;padding:14px;border-radius:10px;text-align:center"><p style="font-size:11px;font-weight:700;color:#b45309;margin:0">CUOTAS Y CARGOS EMITIDOS</p><p style="font-size:20px;font-weight:700;color:#92400e;margin:4px 0 0">${formatMoney(d.chg || 0)}</p></div>
-                    <div style="flex:1;background:#fff7ed;border:1px solid #fed7aa;padding:14px;border-radius:10px;text-align:center"><p style="font-size:11px;font-weight:700;color:#c2410c;margin:0">POR COBRAR AL CIERRE (SIN MORA)</p><p style="font-size:20px;font-weight:700;color:#9a3412;margin:4px 0 0">${formatMoney(d.rec || 0)}</p></div>
+                ${title('Caja del período', 'el dinero que entró y el que salió')}
+                <div class="row">
+                    ${card({ label: 'Ingresos', value: formatMoney(d.inc), sub: m.incText })}
+                    ${card({ label: '- Gastos', value: formatMoney(d.exp), sub: m.expText })}
+                    ${card({ label: '= Balance del período', value: m.signed(d.bal), sub: m.balText, fill: true })}
                 </div>
-                ${d.owed ? `<p style="font-size:11px;font-weight:700;color:#64748b;text-transform:uppercase;letter-spacing:.05em;margin:0 0 8px">Lo que deben hoy los residentes</p>
-                <div style="display:flex;gap:12px;margin-bottom:${d.notice ? '12px' : '24px'}">
-                    <div style="flex:1;background:#fff1f2;border:1px solid #fecdd3;padding:14px;border-radius:10px;text-align:center"><p style="font-size:11px;font-weight:700;color:#be123c;margin:0">CUOTAS Y CARGOS PENDIENTES</p><p style="font-size:20px;font-weight:700;color:#9f1239;margin:4px 0 0">${formatMoney(d.owed.pending)}</p></div>
-                    <div style="flex:1;background:#fff7ed;border:1px solid #fed7aa;padding:14px;border-radius:10px;text-align:center"><p style="font-size:11px;font-weight:700;color:#c2410c;margin:0">MORA A HOY</p><p style="font-size:20px;font-weight:700;color:#9a3412;margin:4px 0 0">${formatMoney(d.owed.mora)}</p></div>
-                    <div style="flex:1;background:#f1f5f9;border:1px solid #cbd5e1;padding:14px;border-radius:10px;text-align:center"><p style="font-size:11px;font-weight:700;color:#0f172a;margin:0">TOTAL QUE DEBEN (CUOTAS + MORA)</p><p style="font-size:20px;font-weight:700;color:#0f172a;margin:4px 0 0">${formatMoney(d.owed.total)}</p></div>
+                <div class="row">
+                    <div class="panel"><p class="lb">Ingresos contra gastos</p>${cashBar('Ingresos', d.inc, '#1e4e8c')}${cashBar('Gastos', d.exp, '#94a3b8')}<div class="bal"><span>${escText(m.balText)}</span><b>${m.signed(d.bal)}</b></div></div>
+                    <div class="panel"><p class="lb">En qué se gastó</p>${catBars}</div>
+                </div>
+                ${title('Cobros a los vecinos', 'no es dinero recibido: es lo que se les cobró y lo que faltaba por pagar')}
+                <div class="row">
+                    ${card({ label: 'Cuotas y cargos emitidos', value: formatMoney(d.chg || 0), sub: 'cobrado a los vecinos en el período' })}
+                    ${card({ label: 'Por cobrar al cierre (sin mora)', value: formatMoney(d.rec || 0), sub: 'pendiente de pago al terminar el período' })}
+                </div>
+                ${d.owed ? `${title('Lo que deben hoy los residentes', 'al ' + m.today + ', sin importar el período')}
+                <div class="row">
+                    ${card({ label: 'Cuotas y cargos pendientes', value: formatMoney(d.owed.pending), sub: 'sin la mora' })}
+                    ${card({ label: '+ Mora a hoy', value: formatMoney(d.owed.mora), sub: 'sobre las cuotas vencidas' })}
+                    ${card({ label: '= Total que deben', value: formatMoney(d.owed.total), sub: 'cuotas + mora', light: true })}
                 </div>` : ''}
-                ${d.notice ? `<p style="margin:0 0 24px;padding:10px 12px;border-radius:8px;background:#fffbeb;border:1px solid #fde68a;color:#92400e;font-size:12px">${escText(d.notice)}</p>` : ''}
-                <table style="width:100%;border-collapse:collapse"><thead><tr style="background:#f1f5f9"><th style="padding:8px 10px;text-align:left;font-size:11px;text-transform:uppercase;color:#64748b">Fecha</th><th style="padding:8px 10px;text-align:left;font-size:11px;text-transform:uppercase;color:#64748b">Concepto</th><th style="padding:8px 10px;text-align:left;font-size:11px;text-transform:uppercase;color:#64748b">Residente</th><th style="padding:8px 10px;text-align:left;font-size:11px;text-transform:uppercase;color:#64748b">Tipo</th><th style="padding:8px 10px;text-align:right;font-size:11px;text-transform:uppercase;color:#64748b">Monto</th></tr></thead><tbody>${rowsHtml}</tbody></table>
-                <p style="text-align:center;color:#94a3b8;font-size:11px;margin-top:24px">Generado el ${new Date().toLocaleString('es-MX')}</p>
+                ${d.notice ? `<p class="note">${escText(d.notice)}</p>` : ''}
+                ${title('Movimientos del período', m.rows.length ? m.movesText : '')}
+                ${m.rows.length ? `<table><thead><tr><th>Fecha</th><th>Concepto</th><th>Residente</th><th class="r">Ingreso</th><th class="r">Egreso</th></tr></thead><tbody>${rowsHtml}</tbody>
+                    <tfoot><tr><td></td><td>Totales del período</td><td></td><td class="r">${formatMoney(m.incSum)}</td><td class="r">${formatMoney(m.expSum)}</td></tr>
+                    <tr><td></td><td>Balance (ingresos menos gastos)</td><td></td><td class="r" colspan="2">${m.signed(m.incSum - m.expSum)}</td></tr></tfoot></table>` : '<p class="sb">No hay pagos ni gastos en este período.</p>'}
+                <p class="foot">Generado el ${escText(m.generated)} · garita.app</p>
             </body></html>`;
             const w = window.open('', '_blank', 'width=900,height=700');
             w.document.write(html); w.document.close();

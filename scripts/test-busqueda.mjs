@@ -111,7 +111,9 @@ yes('hay "Guardar y siguiente" (o "agregar otro" al crear) y guarda antes de pas
 yes('pasar a otro vecino con cambios sin guardar pregunta antes', /function resGoTo\(id\) \{\s*if \(resIsDirty\(\) && !confirm\(/.test(oikos) && /resMarkClean\(\); resNavRefresh\(\);/.test(oikos));
 yes('Anterior y Siguiente recorren la lista tal como se ve (con su busqueda)', /function resNeighbors\(id\) \{\s*let list = visibleResidents\(\);/.test(oikos));
 yes('registrar un ingreso y cargar a un residente tienen busqueda dentro de la lista', /initResidentPicker\('inc-resident'\)/.test(oikos) && /initResidentPicker\('bulk-resident'\)/.test(oikos) && /function filterResidentPicker\(selectId\)/.test(oikos));
-yes('mientras se busca no queda ningun vecino elegido por accidente', /sel\.selectedIndex = -1;/.test(oikos) && /sel\.size = Math\.min\(6, Math\.max\(2, found\.length\)\)/.test(oikos));
+yes('mientras se busca no queda ningun vecino elegido por accidente', /if \(box\.value\.trim\(\)\) sel\.selectedIndex = -1; else sel\.value = sel\._pickerChosen \|\| '';/.test(oikos));
+// Un solo campo (2026-12-04): el <select> guarda la eleccion pero no se ve; lo obligatorio pasa al campo que se ve
+yes('el selector de residente es un solo campo: el <select> queda oculto, lo obligatorio pasa al campo y Enter elige sin enviar', /sel\.style\.display = 'none';/.test(oikos) && /if \(sel\.required\) \{ sel\.required = false; sel\._pickerRequired = true; \}/.test(oikos) && /box\.setCustomValidity\(sel\.value \? '' : 'Elija a un residente de la lista\.'\)/.test(oikos) && /role="combobox"/.test(oikos) && /function pickResident\(selectId, value\)/.test(oikos));
 yes('la navegacion y el buscador tambien se ocultan por privilegio (residentes_editar)', /\['#residents-table-body button\[onclick\^="editResident\("\]', '#res-nav', '#res-jump-wrap'[,\]]/.test(read('finanzas-bloqueo.js')));
 
 console.log(`\nResultado: ${passed} correctas, ${failures.length} fallas`);

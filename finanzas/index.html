@@ -288,6 +288,9 @@
         #inc-modal-box.inc-sin-residente #inc-pane-detalle, #inc-modal-box.inc-sin-residente #inc-pane-descuento,
         #inc-modal-box.inc-sin-residente #btn-inc-reg { display: none !important; }
         #inc-step-hint { display: none; }
+        /* SISDEL: la lista del selector de residente de un solo campo (initResidentPicker) */
+        .res-picker-opt:hover, .res-picker-opt.is-active { background: rgba(59, 130, 246, 0.14); }
+        .res-picker-opt[aria-selected="true"] { font-weight: 700; }
         #inc-modal-box.inc-sin-residente #inc-step-hint { display: block; }
     </style>
 </head>
@@ -1954,7 +1957,7 @@
             <form onsubmit="handleTransactionSubmit(event, 'income')"><div class="space-y-4">
                 <select id="inc-resident" class="w-full px-4 py-2 bg-slate-50 dark:bg-slate-700 dark:text-white border border-slate-200 dark:border-slate-600 rounded-lg" required onchange="updateIncomeConcepts()"></select>
                 <!-- SISDEL: etapa 1 del Ingreso: solo se ve mientras no hay residente elegido -->
-                <p id="inc-step-hint" class="text-sm text-slate-500 dark:text-slate-400 leading-snug"><i class="fas fa-user-check mr-1.5 text-emerald-500"></i>Primero elija al residente: búsquelo por nombre, lote o teléfono, o ábralo de la lista. Después aparecen aquí su saldo y los datos del pago.</p>
+                <p id="inc-step-hint" class="text-sm text-slate-500 dark:text-slate-400 leading-snug"><i class="fas fa-user-check mr-1.5 text-emerald-500"></i>Primero elija al residente: escriba su nombre, lote o teléfono, o abra la lista con la flecha. Después aparecen aquí su saldo y los datos del pago.</p>
                 <!-- SISDEL: el saldo del residente a la vista al hacer el pago: lo que debe hoy (cuotas y cargos + mora), o al dia / a favor,
                      y como quedaria con el monto que se escribe -->
                 <div id="inc-balance-box" class="hidden rounded-xl border p-3" aria-live="polite">
@@ -6265,60 +6268,138 @@
         });
 
         // ─── SISDEL: selectores de residente con busqueda (registrar un ingreso, cargo a un residente) ───────────
-        // El <select> sigue guardando la eleccion (el resto de OIKOS lo lee igual); arriba se le pone un campo de busqueda
-        // que reduce la lista mientras se escribe (sisdel-busqueda.js). Mientras se busca la lista se ve abierta y sin
-        // nada elegido: nunca queda un vecino elegido por accidente.
+        // UN SOLO CAMPO (2026-12-04, pedido del dueno: "meter esto a una sola linea"; antes eran dos: un campo de busqueda y
+        // debajo el <select>): se escribe para buscar (sisdel-busqueda.js) o se abre la lista con la flecha, y al elegir queda
+        // el residente escrito en el mismo campo. El <select> sigue guardando la eleccion (el resto de OIKOS lo lee igual),
+        // pero ya no se ve. Mientras se escribe sin elegir, el <select> queda SIN nada elegido: nunca queda un vecino elegido
+        // por accidente (borrar lo escrito o Escape vuelven al que estaba).
         function initResidentPicker(selectId) {
             const sel = document.getElementById(selectId);
             if (!sel) return;
             let box = document.getElementById(selectId + '-search');
             if (!box) {
-                box = document.createElement('input');
-                box.type = 'text'; box.id = selectId + '-search'; box.autocomplete = 'off';
-                box.placeholder = 'Buscar por nombre, lote o teléfono...';
-                box.className = 'w-full mb-2 px-4 py-2 bg-slate-50 dark:bg-slate-700 dark:text-white border border-slate-200 dark:border-slate-600 rounded-lg text-sm outline-none focus:ring-2 focus:ring-blue-500';
-                sel.parentNode.insertBefore(box, sel);
-                box.addEventListener('input', () => filterResidentPicker(selectId));
+                const wrap = document.createElement('div');
+                wrap.id = selectId + '-picker';
+                wrap.innerHTML = '<div class="relative">'
+                    + '<input type="text" id="' + selectId + '-search" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="' + selectId + '-list" placeholder="Buscar o elegir residente: nombre, lote o teléfono..." class="w-full pl-4 pr-11 py-2.5 bg-slate-50 dark:bg-slate-700 dark:text-white border border-slate-200 dark:border-slate-600 rounded-lg outline-none focus:ring-2 focus:ring-blue-500">'
+                    + '<button type="button" id="' + selectId + '-toggle" tabindex="-1" title="Ver la lista de residentes" aria-label="Ver la lista de residentes" class="absolute inset-y-0 right-0 w-11 flex items-center justify-center text-slate-500 dark:text-slate-300 hover:text-slate-700 dark:hover:text-white"><i class="fas fa-chevron-down text-xs"></i></button>'
+                    + '</div>'
+                    + '<div id="' + selectId + '-list" role="listbox" class="sisdel-results res-picker-list hidden mt-1 max-h-60 overflow-y-auto rounded-lg border border-slate-200 dark:border-slate-600 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100"></div>';
+                sel.parentNode.insertBefore(wrap, sel);
+                sel.style.display = 'none';
+                // Un <select> oculto y obligatorio frenaria el envio sin decir nada: lo obligatorio pasa al campo que se ve
+                if (sel.required) { sel.required = false; sel._pickerRequired = true; }
+                box = document.getElementById(selectId + '-search');
+                const list = document.getElementById(selectId + '-list');
+                const toggle = document.getElementById(selectId + '-toggle');
+                box.addEventListener('input', () => {
+                    box._typed = true;
+                    // Escribir deja el <select> sin eleccion; borrar lo escrito vuelve al que estaba elegido
+                    if (box.value.trim()) sel.selectedIndex = -1; else sel.value = sel._pickerChosen || '';
+                    filterResidentPicker(selectId); openResidentPicker(selectId, true); markResidentPicker(selectId);
+                });
+                box.addEventListener('click', () => {
+                    if (!box._typed && box.value) box.select();   // lo que se escriba reemplaza al residente que estaba
+                    filterResidentPicker(selectId); openResidentPicker(selectId, true);
+                });
                 box.addEventListener('keydown', (e) => {
-                    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); box.value = ''; filterResidentPicker(selectId); }
-                    else if (e.key === 'ArrowDown' && sel.size > 1) { e.preventDefault(); sel.focus(); sel.selectedIndex = Math.max(0, sel.selectedIndex); }
-                    else if (e.key === 'Enter') {
+                    const isOpen = !list.classList.contains('hidden');
+                    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
                         e.preventDefault();
-                        const first = [...sel.options].find(o => o.value && !o.disabled);
-                        if (first && box.value.trim()) { sel.value = first.value; sel.dispatchEvent(new Event('change', { bubbles: true })); }
+                        if (!isOpen) { filterResidentPicker(selectId); openResidentPicker(selectId, true); return; }
+                        const n = list.querySelectorAll('[data-value]').length;
+                        if (n) { box._active = ((box._active == null ? -1 : box._active) + (e.key === 'ArrowDown' ? 1 : -1) + n) % n; paintResidentPickerActive(selectId, true); }
+                    } else if (e.key === 'Enter') {
+                        e.preventDefault();   // Enter aqui elige; nunca envia el formulario
+                        const opts = list.querySelectorAll('[data-value]');
+                        if (isOpen && opts.length) pickResident(selectId, (opts[box._active >= 0 ? box._active : 0] || opts[0]).dataset.value);
+                    } else if (e.key === 'Escape' && (isOpen || box._typed)) {
+                        e.preventDefault(); e.stopPropagation();
+                        box._typed = false; sel.value = sel._pickerChosen || '';
+                        syncResidentPicker(selectId); openResidentPicker(selectId, false);
                     }
                 });
-                // Al elegir uno de la lista filtrada se vuelve a la lista completa con ese vecino elegido
-                sel.addEventListener('change', () => {
-                    sel._pickerChosen = sel.value;
-                    if (sel._pickerAll && box.value) { box.value = ''; filterResidentPicker(selectId); }
+                // Al salir del campo la lista se cierra; lo escrito sin elegir se queda a la vista (y sin nadie elegido)
+                box.addEventListener('blur', () => setTimeout(() => {
+                    if (document.activeElement === box) return;
+                    openResidentPicker(selectId, false);
+                    if (!box.value.trim()) { box._typed = false; sel.value = sel._pickerChosen || ''; syncResidentPicker(selectId); }
+                }, 120));
+                // mousedown sin su efecto: el campo no pierde el cursor al tocar la lista o la flecha
+                list.addEventListener('mousedown', (e) => e.preventDefault());
+                list.addEventListener('click', (e) => { const opt = e.target.closest('[data-value]'); if (opt) pickResident(selectId, opt.dataset.value); });
+                toggle.addEventListener('mousedown', (e) => e.preventDefault());
+                toggle.addEventListener('click', () => {
+                    if (!list.classList.contains('hidden')) { openResidentPicker(selectId, false); return; }
+                    box.focus(); filterResidentPicker(selectId); openResidentPicker(selectId, true);
                 });
+                // Al elegir (aqui o cambiando el <select> desde otra parte) el campo muestra a ese residente
+                sel.addEventListener('change', () => { box._typed = false; syncResidentPicker(selectId); openResidentPicker(selectId, false); });
             }
-            box.value = '';
-            sel._pickerChosen = '';
+            box._typed = false; box._active = -1;
             sel._pickerAll = [...sel.options].map(o => ({ value: o.value, label: o.textContent, disabled: o.disabled }));
-            sel.size = 1;
+            syncResidentPicker(selectId);
+            openResidentPicker(selectId, false);
         }
-        function filterResidentPicker(selectId) {
+        // Lleva al campo el residente que tiene elegido el <select> (si no se esta escribiendo) y anota esa eleccion
+        function syncResidentPicker(selectId) {
             const sel = document.getElementById(selectId), box = document.getElementById(selectId + '-search');
             if (!sel || !box || !sel._pickerAll) return;
-            const all = sel._pickerAll;
-            const option = (o, selected) => `<option value="${SisdelBusqueda.escapeHtml(o.value)}"${o.disabled ? ' disabled' : ''}${selected ? ' selected' : ''}>${SisdelBusqueda.escapeHtml(o.label)}</option>`;
-            const text = box.value;
-            if (!text.trim()) {
-                const chosen = sel._pickerChosen;
-                const hasChosen = chosen && all.some(o => o.value === chosen);
-                sel.innerHTML = all.map(o => option(o, hasChosen ? o.value === chosen : (!o.value && o.disabled))).join('');
-                sel.size = 1;
-                if (hasChosen) sel.value = chosen;
-                return;
+            if (!box._typed) {
+                sel._pickerChosen = sel.value || '';
+                const chosen = sel._pickerAll.find(o => o.value && o.value === sel._pickerChosen);
+                box.value = chosen ? chosen.label : '';
             }
-            const byId = new Map(Store.get('residents').map(r => [String(r.id), r]));
-            const items = all.filter(o => o.value);
-            const found = SisdelBusqueda.filter(items, text, (o) => byId.has(o.value) ? residentSearchFields(byId.get(o.value)).concat(o.label) : [o.label]);
-            sel.innerHTML = found.length ? found.map(o => option(o, false)).join('') : '<option value="" disabled>Nadie coincide con lo escrito</option>';
-            sel.size = Math.min(6, Math.max(2, found.length));
-            sel.selectedIndex = -1;
+            markResidentPicker(selectId);
+        }
+        // Lo obligatorio y el aviso de "escrito pero sin elegir" (borde ambar)
+        function markResidentPicker(selectId) {
+            const sel = document.getElementById(selectId), box = document.getElementById(selectId + '-search');
+            if (!sel || !box) return;
+            if (sel._pickerRequired) box.setCustomValidity(sel.value ? '' : 'Elija a un residente de la lista.');
+            box.style.borderColor = box._typed && box.value.trim() && !sel.value ? '#f59e0b' : '';
+        }
+        function openResidentPicker(selectId, open) {
+            const box = document.getElementById(selectId + '-search'), list = document.getElementById(selectId + '-list');
+            if (!box || !list) return;
+            list.classList.toggle('hidden', !open);
+            box.setAttribute('aria-expanded', open ? 'true' : 'false');
+            if (open) paintResidentPickerActive(selectId, true);
+        }
+        function paintResidentPickerActive(selectId, scroll) {
+            const box = document.getElementById(selectId + '-search'), list = document.getElementById(selectId + '-list');
+            if (!box || !list) return;
+            list.querySelectorAll('[data-value]').forEach((el, i) => {
+                el.classList.toggle('is-active', i === box._active);
+                if (scroll && i === box._active) el.scrollIntoView({ block: 'nearest' });
+            });
+        }
+        function pickResident(selectId, value) {
+            const sel = document.getElementById(selectId), box = document.getElementById(selectId + '-search');
+            if (!sel || !box || !value) return;
+            box._typed = false;
+            sel.value = value;
+            sel.dispatchEvent(new Event('change', { bubbles: true }));
+        }
+        // Pinta la lista: todos, o los que coinciden con lo escrito (los mejores primero, con lo que coincide resaltado)
+        function filterResidentPicker(selectId) {
+            const sel = document.getElementById(selectId), box = document.getElementById(selectId + '-search'), list = document.getElementById(selectId + '-list');
+            if (!sel || !box || !list || !sel._pickerAll) return;
+            const esc = SisdelBusqueda.escapeHtml;
+            const all = sel._pickerAll, items = all.filter(o => o.value);
+            const text = box._typed ? box.value : '';
+            let found = items;
+            if (text.trim()) {
+                const byId = new Map(Store.get('residents').map(r => [String(r.id), r]));
+                found = SisdelBusqueda.filter(items, text, (o) => byId.has(o.value) ? residentSearchFields(byId.get(o.value)).concat(o.label) : [o.label]);
+            }
+            const chosen = sel._pickerChosen || '';
+            list.innerHTML = found.length
+                ? found.map(o => `<div role="option" data-value="${esc(o.value)}" aria-selected="${o.value === chosen ? 'true' : 'false'}" class="res-picker-opt px-4 py-2 text-sm cursor-pointer">${text.trim() ? SisdelBusqueda.highlight(o.label, text) : esc(o.label)}</div>`).join('')
+                : `<p class="px-4 py-3 text-sm text-slate-500 dark:text-slate-400">${esc(items.length ? 'Nadie coincide con lo escrito' : ((all[0] && all[0].label) || 'No hay residentes'))}</p>`;
+            // Al buscar, el primero queda listo para Enter; con la lista completa, el que ya estaba elegido
+            box._active = text.trim() ? (found.length ? 0 : -1) : found.findIndex(o => o.value === chosen);
+            paintResidentPickerActive(selectId, false);
         }
 
         // Genera cuotas para un residente en los períodos indicados ('YYYY-MM').
@@ -13678,6 +13759,7 @@
             // SISDEL: por etapas: sin residente elegido solo se ve el buscador y la lista (ver .inc-sin-residente)
             const incBox = document.getElementById('inc-modal-box');
             if (incBox) incBox.classList.toggle('inc-sin-residente', !r);
+            syncResidentPicker('inc-resident');   // SISDEL: el campo unico muestra al residente elegido
             // SISDEL: cambiar el monto o el residente fuera del detalle vuelve al reparto automatico (el detalle manual se
             // anota con sus propias casillas: incAllocInput)
             if (!incAlloc.driving) incAlloc.manual = false;

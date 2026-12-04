@@ -281,6 +281,14 @@
             #residents-table-body td:last-child { padding-left: 0.2rem; padding-right: 0.2rem; }
             #residents-table-body td:last-child > button { padding-left: 0.22rem; padding-right: 0.22rem; font-size: 0.85rem; }
         }
+        /* SISDEL (2026-12-04, pedido del dueno): el Ingreso va por etapas. Primero se elige al residente; hasta entonces no se
+           ven las pestanas, los datos del pago ni Registrar. renderIncomeBalance pone y quita .inc-sin-residente; no se usa la
+           clase hidden porque setIncTab y finanzas-bloqueo.js ya la manejan en esos mismos elementos */
+        #inc-modal-box.inc-sin-residente #inc-tabs, #inc-modal-box.inc-sin-residente #inc-pane-pago,
+        #inc-modal-box.inc-sin-residente #inc-pane-detalle, #inc-modal-box.inc-sin-residente #inc-pane-descuento,
+        #inc-modal-box.inc-sin-residente #btn-inc-reg { display: none !important; }
+        #inc-step-hint { display: none; }
+        #inc-modal-box.inc-sin-residente #inc-step-hint { display: block; }
     </style>
 </head>
 <body class="text-slate-800 dark:text-slate-200 h-screen flex overflow-hidden bg-slate-50 dark:bg-slate-900 transition-colors duration-300">
@@ -1941,10 +1949,12 @@
         </div>
     </div>
     <div id="modal-income" class="fixed inset-0 z-50 flex items-center justify-center glass-overlay hidden-section opacity-0">
-        <div id="inc-modal-box" class="bg-white dark:bg-slate-800 rounded-2xl shadow-xl w-full max-w-2xl p-8 border-t-4 border-emerald-500 max-h-[94vh] overflow-y-auto">
+        <div id="inc-modal-box" class="inc-sin-residente bg-white dark:bg-slate-800 rounded-2xl shadow-xl w-full max-w-2xl p-8 border-t-4 border-emerald-500 max-h-[94vh] overflow-y-auto">
             <div class="flex items-start mb-4"><h3 class="text-xl font-bold dark:text-white" id="title-modal-inc"><i class="fas fa-arrow-down text-emerald-500 mr-2"></i>Ingreso</h3><button type="button" onclick="closeModal('modal-income')" class="ml-auto -mr-2 -mt-1 shrink-0 text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 p-2 rounded-lg transition" title="Cerrar" aria-label="Cerrar"><i class="fas fa-times sisdel-x-lg"></i></button></div>
             <form onsubmit="handleTransactionSubmit(event, 'income')"><div class="space-y-4">
                 <select id="inc-resident" class="w-full px-4 py-2 bg-slate-50 dark:bg-slate-700 dark:text-white border border-slate-200 dark:border-slate-600 rounded-lg" required onchange="updateIncomeConcepts()"></select>
+                <!-- SISDEL: etapa 1 del Ingreso: solo se ve mientras no hay residente elegido -->
+                <p id="inc-step-hint" class="text-sm text-slate-500 dark:text-slate-400 leading-snug"><i class="fas fa-user-check mr-1.5 text-emerald-500"></i>Primero elija al residente: búsquelo por nombre, lote o teléfono, o ábralo de la lista. Después aparecen aquí su saldo y los datos del pago.</p>
                 <!-- SISDEL: el saldo del residente a la vista al hacer el pago: lo que debe hoy (cuotas y cargos + mora), o al dia / a favor,
                      y como quedaria con el monto que se escribe -->
                 <div id="inc-balance-box" class="hidden rounded-xl border p-3" aria-live="polite">
@@ -13665,6 +13675,9 @@
             const resId = (document.getElementById('inc-resident') || {}).value;
             const r = resId ? (Store.get('residents') || []).find(x => String(x.id) === String(resId)) : null;
             box.classList.toggle('hidden', !r);
+            // SISDEL: por etapas: sin residente elegido solo se ve el buscador y la lista (ver .inc-sin-residente)
+            const incBox = document.getElementById('inc-modal-box');
+            if (incBox) incBox.classList.toggle('inc-sin-residente', !r);
             // SISDEL: cambiar el monto o el residente fuera del detalle vuelve al reparto automatico (el detalle manual se
             // anota con sus propias casillas: incAllocInput)
             if (!incAlloc.driving) incAlloc.manual = false;
@@ -14134,6 +14147,8 @@
                 ['disc-amount', 'disc-reason'].forEach(fid => { const el = document.getElementById(fid); if (el) el.value = ''; });
                 renderIncomeBalance(); checkIncomeDoc();   // SISDEL: sin saldo ni aviso de boleta, y el boton Registrar encendido
                 toggleEcQuickMenu(false);   // SISDEL: el menu del estado de cuenta empieza cerrado
+                // SISDEL: etapa 1: el cursor en el buscador de residentes (con raton; en un telefono abriria el teclado)
+                if (window.matchMedia && window.matchMedia('(pointer: fine)').matches) setTimeout(() => { const sb = document.getElementById('inc-resident-search'); if (sb && !document.getElementById('modal-income').classList.contains('hidden-section')) sb.focus(); }, 60);
             }
             if (id === 'modal-expense') {
                 // Reset del autocomplete de categoría — limpia input + cierra

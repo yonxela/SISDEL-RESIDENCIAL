@@ -189,6 +189,31 @@ console.log('\nEl receptor');
     equal('con NIT o DPI validos, cualquier monto', [R.buyerProblem({ kind: 'NIT', taxId: '12345679', name: 'X' }, 90000), R.buyerProblem({ kind: 'CUI', taxId: '1234567890123', name: 'X' }, 90000)], ['', '']);
 }
 
+// Pedido del usuario el 2026-12-04: "que en NIT vaya recordando el ultimo utilizado para proximos poder seleccionarlo"
+console.log('\nLos NIT o DPI usados antes con un residente');
+{
+    const doc = (createdAt, buyer, status = 'certified') => ({ id: 'd' + createdAt, status, createdAt, buyer });
+    const docs = [
+        doc('2026-10-05T15:00:00.000Z', { kind: 'NIT', taxId: '12345679', name: 'CONTRIBUYENTE  UNO', address: 'CIUDAD' }),
+        doc('2026-12-04T15:00:00.000Z', { kind: 'NIT', taxId: '6K', name: 'CONTRIBUYENTE DOS', address: '1a calle 2-3' }, 'failed'),
+        doc('2026-11-05T15:00:00.000Z', { kind: 'CF', taxId: 'CF', name: 'CONSUMIDOR FINAL', address: 'CIUDAD' }),
+        doc('2026-11-20T15:00:00.000Z', { kind: 'NIT', taxId: '1234567-9', name: 'CONTRIBUYENTE UNO (NOMBRE NUEVO)', address: '' }, 'canceled'),
+        doc('2026-09-05T15:00:00.000Z', { kind: 'CUI', taxId: '1234 56789 0123', name: 'Ana Vecina', address: 'Lote 5' }),
+        doc('2026-08-05T15:00:00.000Z', { kind: 'NIT', taxId: '12345678', name: 'NIT QUE NO CUADRA' }),
+        doc('2026-07-05T15:00:00.000Z', { kind: 'CUI', taxId: '123', name: 'DPI INCOMPLETO' }),
+        { id: 'sin-receptor', status: 'uncertain', createdAt: '2026-12-04T16:00:00.000Z' }, null
+    ];
+    const recent = R.recentBuyers(docs, { max: 5 });
+    equal('del mas reciente al mas viejo, sin repetir, sin consumidor final ni numeros que no son validos',
+        recent.map((r) => [r.kind, r.taxId, r.name]), [['NIT', '6K', 'CONTRIBUYENTE DOS'], ['NIT', '12345679', 'CONTRIBUYENTE UNO (NOMBRE NUEVO)'], ['CUI', '1234567890123', 'Ana Vecina']]);
+    equal('de un NIT repetido queda su documento mas reciente (aunque este anulado o no se haya certificado)', recent[1].at, '2026-11-20T15:00:00.000Z');
+    equal('la direccion "CIUDAD" que pone el servidor no es un dato del receptor', R.recentBuyers([docs[0]])[0].address, '');
+    equal('y la que si se escribio se conserva', [recent[0].address, recent[2].address], ['1a calle 2-3', 'Lote 5']);
+    equal('por defecto, los tres mas recientes; con max, los que se pidan', [R.recentBuyers(docs).length, R.recentBuyers(docs, { max: 1 }).map((r) => r.taxId), R.recentBuyers(docs, { max: 2 }).length], [3, ['6K'], 2]);
+    equal('sin documentos, o con algo que no es una lista, nada', [R.recentBuyers([]), R.recentBuyers(null), R.recentBuyers('x'), R.recentBuyers([{ buyer: 'texto' }, { buyer: null }])], [[], [], [], []]);
+    equal('no cambia la lista que recibe', docs[0].createdAt, '2026-10-05T15:00:00.000Z');
+}
+
 console.log('\nUn pago, un documento');
 {
     const { REQUEST_ID } = require('../functions/src/fel/core.js');

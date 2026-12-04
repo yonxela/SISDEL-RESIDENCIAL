@@ -1662,6 +1662,17 @@ console.log('\nRecordatorios por WhatsApp a todos (servidor)');
             /lib\.model\(\{ docType: st\.docType, env: cfg\.env, buyer: \{\}, items: \[\], total: 0 \}, cfg\)/.test(felSrc) && /lib \? lib\.amountInWords\(check\.total\) : ''/.test(felSrc)
             && /logo: loadLogo,/.test(bridge) && /\/\^data:image\\\/png;base64,\[A-Za-z0-9\+\/=\]\+\$\/\.test\(String\(image\.data \|\| ''\)\)/.test(felSrc)
             && /<textarea id="fel-notes" rows="1" maxlength="500"/.test(felSrc) && /id="fel-words"/.test(felSrc) && /id="fel-tax-rows"/.test(felSrc));
+        // Los NIT o DPI usados antes y el aviso de que se esta buscando (pedidos del usuario el 2026-12-04)
+        yes('Documento de la SAT: bajo el receptor se ofrecen los NIT o DPI con que ya se le emitio al residente (de sus documentos, sin escribir nada), escapados, y no se eligen solos',
+            /async function docsOf\(residentId\)/.test(bridge) && /collection\('facturas'\)\.where\('residentId', '==', String\(residentId\)\)\.limit\(300\)\.get\(\)/.test(bridge) && /\n            docsOf,\n/.test(bridge)
+            && /st\.recent = SisdelRecibo\.recentBuyers\(docs, \{ max: 3 \}\);/.test(felSrc) && /<div class="hidden[^"]*" id="fel-recent"><\/div>/.test(felSrc)
+            && /onclick="felUseRecent\(\$\{i\}\)"/.test(felSrc) && /<b>\$\{bankEsc\(label\)\}<\/b>/.test(felSrc) && /<span class="fel-recent-name">\$\{bankEsc\(r\.name\)\}<\/span>/.test(felSrc)
+            && /function felUseRecent\(index\) \{/.test(felSrc) && (felSrc.match(/felUseRecent\(/g) || []).length === 2 && /recentBuyers, validNit/.test(read('finanzas/sisdel-recibo.js')));
+        yes('Documento de la SAT: mientras se busca el NIT en la SAT el boton gira y dice Buscando, la casilla del nombre late y se avisa; al terminar todo vuelve',
+            /function felPaintLooking\(\) \{/.test(felSrc) && /const on = !!st\.looking && st\.buyer\.kind === 'NIT';/.test(felSrc) && /fa-circle-notch fa-spin mr-1"><\/i>Buscando/.test(felSrc)
+            && /name\.classList\.toggle\('fel-looking', on\);/.test(felSrc) && /Buscando en la SAT\.\.\./.test(felSrc) && /const mine = \{\};\s*st\.looking = mine;\s*felPaintLooking\(\);\s*felPaintTotals\(\);/.test(felSrc) && /const buyerText = st\.looking && st\.buyer\.kind === 'NIT' \? '' : check\.buyerProblem;/.test(felSrc)
+            && /if \(st\.looking === mine\) \{\s*st\.looking = null;/.test(felSrc) && /#fel-sheet \.fel-in\.fel-looking, \.dark #fel-sheet \.fel-in\.fel-looking \{[^}]*animation: fel-shimmer/.test(oikos)
+            && /@keyframes fel-shimmer/.test(oikos) && /prefers-reduced-motion: reduce\) \{ #fel-sheet \.fel-in\.fel-looking, \.dark #fel-sheet \.fel-in\.fel-looking \{ animation: none;/.test(oikos));
         yes('Documento de la SAT: un rechazo conocido de la SAT se dice en claro y el texto original queda en el detalle tecnico (nunca como HTML)',
             /function felRejection\(raw\) \{/.test(oikos) && /FEL_INFO_NIT\|FELINFOFISCALNIT\|MINIRTU\|FEL_RCP30\[123\]/.test(oikos) && /const said = st\.message \? felRejection\(st\.message\) :/.test(felSrc)
             && /<details class="hidden[^"]*" id="fel-warn-detail">/.test(felSrc) && /rawText\.textContent = /.test(felSrc) && /felRejection\(doc\.error\)\.text/.test(felSrc));

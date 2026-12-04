@@ -118,6 +118,9 @@ async function run() {
                 notice: ['fel-uncertain', 'fel-failed', 'fel-canceled'].filter((id) => d.getElementById(id)).join(',')
             };
         })()`;
+        // Los NIT o DPI usados antes que ofrece la ventana: [numero, nombre, marcado]
+        const RECENT = `(() => { const box = document.getElementById('fel-recent'); const label = box.querySelector('.fel-lbl');
+            return { hidden: box.classList.contains('hidden'), label: label ? label.textContent.trim() : '', chips: [...box.querySelectorAll('[data-recent]')].map((b) => [b.querySelector('b').textContent.trim(), (b.querySelector('.fel-recent-name') || { textContent: '' }).textContent.trim(), b.classList.contains('on')]) }; })()`;
         const openFel = async (id) => { await oikos(`openFel(${JSON.stringify(id)})`); await waitOikos(`felState && felState.view !== 'loading'`, 'la ventana del documento'); await sleep(150); return oikos(FORM); };
         // Pulsa Emitir aceptando la pregunta; devuelve lo que se pregunto
         const submit = async () => {
@@ -200,8 +203,42 @@ async function run() {
         equal('si se escribe otro NIT, el nombre del anterior se quita (no se emite a nombre de otro)', [form.taxId, form.name, form.disabled, form.buyerWarn], ['6K', '', true, 'Falta el nombre del receptor: pulse Buscar.']);
         await oikos(`felLookupNit(false)`);
         await waitOikos(`document.getElementById('fel-name').value === 'CONTRIBUYENTE DE PRUEBA 6K'`, 'el nombre del otro NIT');
+        // Mientras se busca (pedido del usuario el 2026-12-04: "pareciera que se queda trabado, colocale alguna manera de saber que
+        // esta buscando"): se detiene la respuesta del servidor para ver la ventana a media busqueda
+        const LOOK = `(() => { const d = document, b = d.getElementById('fel-lookup'), n = d.getElementById('fel-name'), note = d.getElementById('fel-buyer-note');
+            return { button: b.textContent.trim(), disabled: b.disabled, spin: !!b.querySelector('.fa-spin'), busy: b.classList.contains('busy'), field: n.classList.contains('fel-looking'), anim: getComputedStyle(n).animationName, aria: n.getAttribute('aria-busy'), holder: n.placeholder, note: note.classList.contains('hidden') ? '' : note.textContent, value: n.value, warn: d.getElementById('fel-buyer-warn').classList.contains('hidden') ? '' : d.getElementById('fel-buyer-warn').textContent, submit: d.getElementById('fel-submit').disabled }; })()`;
         await typeNit('1234567-9');
-        await oikos(`felLookupNit(false)`);
+        const looking = await oikos(`(async () => {
+            const api = window.parent.sisdelFel, real = api.lookupNit; let release;
+            api.lookupNit = (nit) => new Promise((resolve, reject) => { release = () => real(nit).then(resolve, reject); });
+            try {
+                const pending = felLookupNit(false);
+                const during = ${LOOK};
+                // Aunque la ventana se vuelva a pintar a media busqueda (otro tipo de documento), sigue diciendo que busca
+                felSetDocType('RDON'); felSetDocType('RECI');
+                const repainted = ${LOOK};
+                release();
+                await pending;
+                const after = ${LOOK};
+                // Si a media busqueda se escribe otro NIT, esa busqueda ya no cuenta: Buscar queda listo de una vez y su respuesta se descarta
+                const second = felLookupNit(false);
+                const id = document.getElementById('fel-taxid'); id.value = '6K'; id.dispatchEvent(new Event('input', { bubbles: true }));
+                const typed = ${LOOK};
+                release();
+                await second;
+                const stale = ${LOOK};
+                id.value = '1234567-9'; id.dispatchEvent(new Event('input', { bubbles: true }));
+                api.lookupNit = real;
+                await felLookupNit(false);
+                return { during, repainted, after, typed, stale };
+            } finally { api.lookupNit = real; }
+        })()`);
+        record('si a media busqueda se escribe otro NIT, deja de buscar de una vez y la respuesta del anterior no se usa',
+            [looking.typed, looking.stale].every((s) => s.button === 'Buscar' && !s.disabled && !s.field && s.holder === 'Nombre del receptor' && s.note === '' && s.value === '' && s.warn === 'Falta el nombre del receptor: pulse Buscar.'), JSON.stringify([looking.typed, looking.stale]));
+        record('mientras busca el NIT en la SAT: el boton gira y dice "Buscando", la casilla del nombre late y se avisa, sin el aviso de que falta el nombre (tambien si la ventana se repinta)',
+            [looking.during, looking.repainted].every((s) => s.button === 'Buscando' && s.disabled && s.spin && s.busy && s.field && s.anim === 'fel-shimmer' && s.aria === 'true' && s.holder === 'Buscando en la SAT...' && s.note === 'Buscando el nombre en la SAT...' && s.value === '' && s.warn === '' && s.submit === true), JSON.stringify(looking));
+        record('y al llegar la respuesta todo vuelve: el boton Buscar, la casilla quieta y "Nombre según la SAT."',
+            looking.after.button === 'Buscar' && !looking.after.disabled && !looking.after.spin && !looking.after.busy && !looking.after.field && looking.after.anim === 'none' && looking.after.aria === 'false' && looking.after.holder === 'Nombre del receptor' && looking.after.note === 'Nombre según la SAT.' && looking.after.value === 'CONTRIBUYENTE DE PRUEBA ' + NIT && looking.after.warn === '' && looking.after.submit === false, JSON.stringify(looking.after));
         await waitOikos(`document.getElementById('fel-name').value === 'CONTRIBUYENTE DE PRUEBA ${NIT}'`, 'el nombre del NIT de la ficha');
         form = await oikos(FORM);
         equal('Buscar trae el nombre de ese NIT y deja el NIT limpio', [form.taxId, form.name, form.disabled], [NIT, `CONTRIBUYENTE DE PRUEBA ${NIT}`, false]);
@@ -258,6 +295,10 @@ async function run() {
         const SAT = 'Desde Q2,500.00 la SAT no admite consumidor final: escriba el NIT o el DPI del receptor.';
         equal('un pago de Q2,600 de un vecino sin NIT ni DPI: pide el NIT y dice por que', [form.view, form.kind, form.taxId, form.buyerWarn, form.disabled], ['form', 'NIT', '', SAT, true]);
         equal('sin deudas, todo el pago es un anticipo', form.lines, [['Anticipo de cuotas de mantenimiento', 1, 2600]]);
+        // Los NIT o DPI usados antes (pedido del usuario el 2026-12-04: "que en NIT vaya recordando el ultimo utilizado para proximos
+        // poder seleccionarlo"). RECENT: lo que ofrece la ventana bajo el receptor
+        await sleep(600);
+        equal('a un vecino al que nunca se le emitio no se le ofrece ningun NIT usado antes', await oikos(RECENT), { hidden: true, label: '', chips: [] });
         await oikos(`felSetBuyerKind('CF')`);
         form = await oikos(FORM);
         equal('si elige consumidor final, el mismo mensaje y no deja emitir', [form.kind, form.buyerWarn, form.disabled], ['CF', SAT, true]);
@@ -279,6 +320,14 @@ async function run() {
         console.log('\nUn rechazo de Digifact, y despues el mismo documento');
         form = await openFel('rb-pago-3');
         equal('un pago chico de un vecino sin datos va a consumidor final, con su nombre', [form.kind, form.name, form.disabled, form.notice], ['CF', 'Vecino Sin Datos', false, '']);
+        await waitOikos(`felState && felState.recent && felState.recent.length === 1`, 'el DPI usado antes con este vecino');
+        equal('en su siguiente pago se ofrece el DPI con que ya se le emitio, sin elegirlo solo', [await oikos(RECENT), form.kind], [{ hidden: false, label: 'Usados antes', chips: [['DPI 1234567890123', 'Vecino Sin Datos', false]] }, 'CF']);
+        await oikos(`document.querySelector('#fel-recent [data-recent="0"]').click()`);
+        form = await oikos(FORM);
+        equal('un clic lo pone de receptor (con su nombre) y queda marcado', [form.kind, form.taxId, form.name, form.disabled, (await oikos(RECENT)).chips], ['CUI', '1234567890123', 'Vecino Sin Datos', false, [['DPI 1234567890123', 'Vecino Sin Datos', true]]]);
+        await oikos(`felSetBuyerKind('CF')`);
+        form = await oikos(FORM);
+        equal('y se puede volver a consumidor final (deja de estar marcado)', [form.kind, form.name, (await oikos(RECENT)).chips.map((c) => c[2])], ['CF', 'Vecino Sin Datos', [false]]);
         await oikos(`(() => { const d = document.querySelector('#fel-lines .fel-line-desc'); d.value = 'RECHAZAR esta prueba'; d.dispatchEvent(new Event('input', { bubbles: true })); })()`);
         await submit();
         form = await oikos(FORM);
@@ -305,6 +354,11 @@ async function run() {
         await invoices.doc('recibo_rb-pago-3').update({ status: 'canceled', canceledAt: new Date().toISOString() });
         form = await openFel('rb-pago-3');
         equal('la ventana ofrece emitir uno nuevo y lo dice', [form.view, form.notice, form.disabled], ['form', 'fel-canceled', false]);
+        // Este se emite con un NIT escrito a mano (no esta en la ficha): es el que debe recordarse despues
+        await oikos(`felSetBuyerKind('NIT')`);
+        await typeNit('6K');
+        await oikos(`felLookupNit(false)`);
+        await waitOikos(`document.getElementById('fel-name').value === 'CONTRIBUYENTE DE PRUEBA 6K'`, 'el nombre del NIT escrito a mano');
         await submit();
         await waitOikos(`felState && felState.view === 'done'`, 'el segundo recibo del pago');
         equal('el anulado se queda anulado y el nuevo es otro documento', [((await invoices.doc('recibo_rb-pago-3').get()).data() || {}).status, ((await invoices.doc('recibo_rb-pago-3_2').get()).data() || {}).status], ['canceled', 'certified']);
@@ -314,6 +368,15 @@ async function run() {
         await invoices.doc('recibo_rb-pago-4').set({ id: 'recibo_rb-pago-4', status: 'uncertain', docType: 'RECI', env: 'simulado', total: 150, createdAt: new Date().toISOString(), error: 'Digifact no respondió.' });
         form = await openFel('rb-pago-4');
         record('avisa que no se supo si se certifico y no deja emitir sin marcar que ya se reviso', form.view === 'form' && form.notice === 'fel-uncertain' && form.disabled === true && /revise en Digifact/.test(form.warn), JSON.stringify([form.notice, form.disabled, form.warn]));
+        await waitOikos(`felState && felState.recent && felState.recent.length === 2`, 'los dos receptores usados antes');
+        equal('el NIT escrito a mano en el documento anterior se recuerda: primero el mas reciente, despues el DPI', (await oikos(RECENT)).chips, [['NIT 6K', 'CONTRIBUYENTE DE PRUEBA 6K', false], ['DPI 1234567890123', 'Vecino Sin Datos', false]]);
+        await oikos(`document.querySelector('#fel-recent [data-recent="0"]').click()`);
+        await waitOikos(`felState && !felState.looking && /Nombre según la SAT/.test(document.getElementById('fel-buyer-note').textContent)`, 'el nombre del NIT elegido, segun la SAT');
+        form = await oikos(FORM);
+        equal('elegirlo llena el NIT y busca su nombre en la SAT', [form.kind, form.taxId, form.name, (await oikos(RECENT)).chips.map((c) => c[2])], ['NIT', '6K', 'CONTRIBUYENTE DE PRUEBA 6K', [true, false]]);
+        await typeNit('1234567-9');
+        equal('al escribir otro NIT deja de estar marcado, sin rehacer los botones', (await oikos(RECENT)).chips.map((c) => c[2]), [false, false]);
+        await oikos(`felSetBuyerKind('CF')`);
         const blocked = await page.evaluate(`window.sisdelFel.issue({ requestId: 'recibo_rb-pago-4', docType: 'RECI', items: [{ description: 'Anticipo', qty: 1, price: 150 }], buyer: { kind: 'CF' } }).then(() => 'emitio', (e) => e.message)`);
         record('el servidor tampoco lo repite sin esa confirmacion', /No se supo si el intento anterior/.test(String(blocked)), String(blocked));
         await oikos(`(() => { const c = document.getElementById('fel-force'); c.checked = true; c.dispatchEvent(new Event('change', { bubbles: true })); })()`);

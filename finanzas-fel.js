@@ -6,7 +6,8 @@
    Aqui no hay credenciales ni se arma el documento: certificar lo hace el servidor (functions/src/fel, felIssue), con sus
    mismas validaciones y su mismo contador. Este puente solo:
    - escucha la configuracion publica del emisor (condominios/{c}/fel_config/emisor): si hay conexion, ambiente y tipos,
-   - lee un documento ya emitido (condominios/{c}/facturas/{id}; reglas: facturas.ver),
+   - lee un documento ya emitido (condominios/{c}/facturas/{id}; reglas: facturas.ver) y los receptores de los documentos
+     anteriores de un residente (para ofrecer el NIT o el DPI con que ya se le emitio),
    - llama a felIssue y felLookupNit,
    - arma el PDF con el formato propio (factura-pdf.js) y, si no se puede, usa el que devolvio Digifact.
    Que lineas lleva el recibo de cada pago lo calcula finanzas/sisdel-recibo.js.
@@ -68,6 +69,14 @@ const SisdelFinanzasFel = (() => {
             return snap.exists ? { id: snap.id, ...snap.data() } : null;
         }
 
+        // Los documentos anteriores de un residente, solo con su receptor (para recordar con que NIT o DPI se le emitio).
+        // Sin orden en la consulta (pediria un indice): los ordena quien los usa
+        async function docsOf(residentId) {
+            if (residentId == null || residentId === '') return [];
+            const snap = await condoRef.collection('facturas').where('residentId', '==', String(residentId)).limit(300).get();
+            return snap.docs.map((doc) => { const d = doc.data() || {}; return { id: doc.id, status: d.status || '', buyer: d.buyer || null, createdAt: d.createdAt || '' }; });
+        }
+
         // El logo del emisor se lee una vez (null = no tiene)
         function loadLogo() {
             if (!logo) {
@@ -105,6 +114,7 @@ const SisdelFinanzasFel = (() => {
             enabledDocs,
             usable,
             get,
+            docsOf,
             issue: (input) => call('felIssue', input),
             lookupNit: (nit) => call('felLookupNit', { nit }),
             pdfBlob,

@@ -22,7 +22,7 @@
     <!-- SISDEL: meses pendientes en el pago (que se marca, cuanto suma y su descripcion) -->
     <script src="./sisdel-pago.js?v=20261204b"></script>
     <!-- SISDEL: las lineas del recibo de la SAT de un pago (que cuotas cubrio, la mora como "Gastos administrativos") -->
-    <script src="./sisdel-recibo.js?v=20261204a"></script>
+    <script src="./sisdel-recibo.js?v=20261204b"></script>
     <!-- SISDEL: calculos de los reportes (ingresos, egresos y saldo por mes) y su paso a Excel y WhatsApp con el modulo de
          reportes de SISDEL (reportes-export.js, el mismo del panel Reportes) -->
     <script src="./sisdel-reportes.js?v=20261204a"></script>
@@ -257,6 +257,16 @@
         #fel-sheet .fel-seg:hover { border-color: #737373; }
         #fel-sheet .fel-seg.on { background: #1a1a1a; border-color: #1a1a1a; color: #fff; }
         #fel-sheet .fel-act { font-size: 11px; font-weight: 700; color: #525252; padding: 4px 8px; border-radius: 6px; }
+        /* SISDEL: los NIT o DPI usados antes con el residente (se eligen con un clic) */
+        #fel-sheet .fel-recent { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; font-weight: 500; }
+        #fel-sheet .fel-recent b { font-weight: 700; white-space: nowrap; }
+        #fel-sheet .fel-recent-name { color: #8c8c8c; max-width: 11rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        #fel-sheet .fel-recent.on .fel-recent-name { color: #d4d4d4; }
+        /* SISDEL: mientras se busca el nombre del NIT en la SAT, la casilla del nombre late y el boton gira */
+        #fel-sheet .fel-in.fel-looking, .dark #fel-sheet .fel-in.fel-looking { background-image: linear-gradient(90deg, rgba(148, 163, 184, 0) 0%, rgba(148, 163, 184, .5) 50%, rgba(148, 163, 184, 0) 100%); background-size: 50% 100%; background-repeat: no-repeat; animation: fel-shimmer 1.15s ease-in-out infinite; border-bottom: 1px solid #1a1a1a !important; }
+        #fel-sheet .fel-seg.busy { background: #1a1a1a; border-color: #1a1a1a; color: #fff; cursor: progress; }
+        @keyframes fel-shimmer { from { background-position: -100% 0; } to { background-position: 200% 0; } }
+        @media (prefers-reduced-motion: reduce) { #fel-sheet .fel-in.fel-looking, .dark #fel-sheet .fel-in.fel-looking { animation: none; background-size: 100% 100%; } }
         #fel-sheet .fel-act:hover { background: #f1f5f9; color: #1a1a1a; }
         /* Las lineas: en el celular la descripcion va arriba y abajo cantidad, precio, total y quitar */
         .fel-row { display: grid; grid-template-columns: 4.5rem minmax(0, 1fr) minmax(0, 1fr) 1.5rem; column-gap: .5rem; row-gap: .25rem; align-items: start; padding: .45rem .5rem; }
@@ -13971,9 +13981,81 @@
             st.notes = SisdelRecibo.observations(st.tx, st.resident);
             st.force = false;
             st.more = false;
+            st.recent = [];
+            st.looking = null;
             felPaint();
             // El nombre con que la SAT tiene ese NIT (el de la ficha puede ser otro)
             if (st.buyer.kind === 'NIT' && st.buyer.taxId) felLookupNit(true);
+            felLoadRecent();
+        }
+        // SISDEL (pedido del usuario el 2026-12-04: "que en NIT vaya recordando el ultimo utilizado para proximos poder
+        // seleccionarlo"): bajo el receptor se ofrecen los NIT o DPI con que ya se le emitio (o se intento emitir) a ESTE residente,
+        // del mas reciente al mas viejo (#fel-recent). Salen de sus documentos (por el puente, facturas.ver): nada se guarda aparte
+        // ni se cambia su ficha. Elegir uno llena el receptor; no se elige solo.
+        async function felLoadRecent() {
+            const st = felState;
+            const api = felApi();
+            if (!st || !api || !st.resident || typeof api.docsOf !== 'function' || typeof SisdelRecibo.recentBuyers !== 'function') return;
+            try {
+                const docs = await api.docsOf(st.resident.id);
+                if (felState !== st || st.view !== 'form') return;
+                st.recent = SisdelRecibo.recentBuyers(docs, { max: 3 });
+                felPaintRecent();
+            } catch (error) { console.warn('fel: no se pudieron leer los receptores anteriores', error); }
+        }
+        function felRecentCurrent() {
+            const b = felState.buyer;
+            return b.kind === 'NIT' ? 'NIT' + SisdelRecibo.cleanNit(b.taxId) : b.kind === 'CUI' ? 'CUI' + SisdelRecibo.cleanCui(b.taxId) : '';
+        }
+        function felPaintRecent() {
+            const st = felState;
+            const box = document.getElementById('fel-recent');
+            if (!st || !box) return;
+            const list = st.recent || [];
+            const current = felRecentCurrent();
+            box.classList.toggle('hidden', !list.length);
+            box.innerHTML = !list.length ? '' : '<span class="fel-lbl shrink-0">Usados antes</span>' + list.map((r, i) => {
+                const label = (r.kind === 'CUI' ? 'DPI ' : 'NIT ') + r.taxId;
+                return `<button type="button" data-recent="${i}" data-key="${bankEsc(r.kind + r.taxId)}" onclick="felUseRecent(${i})" class="fel-seg fel-recent${r.kind + r.taxId === current ? ' on' : ''}" title="${bankEsc(label + (r.name ? ' · ' + r.name : ''))}"><b>${bankEsc(label)}</b>${r.name ? `<span class="fel-recent-name">${bankEsc(r.name)}</span>` : ''}</button>`;
+            }).join('');
+        }
+        // Al escribir en la casilla solo cambia cual esta marcado (sin rehacer los botones)
+        function felMarkRecent() {
+            if (!felState || !felState.buyer) return;
+            const current = felRecentCurrent();
+            document.querySelectorAll('#fel-recent [data-key]').forEach((el) => el.classList.toggle('on', el.dataset.key === current));
+        }
+        function felUseRecent(index) {
+            const st = felState;
+            const r = st && st.recent && st.recent[index];
+            if (!st || !r || st.busy || st.view !== 'form') return;
+            st.buyer = { kind: r.kind, taxId: r.taxId, name: r.name, address: r.address || st.buyer.address || '', looked: '', auto: r.name };
+            st.looking = null;
+            st.message = '';
+            felPaint();
+            // El nombre con que la SAT tiene hoy ese NIT
+            if (r.kind === 'NIT') felLookupNit(true);
+        }
+        // SISDEL (pedido del usuario el 2026-12-04: "cuando coloco un NIT y lo busca pareciera que se queda trabado, colocale alguna
+        // manera de saber que esta buscando"): mientras se le pregunta a la SAT, el boton Buscar gira y dice "Buscando", la casilla
+        // del nombre late y dice "Buscando en la SAT...", y el aviso de abajo lo repite. st.looking es la busqueda en curso.
+        function felPaintLooking() {
+            const st = felState;
+            if (!st || st.view !== 'form') return;
+            const on = !!st.looking && st.buyer.kind === 'NIT';
+            const button = document.getElementById('fel-lookup');
+            if (button) {
+                button.disabled = on;
+                button.classList.toggle('busy', on);
+                button.innerHTML = on ? '<i class="fas fa-circle-notch fa-spin mr-1"></i>Buscando' : '<i class="fas fa-magnifying-glass mr-1"></i>Buscar';
+            }
+            const name = document.getElementById('fel-name');
+            if (name) {
+                name.classList.toggle('fel-looking', on);
+                name.setAttribute('aria-busy', on ? 'true' : 'false');
+                name.placeholder = on ? 'Buscando en la SAT...' : (st.buyer.kind === 'CF' ? 'CONSUMIDOR FINAL' : 'Nombre del receptor');
+            }
+            if (on) felBuyerNote('Buscando el nombre en la SAT...');
         }
 
         function felPaint() {
@@ -14112,6 +14194,7 @@
                                 ${field('Nombre', 'fel-name', `<input id="fel-name" maxlength="200" value="${bankEsc(b.name)}" oninput="felBuyerInput('name', this.value)" class="fel-in font-semibold" placeholder="${b.kind === 'CF' ? 'CONSUMIDOR FINAL' : 'Nombre del receptor'}">`)}
                                 ${field('Dirección', 'fel-address', `<input id="fel-address" maxlength="200" value="${bankEsc(b.address)}" oninput="felBuyerInput('address', this.value)" class="fel-in" placeholder="CIUDAD">`)}
                             </div>
+                            <div class="hidden mt-2.5 flex items-center gap-1.5 flex-wrap" id="fel-recent"></div>
                             <p class="hidden text-xs mt-2" id="fel-buyer-note"></p>
                             <p class="hidden text-xs font-semibold mt-2" style="color:#be123c" id="fel-buyer-warn"></p>
                         </div>
@@ -14147,6 +14230,8 @@
             felPaintLines();
             felGrow(document.getElementById('fel-notes'));
             felPaintLogo();
+            felPaintRecent();
+            felPaintLooking();
         }
         function felPaintLines() {
             const st = felState;
@@ -14206,7 +14291,10 @@
                 taxRows.innerHTML = st.docType !== 'FACT' ? '' : [['Subtotal sin IVA', check.total - tax], ['IVA 12 % (incluido)', tax]].map(row => `<div class="flex justify-between gap-4"><span>${row[0]}</span><span class="tabular-nums">${bankEsc(formatMoney(row[1]))}</span></div>`).join('');
             }
             const buyerWarn = document.getElementById('fel-buyer-warn');
-            if (buyerWarn) { buyerWarn.textContent = check.buyerProblem; buyerWarn.classList.toggle('hidden', !check.buyerProblem); }
+            // Mientras se busca el nombre en la SAT no se dice que falta (se esta trayendo); Emitir sigue apagado igual
+            const buyerText = st.looking && st.buyer.kind === 'NIT' ? '' : check.buyerProblem;
+            if (buyerWarn) { buyerWarn.textContent = buyerText; buyerWarn.classList.toggle('hidden', !buyerText); }
+            felMarkRecent();
             const warn = document.getElementById('fel-warn');
             const said = st.message ? felRejection(st.message) : { text: check.lineProblem || check.forceProblem, detail: '' };
             const text = said.text;
@@ -14239,6 +14327,7 @@
             st.buyer.kind = kind;
             st.buyer.taxId = st.ficha && st.ficha.kind === kind && kind !== 'CF' ? st.ficha.taxId : '';
             st.buyer.looked = '';
+            st.looking = null;
             st.message = '';
             felPaint();
             const field = document.getElementById(kind === 'CF' ? 'fel-name' : 'fel-taxid');
@@ -14251,6 +14340,8 @@
             st.buyer[field] = value;
             if (field === 'taxId') {
                 felBuyerNote('');
+                // Otro numero: la busqueda que venia en camino ya no cuenta (su respuesta se descarta) y Buscar vuelve a estar listo
+                if (st.looking) { st.looking = null; felPaintLooking(); }
                 // Otro NIT: el nombre que puso la ventana ya no es el suyo (se busca de nuevo en la SAT); el escrito a mano se queda
                 if (st.buyer.kind === 'NIT' && st.buyer.name && st.buyer.name === st.buyer.auto && SisdelRecibo.cleanNit(value) !== st.buyer.looked) {
                     st.buyer.name = '';
@@ -14267,8 +14358,12 @@
             if (!st || !api || st.view !== 'form' || st.buyer.kind !== 'NIT') return;
             const nit = SisdelRecibo.cleanNit(st.buyer.taxId);
             if (!SisdelRecibo.validNit(nit)) { if (!silent) felBuyerNote('El NIT no es válido: revise los números y el dígito verificador.', true); return; }
-            const button = document.getElementById('fel-lookup');
-            if (button) button.disabled = true;
+            // Esta busqueda es la que esta en curso (otra que empiece despues toma su lugar)
+            const mine = {};
+            st.looking = mine;
+            felPaintLooking();
+            felPaintTotals();
+            let said = false;   // la busqueda dejo su propio aviso bajo el receptor
             try {
                 const result = await api.lookupNit(nit);
                 if (felState !== st || st.view !== 'form' || st.buyer.kind !== 'NIT' || SisdelRecibo.cleanNit(st.buyer.taxId) !== nit) return;
@@ -14282,15 +14377,21 @@
                     const id = document.getElementById('fel-taxid');
                     if (id) id.value = st.buyer.taxId;
                     felBuyerNote('Nombre según la SAT.');
-                } else if (!silent) felBuyerNote('La SAT no devolvió un nombre para ese NIT: escríbalo.', true);
+                    said = true;
+                } else if (!silent) { felBuyerNote('La SAT no devolvió un nombre para ese NIT: escríbalo.', true); said = true; }
             } catch (error) {
                 console.warn('fel: no se pudo buscar el NIT', error);
-                if (felState === st) st.buyer.looked = nit;
-                if (!silent) felBuyerNote(felErrorText(error), true);
+                if (felState === st && SisdelRecibo.cleanNit(st.buyer.taxId) === nit) st.buyer.looked = nit;
+                if (!silent && felState === st && st.looking === mine) { felBuyerNote(felErrorText(error), true); said = true; }
             } finally {
-                const again = document.getElementById('fel-lookup');
-                if (again) again.disabled = false;
-                if (felState === st) felPaintTotals();
+                if (felState === st) {
+                    if (st.looking === mine) {
+                        st.looking = null;
+                        if (!said) felBuyerNote('');
+                    }
+                    felPaintLooking();
+                    felPaintTotals();
+                }
             }
         }
         function felLineInput(index, field, value) {

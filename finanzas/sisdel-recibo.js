@@ -12,6 +12,7 @@
      monthsLabel(periods)                    "octubre a diciembre 2026"
      buyerFrom(resident)                     el receptor: su NIT, si no su DPI y, si no, consumidor final
      buyerProblem(buyer, total)              por que no se puede emitir a ese receptor ('' si se puede)
+     recentBuyers(docs, opts)                los NIT o DPI con que ya se le emitio a un residente, el mas reciente primero
      requestId(txId, attempt)                el identificador del documento de un pago: un pago, un documento
      observations(payment, resident)         la observacion del documento (propiedad, comprobante y boleta)
    ═══════════════════════════════════════════════════════════════ */
@@ -217,6 +218,31 @@
         return '';
     }
 
+    // Los receptores con NIT o DPI de los documentos anteriores de un residente, del mas reciente al mas viejo y sin repetir
+    // (pedido del usuario el 2026-12-04: "que en NIT vaya recordando el ultimo utilizado para proximos poder seleccionarlo").
+    // docs: sus documentos de condominios/{c}/facturas, en cualquier orden y con cualquier estado (tambien un intento que la SAT
+    // rechazo: el NIT ya se habia escrito). Consumidor final no se recuerda, ni un NIT o DPI que no sea valido. opts.max: cuantos.
+    function recentBuyers(docs, opts) {
+        const max = Math.max(1, Math.floor(Number(opts && opts.max)) || 3);
+        const seen = {};
+        const out = [];
+        (Array.isArray(docs) ? docs : []).filter((d) => d && d.buyer && typeof d.buyer === 'object')
+            .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')))
+            .forEach((d) => {
+                if (out.length >= max) return;
+                const b = d.buyer;
+                const kind = b.kind === 'NIT' || b.kind === 'CUI' ? b.kind : '';
+                const taxId = kind === 'NIT' ? cleanNit(b.taxId) : kind === 'CUI' ? cleanCui(b.taxId) : '';
+                if (!kind || !(kind === 'NIT' ? taxId.length > 1 && validNit(taxId) : validCui(taxId))) return;
+                if (seen[kind + taxId]) return;
+                seen[kind + taxId] = true;
+                // Sin direccion el servidor guarda "CIUDAD": no es un dato del receptor
+                const address = clean(b.address, 200);
+                out.push({ kind, taxId, name: clean(b.name, 200), address: /^ciudad$/i.test(address) ? '' : address, at: String(d.createdAt || '') });
+            });
+        return out;
+    }
+
     // El identificador del documento de un pago (lo que el servidor usa de candado: repetir la llamada no emite dos veces).
     // Un pago, un documento; `attempt` 2, 3... solo cuando el anterior se ANULO ante la SAT y se emite otro.
     function requestId(txId, attempt) {
@@ -249,7 +275,7 @@
     }
 
     return {
-        paidBy, lines, total, monthsLabel, feeName, buyerFrom, buyerProblem, validNit, validCui, cleanNit, cleanCui, requestId, observations,
+        paidBy, lines, total, monthsLabel, feeName, buyerFrom, buyerProblem, recentBuyers, validNit, validCui, cleanNit, cleanCui, requestId, observations,
         MORA_TEXT, CREDIT_TEXT, CF_LIMIT, MAX_LINES
     };
 });

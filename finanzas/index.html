@@ -2078,10 +2078,8 @@
                 <div class="border-t border-slate-200 dark:border-slate-700 pt-4 mt-2">
                     <!-- SISDEL: el No. de documento es OBLIGATORIO y no se repite (pedido del usuario el 2026-12-02): ver checkIncomeDoc -->
                     <label for="inc-receipt-num" class="block text-xs font-bold text-slate-400 uppercase mb-2"><i class="fas fa-file-alt mr-1"></i>Documento de Pago <span class="text-rose-500" title="Obligatorio">*</span></label>
-                    <input type="text" id="inc-receipt-num" oninput="checkIncomeDoc()" onblur="checkIncomeDoc(true)" maxlength="60" aria-required="true" aria-describedby="inc-doc-help inc-doc-msg" class="w-full px-4 py-2 bg-slate-50 dark:bg-slate-700 dark:text-white border border-slate-200 dark:border-slate-600 rounded-lg mb-1" placeholder="No. de boleta o documento (obligatorio)" autocomplete="off">
-                    <p id="inc-doc-help" class="mb-3 text-xs text-slate-400">Obligatorio. Un mismo número no se puede registrar dos veces.</p>
-                    <p id="inc-doc-msg" class="hidden -mt-2 mb-3 text-xs font-bold text-rose-600 dark:text-rose-400" role="alert"></p>
-                    <div class="flex items-center space-x-3">
+                    <!-- SISDEL (2026-12-04, pedido del dueno): primero se sube el comprobante y debajo va su numero -->
+                    <div class="flex items-center space-x-3 mb-3">
                         <label class="flex-1 cursor-pointer flex items-center justify-center px-4 py-2.5 bg-slate-100 hover:bg-slate-200 dark:bg-slate-700 dark:hover:bg-slate-600 border-2 border-dashed border-slate-300 dark:border-slate-500 rounded-lg text-sm font-medium text-slate-600 dark:text-slate-300 transition">
                             <i class="fas fa-camera mr-2"></i>Subir Documento
                             <input type="file" id="inc-receipt-img" accept="image/*" class="hidden" onchange="previewReceiptImg(this, 'inc')">
@@ -2091,6 +2089,9 @@
                             <button type="button" onclick="clearReceiptImg('inc')" class="absolute -top-1 -right-1 w-5 h-5 bg-rose-500 text-white rounded-full text-xs flex items-center justify-center"><i class="fas fa-times"></i></button>
                         </div>
                     </div>
+                    <input type="text" id="inc-receipt-num" oninput="checkIncomeDoc()" onblur="checkIncomeDoc(true)" maxlength="60" aria-required="true" aria-describedby="inc-doc-help inc-doc-msg" class="w-full px-4 py-2 bg-slate-50 dark:bg-slate-700 dark:text-white border border-slate-200 dark:border-slate-600 rounded-lg mb-1" placeholder="No. de boleta o documento (obligatorio)" autocomplete="off">
+                    <p id="inc-doc-help" class="mb-3 text-xs text-slate-400">Obligatorio. Un mismo número no se puede registrar dos veces.</p>
+                    <p id="inc-doc-msg" class="hidden -mt-2 mb-3 text-xs font-bold text-rose-600 dark:text-rose-400" role="alert"></p>
                 </div>
                 <div class="border-t border-slate-200 dark:border-slate-700 pt-4 mt-2">
                     <label class="block text-xs font-bold text-slate-400 uppercase mb-2"><i class="fas fa-sticky-note mr-1"></i>Observaciones</label>

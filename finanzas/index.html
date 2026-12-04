@@ -1941,7 +1941,7 @@
         </div>
     </div>
     <div id="modal-income" class="fixed inset-0 z-50 flex items-center justify-center glass-overlay hidden-section opacity-0">
-        <div id="inc-modal-box" class="bg-white dark:bg-slate-800 rounded-2xl shadow-xl w-full max-w-md p-8 border-t-4 border-emerald-500 max-h-[94vh] overflow-y-auto">
+        <div id="inc-modal-box" class="bg-white dark:bg-slate-800 rounded-2xl shadow-xl w-full max-w-2xl p-8 border-t-4 border-emerald-500 max-h-[94vh] overflow-y-auto">
             <div class="flex items-start mb-4"><h3 class="text-xl font-bold dark:text-white" id="title-modal-inc"><i class="fas fa-arrow-down text-emerald-500 mr-2"></i>Ingreso</h3><button type="button" onclick="closeModal('modal-income')" class="ml-auto -mr-2 -mt-1 shrink-0 text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 p-2 rounded-lg transition" title="Cerrar" aria-label="Cerrar"><i class="fas fa-times sisdel-x-lg"></i></button></div>
             <form onsubmit="handleTransactionSubmit(event, 'income')"><div class="space-y-4">
                 <select id="inc-resident" class="w-full px-4 py-2 bg-slate-50 dark:bg-slate-700 dark:text-white border border-slate-200 dark:border-slate-600 rounded-lg" required onchange="updateIncomeConcepts()"></select>
@@ -13766,14 +13766,15 @@
             return SisdelMora.ALLOC_KEYS.filter(k => alloc && alloc[k] > 0).map(k => [incAllocLabel(k), formatMoney(alloc[k])]);
         }
         function setIncTab(tab) {
-            // SISDEL: tres pestanas: Pago, Detalle por concepto y Descontar mora (esta, mas ancha: su tabla tiene siete columnas)
+            // SISDEL: tres pestanas: Pago, Detalle por concepto y Descontar mora (esta, mas ancha: su tabla tiene siete columnas).
+            // Pago y Detalle van en max-w-2xl (2026-12-04, pedido del dueno: antes max-w-md cortaba el nombre del residente y partia las pestanas)
             const which = tab === 'detalle' || tab === 'descuento' ? tab : 'pago';
             document.getElementById('inc-pane-pago').classList.toggle('hidden', which !== 'pago');
             document.getElementById('inc-pane-detalle').classList.toggle('hidden', which !== 'detalle');
             const discPane = document.getElementById('inc-pane-descuento');
             if (discPane) discPane.classList.toggle('hidden', which !== 'descuento');
             const box = document.getElementById('inc-modal-box');
-            if (box) { box.classList.toggle('max-w-md', which !== 'descuento'); box.classList.toggle('max-w-3xl', which === 'descuento'); }
+            if (box) { box.classList.toggle('max-w-2xl', which !== 'descuento'); box.classList.toggle('max-w-3xl', which === 'descuento'); }
             // En Descontar mora no se registra un pago: el boton Registrar se oculta (el descuento tiene el suyo)
             const reg = document.getElementById('btn-inc-reg');
             if (reg) reg.classList.toggle('hidden', which === 'descuento');

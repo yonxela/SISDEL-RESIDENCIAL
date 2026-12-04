@@ -2377,21 +2377,23 @@
                  falta de ella y, si el condominio cobra mora o la cuota la trae, su mora y su total; abajo el total. Las cifras son
                  las de Residentes y los reportes (sisdelOwedOf): ecDue() -->
             <div id="ec-pane-pending">
-                <div id="ec-due-box" class="grid gap-3 items-stretch mb-4">
-                    <div class="bg-amber-50 dark:bg-amber-900/20 border border-amber-100 dark:border-amber-800/50 p-3 rounded-xl text-center">
-                        <p class="text-xs text-amber-600 font-semibold uppercase">Cuotas pendientes</p>
-                        <p class="text-lg font-bold text-amber-700 dark:text-amber-400 whitespace-nowrap" id="ec-due-capital">Q0.00</p>
+                <!-- SISDEL (2026-12-04, pedido del dueno: "mas minimalista y que no llame tanto la atencion"): una sola franja con
+                     lineas finas, sin rellenos de color; el unico color es la cifra del total (rojo si debe, verde si esta al dia) -->
+                <div id="ec-due-box" class="grid items-stretch mb-4 rounded-xl border border-slate-200 dark:border-slate-600 divide-x divide-slate-200 dark:divide-slate-600 overflow-hidden">
+                    <div class="px-3 py-2.5 text-center">
+                        <p class="text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">Cuotas pendientes</p>
+                        <p class="text-lg font-semibold text-slate-800 dark:text-slate-100 whitespace-nowrap" id="ec-due-capital">Q0.00</p>
                         <p class="text-[11px] text-slate-500 dark:text-slate-400 leading-tight" id="ec-due-count"></p>
                     </div>
-                    <div id="ec-due-mora-card" class="bg-amber-50 dark:bg-amber-900/20 border border-amber-100 dark:border-amber-800/50 p-3 rounded-xl text-center">
-                        <p class="text-xs text-amber-600 font-semibold uppercase">+ Mora</p>
-                        <p class="text-lg font-bold text-amber-700 dark:text-amber-400 whitespace-nowrap" id="ec-due-mora">Q0.00</p>
+                    <div id="ec-due-mora-card" class="px-3 py-2.5 text-center">
+                        <p class="text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">+ Mora</p>
+                        <p class="text-lg font-semibold text-slate-800 dark:text-slate-100 whitespace-nowrap" id="ec-due-mora">Q0.00</p>
                         <p class="text-[11px] text-slate-500 dark:text-slate-400 leading-tight">a hoy, de las cuotas vencidas</p>
                     </div>
-                    <div id="ec-due-total-card" class="p-3 rounded-xl text-center border-2">
-                        <p class="text-xs font-bold uppercase" id="ec-due-total-label">= Total que debe</p>
-                        <p class="text-2xl font-extrabold whitespace-nowrap" id="ec-due-total">Q0.00</p>
-                        <p class="text-[11px] leading-tight" id="ec-due-total-note"></p>
+                    <div id="ec-due-total-card" class="px-3 py-2.5 text-center bg-slate-50 dark:bg-slate-700/40">
+                        <p class="text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400" id="ec-due-total-label">= Total que debe</p>
+                        <p class="text-xl font-bold whitespace-nowrap" id="ec-due-total">Q0.00</p>
+                        <p class="text-[11px] text-slate-500 dark:text-slate-400 leading-tight" id="ec-due-total-note"></p>
                     </div>
                 </div>
                 <!-- SISDEL: el saldo a favor del residente (hoy) y a que meses llega: se descuenta solo de las proximas cuotas -->
@@ -14630,7 +14632,8 @@
             document.getElementById('ec-due-mora-card').classList.toggle('hidden', !showMora);
             document.getElementById('ec-due-mora').textContent = formatMoney(debt.mora);
             const owes = debt.total > 0.004;
-            document.getElementById('ec-due-total-card').className = 'p-3 rounded-xl text-center border-2 ' + (owes ? 'bg-rose-100 dark:bg-rose-900/30 border-rose-300 dark:border-rose-700 text-rose-700 dark:text-rose-300' : 'bg-emerald-50 dark:bg-emerald-900/20 border-emerald-300 dark:border-emerald-700 text-emerald-700 dark:text-emerald-300');
+            // SISDEL: sin rellenos ni bordes de color: solo la cifra va en rojo (debe) o en verde (al dia)
+            document.getElementById('ec-due-total').className = 'text-xl font-bold whitespace-nowrap ' + (owes ? 'text-rose-700 dark:text-rose-300' : 'text-emerald-700 dark:text-emerald-300');
             document.getElementById('ec-due-total-label').textContent = owes ? (showMora ? '= Total que debe' : 'Total que debe') : 'Al día';
             document.getElementById('ec-due-total').textContent = formatMoney(debt.total);
             document.getElementById('ec-due-total-note').textContent = debt.credit > 0 ? `Saldo a favor ${formatMoney(debt.credit)}` : `al ${ecDueDay(dd)}`;

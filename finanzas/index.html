@@ -212,7 +212,10 @@
     </script>
     <script>
         tailwind.config = {
-            darkMode: 'class',
+            // SISDEL: el tema oscuro sigue la clase "dark" de siempre, salvo dentro de una ventana marcada .oikos-claro, que se ve
+            // SIEMPRE en el tema claro (pedido del usuario el 2026-12-04 con el Estado de cuenta a la vista: "colocar en tema visual
+            // claro"). :where() no suma especificidad: las clases dark: valen lo mismo que con darkMode 'class' (:is(.dark *))
+            darkMode: ['variant', '&:is(.dark *):where(:not(.oikos-claro, .oikos-claro *))'],
             theme: { extend: { fontFamily: { sans: ['Inter', 'sans-serif'] }, colors: { sidebar: '#0f172a', accent: '#2563eb' } } }
         }
     </script>
@@ -246,6 +249,14 @@
         .dark input:not([type="checkbox"]):not([type="radio"]):focus, .dark select:focus, .dark textarea:focus { border-color: #2563eb !important; box-shadow: 0 0 0 4px rgba(37, 99, 235, 0.12); outline: none; }
         .dark input[readonly], .dark input:disabled, .dark select:disabled, .dark textarea:disabled { opacity: 0.85; }
         .dark select option { background-color: #1e293b; color: #f8fafc; }
+        /* SISDEL: una ventana .oikos-claro (el Estado de cuenta) se ve en el tema claro aunque OIKOS este en oscuro: sus campos
+           tambien (las reglas .dark de arriba los pintan oscuros con !important; el id les gana) */
+        .dark #modal-estado-cuenta input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="file"]),
+        .dark #modal-estado-cuenta select, .dark #modal-estado-cuenta textarea { background-color: #ffffff !important; border-color: #e2e8f0 !important; color: #0f172a; }
+        .dark #modal-estado-cuenta select option { background-color: #ffffff; color: #0f172a; }
+        .dark #modal-estado-cuenta ::placeholder { color: #94a3b8; }
+        .dark #modal-estado-cuenta ::-webkit-scrollbar-thumb { background: #cbd5e1; }
+        .dark #modal-estado-cuenta.oikos-claro > div { color: #0f172a; color-scheme: light; }
         .dark ::placeholder { color: #64748b; }
         .dark ::-webkit-scrollbar-thumb { background: #334155; }
         .dark ::-webkit-scrollbar-thumb:hover { background: #475569; }
@@ -2328,7 +2339,8 @@
             <div class="mt-3 flex justify-end"><button type="button" onclick="sajDownloadImage()" class="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg font-semibold text-sm transition"><i class="fas fa-download mr-1.5"></i>Descargar</button></div>
         </div>
     </div>
-    <div id="modal-estado-cuenta" class="fixed inset-0 z-50 flex items-center justify-center glass-overlay hidden-section opacity-0">
+    <!-- SISDEL: el Estado de cuenta siempre en el tema claro (.oikos-claro: ver darkMode en tailwind.config) -->
+    <div id="modal-estado-cuenta" class="oikos-claro fixed inset-0 z-50 flex items-center justify-center glass-overlay hidden-section opacity-0">
         <div class="bg-white dark:bg-slate-800 rounded-2xl shadow-xl w-full max-w-3xl p-8 max-h-[92vh] flex flex-col border-t-4 border-indigo-500">
             <div class="flex items-center justify-between mb-4">
                 <div class="flex items-center space-x-3">

@@ -205,6 +205,14 @@ async function run() {
 
         console.log('\nEstado de cuenta: solo las cuotas pendientes, la mora si aplica y el total');
         await oikos(`ecSetView('pending')`);
+        // Siempre en el tema claro (pedido del usuario el 2026-12-04), aunque OIKOS este en oscuro; el resto de OIKOS sigue oscuro
+        const ecLight = await oikos(`(() => {
+            const bg = (el) => el ? getComputedStyle(el).backgroundColor : null;
+            const card = document.querySelector('#modal-estado-cuenta > div');
+            const input = document.querySelector('#modal-estado-cuenta input[type="date"]');
+            return { dark: document.documentElement.classList.contains('dark'), card: bg(card), title: getComputedStyle(document.querySelector('#modal-estado-cuenta h3')).color, input: bg(input), income: bg(document.querySelector('#modal-income > div')) };
+        })()`);
+        record('el Estado de cuenta se ve en el tema claro (fondo blanco, letra oscura, campos blancos) con OIKOS en oscuro, y las demas ventanas siguen oscuras', ecLight.dark && ecLight.card === 'rgb(255, 255, 255)' && ecLight.title === 'rgb(15, 23, 42)' && (!ecLight.input || ecLight.input === 'rgb(255, 255, 255)') && ecLight.income === 'rgb(30, 41, 59)', JSON.stringify(ecLight));
         const dueScreen = await oikos(`(() => ({
             capital: document.getElementById('ec-due-capital').textContent, mora: document.getElementById('ec-due-mora').textContent, total: document.getElementById('ec-due-total').textContent,
             label: document.getElementById('ec-due-total-label').textContent, moraShown: !document.getElementById('ec-due-mora-card').classList.contains('hidden'),

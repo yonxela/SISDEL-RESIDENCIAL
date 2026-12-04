@@ -19,6 +19,8 @@
     <script src="./sisdel-cuotas.js?v=20261119a"></script>
     <!-- SISDEL: mora de cada cuota vencida, cargada una vez al mes (el dia 6 con 5 dias de plazo; settings.moraRules); la misma que usa el servidor -->
     <script src="./sisdel-mora.js?v=20261120a"></script>
+    <!-- SISDEL: meses pendientes en el pago (que se marca, cuanto suma y su descripcion) -->
+    <script src="./sisdel-pago.js?v=20261204a"></script>
     <!-- SISDEL: calculos de los reportes (ingresos, egresos y saldo por mes) y su paso a Excel y WhatsApp con el modulo de
          reportes de SISDEL (reportes-export.js, el mismo del panel Reportes) -->
     <script src="./sisdel-reportes.js?v=20261204a"></script>
@@ -2082,8 +2084,18 @@
                     </div>
                 </div>
                 <div id="inc-pane-pago" class="space-y-4" role="tabpanel">
+                <!-- SISDEL: meses pendientes (2026-12-04): se marca hasta que mes paga y se llenan el concepto y el monto. Ver incMonths -->
+                <div id="inc-months" class="hidden rounded-xl border border-slate-200 dark:border-slate-600 p-3">
+                    <div class="flex items-center justify-between gap-3 mb-2">
+                        <p class="text-xs font-bold text-slate-400 uppercase"><i class="fas fa-calendar-check mr-1"></i>Meses pendientes</p>
+                        <label id="inc-months-mora-wrap" class="hidden flex items-center gap-1.5 text-xs font-semibold text-slate-600 dark:text-slate-300 cursor-pointer"><input type="checkbox" id="inc-months-mora" checked onchange="incMonthsMora()" class="w-4 h-4"> Con su mora</label>
+                    </div>
+                    <div id="inc-months-list" class="flex flex-wrap gap-2 max-h-44 overflow-y-auto"></div>
+                    <p id="inc-months-note" class="mt-2 text-xs leading-snug text-slate-500 dark:text-slate-400" aria-live="polite"></p>
+                </div>
                 <select id="inc-concept-type" class="w-full px-4 py-2 bg-slate-50 dark:bg-slate-700 dark:text-white border border-slate-200 dark:border-slate-600 rounded-lg outline-none font-medium cursor-pointer" onchange="handleIncomeConceptChange()"><option value="fee" id="inc-opt-fee">Cuota del Mes</option><option value="custom">Personalizar...</option></select>
-                <input type="text" id="inc-concept-custom" class="w-full px-4 py-2 bg-slate-50 dark:bg-slate-700 dark:text-white border border-slate-200 dark:border-slate-600 rounded-lg hidden" placeholder="Concepto">
+                <!-- SISDEL: dos renglones (2026-12-04): la descripcion que llenan los meses pendientes se lee completa -->
+                <textarea id="inc-concept-custom" rows="2" maxlength="300" class="w-full px-4 py-2 bg-slate-50 dark:bg-slate-700 dark:text-white border border-slate-200 dark:border-slate-600 rounded-lg resize-none leading-snug hidden" placeholder="Concepto"></textarea>
                 <input type="number" step="0.01" min="0.01" id="inc-amount" oninput="renderIncomeBalance()" class="w-full px-4 py-2 bg-slate-50 dark:bg-slate-700 dark:text-white border border-slate-200 dark:border-slate-600 rounded-lg" required placeholder="Monto">
                 <p id="inc-amount-hint" class="hidden -mt-2 text-xs font-semibold text-amber-700 dark:text-amber-300"></p>
                 <!-- SISDEL: fecha del pago (privilegio de gerente finanzas.pagos_fecha; sin el, finanzas-bloqueo.js lo oculta y el pago
@@ -8995,7 +9007,7 @@
             let conceptVal = '';
             if (type === 'income') {
                 const typeSel = document.getElementById('inc-concept-type').value;
-                if (typeSel === 'custom') conceptVal = document.getElementById('inc-concept-custom').value;
+                if (typeSel === 'custom') conceptVal = String(document.getElementById('inc-concept-custom').value || '').replace(/\s+/g, ' ').trim();   // SISDEL: es un campo de dos renglones
                 else if (typeSel === 'fee') conceptVal = document.getElementById('inc-opt-fee')?.innerText || 'Cuota';
                 else conceptVal = typeSel || (alloc ? allocConcept(alloc) : '');
             } else {
@@ -14063,7 +14075,7 @@
             // SISDEL: cambiar el monto o el residente fuera del detalle vuelve al reparto automatico (el detalle manual se
             // anota con sus propias casillas: incAllocInput)
             if (!incAlloc.driving) incAlloc.manual = false;
-            if (!r) { toggleEcQuickMenu(false); syncIncAlloc(null); syncDisc(null); return; }
+            if (!r) { toggleEcQuickMenu(false); syncIncAlloc(null); syncIncMonths(null); syncDisc(null); return; }
             const o = sisdelOwedOf(r);
             const shown = residentShownBalance(r).shown;
             const owes = o.total > 0.004;
@@ -14103,6 +14115,7 @@
                 cover.classList.toggle('hidden', !coverText);
             }
             syncIncAlloc(r);
+            syncIncMonths(r);   // SISDEL: las casillas de meses pendientes (y su reparto, si hay algo marcado)
             syncDisc(r);
         }
 
@@ -14387,6 +14400,7 @@
         // Dibuja las filas del residente elegido (una vez por residente: asi no se pierde el foco al escribir)
         function buildIncAlloc(r) {
             incAlloc.rid = String(r.id);
+            incMonths.rid = null;   // SISDEL: las casillas de meses se arman con los mismos movimientos
             incAlloc.own = (Store.get('transactions') || []).filter(t => t && String(t.resiId) === String(r.id));
             incAlloc.rows = incDebtRows(r, incAlloc.own);
             document.getElementById('inc-alloc-rows').innerHTML = incAlloc.rows.map(row => `<tr class="border-t border-slate-100 dark:border-slate-700">
@@ -14460,6 +14474,7 @@
             if (v < 0) { v = 0; el.value = ''; }
             if (v > row.cents / 100) el.value = (row.cents / 100).toFixed(2);
             incAlloc.manual = true;
+            incMonths.count = 0; incMonths.cents = 0;   // SISDEL: anotar a mano quita lo marcado en Meses pendientes
             const sum = Object.values(incAllocValues()).reduce((a, x) => a + Math.round(x * 100), 0);
             document.getElementById('inc-amount').value = sum > 0 ? (sum / 100).toFixed(2) : '';
             incAlloc.driving = true;
@@ -14470,6 +14485,165 @@
             document.getElementById('inc-amount').value = '';
             renderIncomeBalance();
         }
+        // ───────── SISDEL: meses pendientes en el pago (pedido del dueno el 2026-12-04) ─────────
+        // En la pestana Pago, las cuotas y cargos que debe el residente salen como casillas, de la mas antigua a la mas nueva.
+        // Tocar una marca esa y todas las anteriores (un pago cubre primero lo mas antiguo: no se marcan meses sueltos) y llena
+        // el concepto ("Pago de cuotas de mantenimiento y servicio de agua correspondientes a septiembre, octubre y noviembre de
+        // 2026 y mora") y el monto (las cuotas marcadas y, con "Con su mora", su mora). Si el reparto de siempre no pagaria
+        // exactamente eso (p. ej. la mora de esos meses antes que la cuota del siguiente), el pago queda DIRIGIDO (alloc, el
+        // del Detalle por concepto). Lo marcado vale mientras el monto sea el suyo: escribir otro monto lo quita.
+        // El calculo esta en finanzas/sisdel-pago.js (prueba test-finanzas-pago.mjs). `var`: el saldo se pinta al abrir.
+        var incMonths = { rid: null, items: [], chips: [], count: 0, cents: 0, concept: '', before: null };
+        function incMonthsWithMora() { const el = document.getElementById('inc-months-mora'); return !el || el.checked; }
+        function incMonthsResident() {
+            const resId = (document.getElementById('inc-resident') || {}).value;
+            return resId ? (Store.get('residents') || []).find(x => String(x.id) === String(resId)) : null;
+        }
+        function incMonthsSel() { return SisdelPago.select(incMonths.items, incMonths.count, { withMora: incMonthsWithMora() }); }
+        function buildIncMonths(r) {
+            incMonths.rid = String(r.id); incMonths.count = 0; incMonths.cents = 0;
+            const today = localDayKey(new Date());
+            const settings = Store.get('settings');
+            const state = SisdelMora.stateOf(r.id, incAlloc.own, settings, today);
+            incMonths.before = state;
+            // Sin regla de mora, el plazo de todos los condominios (el mes y hasta el dia 5 del siguiente) dice si ya vencio
+            const shown = SisdelMora.rulesOf(settings).length ? state : SisdelReportesOikos.withDueDates(state, sisdelPeriodDue, today);
+            incMonths.items = SisdelPago.pendingItems(shown, incAlloc.own, SisdelMora);
+            incMonths.chips = SisdelPago.chips(incMonths.items);
+        }
+        // El concepto que se lleno solo: se pone al marcar y se quita al desmarcar (si la persona no lo cambio)
+        function incMonthsSetConcept(text) {
+            const type = document.getElementById('inc-concept-type');
+            const custom = document.getElementById('inc-concept-custom');
+            type.value = 'custom';
+            custom.classList.remove('hidden');
+            custom.value = text;
+            incMonths.concept = text;
+        }
+        function incMonthsDropConcept() {
+            const type = document.getElementById('inc-concept-type');
+            const custom = document.getElementById('inc-concept-custom');
+            if (incMonths.concept && type && custom && type.value === 'custom' && custom.value === incMonths.concept) {
+                custom.value = ''; custom.classList.add('hidden'); type.selectedIndex = 0;
+            }
+            incMonths.concept = '';
+        }
+        // Tocar una casilla: marca hasta ahi; tocar la ultima marcada la quita
+        function incMonthPick(upTo) {
+            const ups = incMonths.chips.map(c => c.upTo);
+            if (ups.indexOf(upTo) < 0) return;
+            if (incMonths.count === upTo) { const i = ups.indexOf(upTo); incMonths.count = i > 0 ? ups[i - 1] : 0; }
+            else incMonths.count = upTo;
+            applyIncMonths();
+        }
+        function incMonthsMora() { if (incMonths.count) applyIncMonths(); else paintIncMonths(); }
+        function incMonthsClear() { incMonths.count = 0; applyIncMonths(); }
+        // Lleva lo marcado al pago: monto, concepto y (en renderIncomeBalance -> syncIncMonths) el reparto
+        function applyIncMonths() {
+            const r = incMonthsResident();
+            if (!r) return;
+            const amountEl = document.getElementById('inc-amount');
+            const sel = incMonths.count ? incMonthsSel() : null;
+            if (!sel || !(sel.amount > 0)) {
+                // Sin nada marcado: el monto vuelve a estar vacio (o al del comprobante verificado) y se quita el concepto puesto
+                incMonths.count = 0; incMonths.cents = 0;
+                amountEl.value = incDocInfo ? incDocInfo.amount.toFixed(2) : '';
+                incMonthsDropConcept();
+                renderIncomeBalance();
+                return;
+            }
+            // Se comprueba con el motor que un pago asi deja pagado exactamente lo marcado (ni mas ni otra cuota)
+            const today = localDayKey(new Date());
+            const fake = { id: '__sisdel_meses__', type: 'income', resiId: r.id, amount: sel.amount, date: today, alloc: sel.alloc };
+            const after = SisdelMora.stateOf(r.id, incAlloc.own.concat([fake]), Store.get('settings'), today);
+            if (!SisdelPago.covers(incMonths.before, after, sel, { withMora: incMonthsWithMora() })) {
+                incMonths.count = 0; incMonths.cents = 0;
+                incMonthsDropConcept();
+                paintIncMonths();
+                showToast('No se pudo marcar por mes para este residente. Escriba el monto o use el Detalle por concepto.');
+                return;
+            }
+            incMonths.cents = Math.round(sel.amount * 100);
+            amountEl.value = sel.amount.toFixed(2);
+            incMonthsSetConcept(SisdelPago.concept(sel));
+            renderIncomeBalance();
+        }
+        // Lo marcado como reparto del pago: si el reparto de siempre ya paga exactamente eso, el pago es uno normal; si no,
+        // queda dirigido a esos conceptos (las casillas del Detalle por concepto, como si se hubieran anotado a mano)
+        function incMonthsDirect(r) {
+            const sel = incMonthsSel();
+            const c = (v) => Math.round((parseFloat(v) || 0) * 100);
+            const pv = SisdelMora.previewPayment(r.id, incAlloc.own, Store.get('settings'), sel.amount, localDayKey(new Date()));
+            const keys = Object.keys(sel.alloc).filter(k => k !== 'mora');
+            const same = c(pv.credit) === 0 && c(pv.mora) === c(sel.alloc.mora) && keys.every(k => c(pv.parts[k]) === c(sel.alloc[k])) && Object.keys(pv.parts).every(k => c(pv.parts[k]) === c(sel.alloc[k]));
+            if (same) return;
+            incAlloc.rows.forEach(row => {
+                if (!row.pay) return;
+                const el = incAllocInputFor(row.key);
+                if (el) el.value = sel.alloc[row.key] > 0 ? sel.alloc[row.key].toFixed(2) : '';
+            });
+            incAlloc.manual = true;
+            const sum = Object.values(incAllocValues()).reduce((a, v) => a + Math.round(v * 100), 0);
+            if (sum !== incMonths.cents) {
+                // El Detalle por concepto no tiene donde anotar algo de lo marcado: se deja el reparto de siempre
+                incAlloc.manual = false; incMonths.count = 0; incMonths.cents = 0;
+                incMonthsDropConcept();
+            }
+            syncIncAlloc(r);
+        }
+        // Pone al dia las casillas (lo llama renderIncomeBalance, despues del Detalle por concepto)
+        function syncIncMonths(r) {
+            const box = document.getElementById('inc-months');
+            if (!box || typeof SisdelPago === 'undefined') return;
+            if (!r) {
+                incMonths.rid = null; incMonths.items = []; incMonths.chips = []; incMonths.count = 0; incMonths.cents = 0; incMonths.concept = '';
+                box.classList.add('hidden');
+                return;
+            }
+            if (String(r.id) !== incMonths.rid) buildIncMonths(r);
+            box.classList.toggle('hidden', !incMonths.items.length);
+            if (!incMonths.items.length) return;
+            // Lo marcado vale mientras el monto sea el suyo
+            const amtCents = Math.round((parseFloat(document.getElementById('inc-amount').value) || 0) * 100);
+            if (incMonths.count && amtCents !== incMonths.cents) { incMonths.count = 0; incMonths.cents = 0; incMonthsDropConcept(); }
+            if (incMonths.count) incMonthsDirect(r);
+            paintIncMonths();
+        }
+        function paintIncMonths() {
+            const list = document.getElementById('inc-months-list');
+            if (!list) return;
+            const withMora = incMonthsWithMora();
+            const hasMora = incMonths.items.some(x => x.mora > 0);
+            document.getElementById('inc-months-mora-wrap').classList.toggle('hidden', !hasMora);
+            list.innerHTML = incMonths.chips.map(ch => {
+                if (!withMora && !(ch.capital > 0)) return '';   // sin la mora, una cuota que solo debe mora no tiene nada que pagar
+                const on = ch.upTo <= incMonths.count;
+                const tag = ch.kind === 'year' ? ch.count + ' cuotas' : ch.moraOnly ? 'solo mora' : ch.partial ? 'saldo' : (!ch.overdue ? 'en plazo' : '');
+                const title = [ch.capital > 0 ? 'Cuota ' + formatMoney(ch.capital) : '', withMora && ch.mora > 0 ? 'mora ' + formatMoney(ch.mora) : '', ch.dueDate ? (ch.overdue ? 'venció el ' : 'vence el ') + sisdelDayText(ch.dueDate) : ''].filter(Boolean).join(' · ');
+                const tone = on ? 'bg-emerald-600 border-emerald-600 text-white'
+                    : 'bg-white dark:bg-slate-700 text-slate-700 dark:text-slate-100 hover:border-emerald-500 ' + (ch.overdue ? 'border-rose-300 dark:border-rose-700' : 'border-slate-300 dark:border-slate-500');
+                return `<button type="button" class="inc-month px-2.5 py-1.5 rounded-lg border text-left leading-tight transition ${tone}" data-upto="${ch.upTo}" aria-pressed="${on}" onclick="incMonthPick(${ch.upTo})" title="${ecEsc(title)}">
+                    <span class="block text-xs font-bold whitespace-nowrap">${on ? '<i class="fas fa-check mr-1 text-[10px]"></i>' : ''}${ecEsc(ch.label.length > 22 ? ch.label.slice(0, 21) + '...' : ch.label)}${tag ? ` <span class="font-medium opacity-70">· ${tag}</span>` : ''}</span>
+                    <span class="block text-[11px] font-mono whitespace-nowrap ${on ? 'opacity-90' : 'opacity-70'}">${formatMoney(withMora ? ch.total : ch.capital)}</span>
+                </button>`;
+            }).join('');
+            const note = document.getElementById('inc-months-note');
+            const hint = document.getElementById('inc-amount-hint');
+            if (!incMonths.count) {
+                // Sin "Con su mora", quien solo debe mora no tiene casillas: se dice por que
+                note.textContent = list.innerHTML.trim() ? 'Toque el último mes que paga: se marcan ese y los anteriores (un pago cubre primero lo más antiguo) y se llenan el concepto y el monto.'
+                    : 'Solo debe mora: marque "Con su mora" para cobrarla.';
+                return;
+            }
+            const sel = incMonthsSel();
+            const fees = sel.periods.length, extras = sel.extras.length;
+            const what = [fees ? fees + (fees === 1 ? ' cuota' : ' cuotas') : '', extras ? extras + (extras === 1 ? ' cargo' : ' cargos') : ''].filter(Boolean).join(' y ') || 'mora';
+            const off = incDocInfo && Math.round(incDocInfo.amount * 100) !== incMonths.cents;
+            note.innerHTML = `<strong class="text-slate-700 dark:text-slate-100">Marcado: ${what}</strong> · ${sel.capital > 0 ? formatMoney(sel.capital) : ''}${sel.mora > 0 ? (sel.capital > 0 ? ' + ' : '') + 'mora ' + formatMoney(sel.mora) : ''} = <strong class="text-slate-700 dark:text-slate-100">${formatMoney(sel.amount)}</strong>
+                <button type="button" onclick="incMonthsClear()" class="ml-1 underline font-semibold">Quitar marcas</button>${off ? `<span class="block mt-1 font-semibold text-amber-700 dark:text-amber-300">El comprobante verificado es por ${formatMoney(incDocInfo.amount)}: no coincide con lo marcado.</span>` : ''}`;
+            if (hint) { hint.textContent = 'Monto de lo marcado en Meses pendientes. Si lo cambia, se quitan las marcas.'; hint.classList.remove('hidden'); }
+        }
+
         function fillIncomeWithTotal() {
             const resId = (document.getElementById('inc-resident') || {}).value;
             const r = resId ? (Store.get('residents') || []).find(x => String(x.id) === String(resId)) : null;

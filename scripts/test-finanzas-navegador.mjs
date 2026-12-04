@@ -2866,6 +2866,86 @@ async function run() {
             await idle();
         }
 
+        console.log('\nIngreso: meses pendientes (marcar hasta que mes paga llena el concepto, el monto y el reparto)');
+        {
+            // La regla de mora solo en la pantalla y tres cuotas viejas de Maria, de verdad (van a la nube)
+            await oikos(`(() => {
+                window.__mp = { alert: window.alert, confirm: window.confirm, get: Store.get };
+                window.alert = () => {}; window.confirm = () => true;
+                Store.get = (k) => (k === 'settings' ? Object.assign({}, window.__mp.get(k), { moraRules: [{ from: '2000-01-01', percent: 3, graceDays: 5, payFirst: 'fee' }] }) : window.__mp.get(k));
+                const now = new Date();
+                const pk = (back) => { const d = new Date(now.getFullYear(), now.getMonth() - back, 1); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'); };
+                const txs = Store.get('transactions');
+                // Si Maria tiene saldo a favor, un cargo de prueba lo consume: asi las tres cuotas quedan completas por pagar
+                const credit = SisdelMora.stateOf('u-maria', txs.filter((t) => t.resiId === 'u-maria'), Store.get('settings'), localDayKey(new Date())).credit;
+                if (credit > 0) txs.push({ id: 'mp-ajuste', date: pk(5) + '-01T18:00:00.000Z', type: 'charge', kind: 'extra', amount: credit, manual: true, concept: 'Ajuste de prueba', resiId: 'u-maria' });
+                [4, 3, 2].forEach((back) => txs.push({ id: 'mp-' + pk(back), date: pk(back) + '-01T18:00:00.000Z', type: 'charge', kind: 'fee', period: pk(back), amount: 380, breakdown: { maintenance: 300, water: 80 }, manual: true, concept: 'Cuota de prueba', resiId: 'u-maria' }));
+                Store.set('transactions', txs);
+                window.__mp.ids = [4, 3, 2].map((back) => 'mp-' + pk(back));
+            })()`);
+            equal('las cuotas de prueba se guardan', await idle(), 'ok');
+            const mp = await oikos(`(() => {
+                navigate('accounting'); openModal('modal-income'); pickResident('inc-resident', 'u-maria');
+                const ids = window.__mp.ids;
+                const snap = () => ({
+                    shown: !document.getElementById('inc-months').classList.contains('hidden'), chips: document.querySelectorAll('.inc-month').length,
+                    on: document.querySelectorAll('.inc-month[aria-pressed=true]').length, amount: document.getElementById('inc-amount').value,
+                    type: document.getElementById('inc-concept-type').value, concept: document.getElementById('inc-concept-custom').value,
+                    manual: incAlloc.manual, count: incMonths.count, note: document.getElementById('inc-months-note').textContent.replace(/\\s+/g, ' ').trim()
+                });
+                const out = { start: snap(), order: incMonths.items.map((x) => x.id), tag: document.getElementById('inc-concept-custom').tagName };
+                // Hasta la segunda cuota de prueba: se marcan ella y todo lo anterior
+                const upTo = incMonths.items.findIndex((x) => x.id === ids[1]) + 1;
+                out.upTo = upTo;
+                incMonthPick(upTo);
+                out.picked = snap();
+                out.sel = (() => { const s = SisdelPago.select(incMonths.items, upTo); return { amount: s.amount, mora: s.mora, alloc: s.alloc, periods: s.periods }; })();
+                out.allocShown = incAllocValues();
+                // Sin la mora: solo las cuotas (el reparto de siempre ya paga eso: el pago no queda dirigido)
+                document.getElementById('inc-months-mora').checked = false; incMonthsMora();
+                out.noMora = snap();
+                document.getElementById('inc-months-mora').checked = true; incMonthsMora();
+                out.back = snap();
+                // Escribir otro monto quita las marcas y el concepto que se lleno solo
+                document.getElementById('inc-amount').value = '50'; renderIncomeBalance();
+                out.typed = snap();
+                // Tocar la ultima marcada la quita
+                incMonthPick(upTo); incMonthPick(upTo);
+                out.untoggled = snap();
+                incMonthsClear();
+                out.cleared = snap();
+                return out;
+            })()`);
+            record('con residente elegido salen sus meses pendientes, sin nada marcado y con el aviso de como se usan', mp.start.shown && mp.start.chips >= 3 && mp.start.on === 0 && mp.start.amount === '' && /Toque el último mes que paga/.test(mp.start.note), JSON.stringify(mp.start));
+            record('las tres cuotas de prueba salen en orden, de la mas antigua a la mas nueva', mp.order.filter((x) => /^mp-\d/.test(x)).length === 3 && mp.order.filter((x) => /^mp-\d/.test(x)).join() === [...mp.order.filter((x) => /^mp-\d/.test(x))].sort().join(), JSON.stringify(mp.order));
+            record('marcar un mes marca ese y los anteriores y pone el monto de lo marcado (cuotas y su mora)', mp.picked.on === mp.upTo && mp.picked.count === mp.upTo && mp.picked.amount === mp.sel.amount.toFixed(2) && mp.sel.mora > 0, JSON.stringify([mp.picked, mp.sel]));
+            record('llena la descripcion con los meses y la mora, en el campo de dos renglones', mp.tag === 'TEXTAREA' && mp.picked.type === 'custom' && /^Pago de cuotas? de mantenimiento y servicio de agua correspondientes? a .+ de \d{4} y mora$/.test(mp.picked.concept), mp.picked.concept);
+            record('el pago queda dirigido a esas cuotas y a su mora (el reparto de siempre pagaria la cuota siguiente antes que la mora)', mp.picked.manual === true && JSON.stringify(mp.allocShown) === JSON.stringify(mp.sel.alloc) && /^Marcado: \d+ cuotas?/.test(mp.picked.note), JSON.stringify([mp.allocShown, mp.sel.alloc, mp.picked.note]));
+            record('sin "Con su mora" el monto son solo las cuotas, la descripcion no nombra la mora y el pago es uno normal', Number(mp.noMora.amount) === Math.round((mp.sel.amount - mp.sel.mora) * 100) / 100 && !/mora/.test(mp.noMora.concept) && mp.noMora.manual === false && mp.back.amount === mp.picked.amount && mp.back.manual === true, JSON.stringify([mp.noMora, mp.back]));
+            record('escribir otro monto quita las marcas y el concepto que se lleno solo', mp.typed.on === 0 && mp.typed.count === 0 && mp.typed.concept === '' && mp.typed.type === '' && mp.typed.amount === '50' && mp.typed.manual === false, JSON.stringify(mp.typed));
+            record('tocar la ultima marcada la quita (queda marcado hasta la anterior) y "Quitar marcas" lo limpia todo', mp.untoggled.count === mp.upTo - 1 && mp.untoggled.on === mp.upTo - 1 && mp.cleared.on === 0 && mp.cleared.amount === '' && mp.cleared.concept === '', JSON.stringify([mp.untoggled, mp.cleared]));
+            // El pago de verdad: queda guardado con su reparto y el motor lo aplica exactamente a lo marcado
+            await oikos(`(async () => {
+                incMonthPick(${mp.upTo});
+                document.getElementById('inc-receipt-num').value = '99118822'; checkIncomeDoc();
+                handleTransactionSubmit({ preventDefault() {} }, 'income');
+                for (let i = 0; i < 400 && incDocCloudBusy; i++) await new Promise((r) => setTimeout(r, 25));
+            })()`);
+            const paid = await oikos(`(() => {
+                const txs = Store.get('transactions');
+                const tx = txs.find((t) => t.type === 'income' && t.docNum === '99118822');
+                const st = SisdelMora.stateOf('u-maria', txs.filter((t) => t.resiId === 'u-maria'), Store.get('settings'), localDayKey(new Date()));
+                const of = (id) => { const i = st.items.find((x) => x.id === id) || {}; return [i.capital, i.mora]; };
+                const out = { tx: tx && { amount: tx.amount, concept: tx.concept, alloc: tx.alloc }, items: window.__mp.ids.map(of) };
+                try { closeModal('modal-voucher-options'); } catch (e) { /* sin comprobante abierto */ }
+                Store.get = window.__mp.get; window.alert = window.__mp.alert; window.confirm = window.__mp.confirm;
+                return out;
+            })()`);
+            record('el pago se guarda con la descripcion y el reparto de lo marcado', !!paid.tx && paid.tx.amount === mp.sel.amount && paid.tx.concept === mp.picked.concept && JSON.stringify(paid.tx.alloc) === JSON.stringify(mp.sel.alloc), JSON.stringify(paid.tx));
+            record('las dos cuotas marcadas quedan pagadas con su mora y la tercera sigue completa', JSON.stringify(paid.items.slice(0, 2)) === '[[0,0],[0,0]]' && paid.items[2][0] === 380, JSON.stringify(paid.items));
+            equal('el pago sube a la nube', await idle(), 'ok');
+        }
+
         console.log('\nCerrar sesion');
         record('sin errores en la consola durante la prueba', page.errors.length === 0, JSON.stringify([...new Set(page.errors)].slice(0, 4)));
         await page.goto(`${BASE}/admin.html`);

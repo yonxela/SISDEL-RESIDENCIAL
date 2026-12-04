@@ -156,6 +156,8 @@
         // El estado de cuenta desde el pago (boton del Ingreso y bloque del comprobante): todo pide ver estados de cuenta y
         // cada salida su privilegio, el mismo de la ventana Estado de cuenta
         [/^(toggleEcQuickMenu|ecQuickView|ecQuickWhatsApp|ecQuickPrint|ecQuickPDF)\(/, ['residentes_estado']],
+        // Meses pendientes del Ingreso (lo que debe el residente, mes por mes)
+        [/^(incMonthPick|incMonthsMora|incMonthsClear)\(/, ['residentes_estado']],
         [/^(ecQuickPrint|ecQuickPDF)\(/, ['reportes_exportar']],
         [/^ecQuickWhatsApp\(/, ['reportes_exportar', 'residentes_contactar']],
         [/^saveSettings\(/, CONFIG_WRITE_KEYS],
@@ -189,7 +191,7 @@
         // Sin ver estados de cuenta tampoco se ve lo que debe cada residente en la lista: ni la columna Saldo (con su mora y su saldo a favor) ni la
         // marca MORA junto al nombre (pedido del usuario el 2026-11-30 para la plantilla PROGRAMA SEGURIDAD de La Perla); el orden "Mayor morosidad
         // primero" se quita en install (paso 7)
-        [['residentes_estado'], ['#residents-table-body .dropdown button[onclick^="openEstadoCuenta("]', '#modal-estado-cuenta', '#inc-balance-box', '#inc-tabs', '#inc-pane-detalle', '.ec-quick',
+        [['residentes_estado'], ['#residents-table-body .dropdown button[onclick^="openEstadoCuenta("]', '#modal-estado-cuenta', '#inc-balance-box', '#inc-tabs', '#inc-pane-detalle', '.ec-quick', '#inc-months',
             '#th-res-bal', '#residents-table-body td:nth-child(6)', '#residents-table-body .resident-mora',
             // El estado de cuenta en PDF por WhatsApp (Mensajes, 2026-11-30)
             '#rem-mode-estado', '#rem-estado-box', '#rem-estado-prep']],

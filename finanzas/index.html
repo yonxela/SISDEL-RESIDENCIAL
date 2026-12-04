@@ -15383,100 +15383,132 @@
             const from = document.getElementById('ec-date-from').value;
             const to = document.getElementById('ec-date-to').value;
             const { jsPDF } = window.jspdf;
-            const doc = new jsPDF();
-            // Header
-            doc.setFillColor(79, 70, 229); doc.rect(0, 0, 210, 28, 'F'); // indigo-600
-            doc.setTextColor(255, 255, 255); doc.setFontSize(18); doc.setFont('helvetica', 'bold');
-            doc.text('ESTADO DE CUENTA', 14, 13);
-            doc.setFontSize(10); doc.setFont('helvetica', 'normal');
-            doc.text(L(s.name || 'OIKOS'), 14, 21);
-            doc.setFontSize(9);
-            doc.text('Generado: ' + new Date().toLocaleString('es-MX'), 210 - 14 - doc.getTextWidth('Generado: ' + new Date().toLocaleString('es-MX')), 21);
-            // Resident info
-            doc.setTextColor(30, 30, 50); doc.setFontSize(13); doc.setFont('helvetica', 'bold');
+            // SISDEL (2026-12-04, pedido del dueno: "mas formal, sin tanto color, si mucho uno o dos colores", sin quitar ningun dato):
+            // el mismo diseno de la vista Cuotas pendientes (buildEcDuePdf): carta, un solo azul y grises, y pie con la pagina
+            const doc = new jsPDF({ format: 'letter' });
+            const W = doc.internal.pageSize.getWidth(), H = doc.internal.pageSize.getHeight();
+            const M = 14, CW = W - 2 * M;
+            const BLUE = [30, 78, 140], NAVY = [16, 42, 67], GREY = [82, 96, 109], LIGHT = [234, 242, 251], LINE = [201, 214, 227], WHITE = [255, 255, 255], PALE = [214, 228, 244];
+            const font = (style, size, color) => { doc.setFont('helvetica', style); doc.setFontSize(size); doc.setTextColor(...color); };
+            const dayText = (iso) => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(iso || '')); return m ? m[3] + '/' + m[2] + '/' + m[1] : String(iso || ''); };
+            const generated = new Date().toLocaleString('es-MX');
+            // Encabezado: el condominio y el recuadro ESTADO DE CUENTA con el periodo y cuando se genero
+            const boxW = 92, boxX = W - M - boxW, boxY = 12, boxH = 19;
+            font('bold', 15, BLUE);
+            doc.text(doc.splitTextToSize(L(s.name || 'OIKOS'), boxX - M - 6).slice(0, 2), M, boxY + 7);
+            font('normal', 8, GREY);
+            doc.text(L('Administración · Estado de cuenta con movimientos'), M, boxY + 18, { maxWidth: boxX - M - 6 });
+            doc.setFillColor(...BLUE); doc.rect(boxX, boxY, boxW, 7, 'F');
+            font('bold', 9, WHITE);
+            { const t = 'ESTADO DE CUENTA', sp = 0.8, tw = doc.getTextWidth(t) + sp * (t.length - 1); doc.text(t, boxX + boxW / 2 - tw / 2, boxY + 4.9, { charSpace: sp }); }
+            [['Período', dayText(from) + ' al ' + dayText(to)], ['Generado', generated]].forEach(([label, value], i) => {
+                const cx = boxX + (boxW / 2) * i + boxW / 4;
+                font('normal', 7, GREY); doc.text(L(label), cx, boxY + 11.3, { align: 'center' });
+                font('bold', 8, NAVY); doc.text(L(value), cx, boxY + 16, { align: 'center' });
+            });
+            doc.setDrawColor(...LINE); doc.setLineWidth(0.2); doc.line(boxX + boxW / 2, boxY + 7, boxX + boxW / 2, boxY + boxH);
+            doc.setDrawColor(...BLUE); doc.setLineWidth(0.5); doc.roundedRect(boxX, boxY, boxW, boxH, 1.2, 1.2, 'S');
+            // El residente
+            doc.setTextColor(...NAVY); doc.setFontSize(13); doc.setFont('helvetica', 'bold');
             doc.text(L(r.unit + ' - ' + r.name), 14, 40);
-            doc.setFontSize(10); doc.setFont('helvetica', 'normal'); doc.setTextColor(100, 116, 139);
-            doc.text('Período: ' + from + ' al ' + to, 14, 47);
+            doc.setDrawColor(...LINE); doc.setLineWidth(0.3); doc.line(M, 43.5, W - M, 43.5);
+            const section = (text, yy) => { font('bold', 7.5, BLUE); doc.text(L(text), M, yy, { charSpace: 0.5 }); };
+            const gap = 5, bw = (CW - 2 * gap) / 3;
+            const bx = (i) => M + i * (bw + gap);
             // SISDEL: PRIMERO lo que debe hoy: cuotas y cargos pendientes + mora = TOTAL QUE DEBE (las mismas cifras de la pantalla)
             const dd = ecDebt();
-            let y = 52;
+            let y = 50;
             if (dd) {
                 const { debt } = dd;
-                doc.setFillColor(255, 251, 235); doc.roundedRect(14, y, 55, 25, 2, 2, 'F');  // amber: pendientes
-                doc.roundedRect(77, y, 55, 25, 2, 2, 'F');                                    // amber: mora
-                doc.setFillColor(255, 228, 230); doc.setDrawColor(251, 113, 133); doc.setLineWidth(0.6);
-                doc.roundedRect(140, y, 55, 25, 2, 2, 'FD');                                  // rose con borde: el total
-                doc.setDrawColor(0); doc.setLineWidth(0.2);
-                doc.setFont('helvetica', 'bold'); doc.setFontSize(7); doc.setTextColor(180, 83, 9);
-                doc.text('CUOTAS Y CARGOS PENDIENTES', 16, y + 6); doc.text('+ MORA A HOY', 79, y + 6);
-                doc.setTextColor(190, 18, 60); doc.text('= TOTAL QUE DEBE', 142, y + 6);
-                doc.setFontSize(12); doc.setTextColor(146, 64, 14);
-                doc.text(formatMoney(debt.pending), 16, y + 14); doc.text(formatMoney(debt.mora), 79, y + 14);
-                doc.setFontSize(15); doc.setTextColor(159, 18, 57); doc.text(formatMoney(debt.total), 142, y + 15);
-                doc.setFont('helvetica', 'normal'); doc.setFontSize(6.5); doc.setTextColor(100, 116, 139);
-                doc.text('Vencidas ' + formatMoney(debt.overdue), 16, y + 19.5);
-                if (debt.upcoming > 0) doc.text('Por vencer ' + formatMoney(debt.upcoming), 16, y + 23);
-                doc.text('sobre las cuotas vencidas', 79, y + 19.5);
-                doc.text(debt.credit > 0 ? 'Saldo a favor ' + formatMoney(debt.credit) : 'cuotas + mora, a hoy', 142, y + 19.5);
-                y += 31;
-                doc.setFontSize(7);
-                const note = doc.splitTextToSize(L(`Al ${new Date().toLocaleDateString('es-MX')}: lo pendiente y la mora son de hoy, no dependen del período. Mora: ${sisdelMoraRuleText()}.`), 182);
-                doc.text(note, 14, y); y += note.length * 3 + 4;
+                section('LO QUE DEBE HOY', y); y += 3;
+                doc.setDrawColor(...LINE); doc.setLineWidth(0.3);
+                doc.roundedRect(bx(0), y, bw, 24, 1.2, 1.2, 'S');   // pendientes
+                doc.roundedRect(bx(1), y, bw, 24, 1.2, 1.2, 'S');   // mora
+                doc.setFillColor(...BLUE); doc.roundedRect(bx(2), y, bw, 24, 1.2, 1.2, 'F');   // el total, lo unico relleno
+                font('bold', 7, GREY);
+                doc.text('CUOTAS Y CARGOS PENDIENTES', bx(0) + 4, y + 6); doc.text('+ MORA A HOY', bx(1) + 4, y + 6);
+                doc.setTextColor(...WHITE); doc.text('= TOTAL QUE DEBE', bx(2) + 4, y + 6);
+                font('bold', 12, NAVY);
+                doc.text(formatMoney(debt.pending), bx(0) + 4, y + 13.5); doc.text(formatMoney(debt.mora), bx(1) + 4, y + 13.5);
+                font('bold', 15, WHITE); doc.text(formatMoney(debt.total), bx(2) + 4, y + 14.5);
+                font('normal', 6.8, GREY);
+                doc.text('Vencidas ' + formatMoney(debt.overdue), bx(0) + 4, y + 18.5);
+                if (debt.upcoming > 0) doc.text('Por vencer ' + formatMoney(debt.upcoming), bx(0) + 4, y + 21.8);
+                doc.text('sobre las cuotas vencidas', bx(1) + 4, y + 18.5);
+                doc.setTextColor(...PALE);
+                doc.text(debt.credit > 0 ? 'Saldo a favor ' + formatMoney(debt.credit) : 'cuotas + mora, a hoy', bx(2) + 4, y + 19.5);
+                y += 28.5;
+                font('normal', 7, GREY);
+                const note = doc.splitTextToSize(L(`Al ${new Date().toLocaleDateString('es-MX')}: lo pendiente y la mora son de hoy, no dependen del período. Mora: ${sisdelMoraRuleText()}.`), CW);
+                doc.text(note, M, y); y += note.length * 3 + 4;
             }
             // SISDEL: el saldo a favor de hoy y a que meses llega (se descuenta solo de las proximas cuotas)
             const creditCov = ecCreditCover(r);
             if (creditCov) {
                 doc.setFont('helvetica', 'normal'); doc.setFontSize(8); // el corte de las lineas se mide con la letra con que se escriben
-                const lines = doc.splitTextToSize(L(creditCoverText(creditCov)), 174);
+                const lines = doc.splitTextToSize(L(creditCoverText(creditCov)), CW - 8);
                 const h = 10 + lines.length * 3.6;
-                doc.setFillColor(236, 253, 245); doc.setDrawColor(167, 243, 208); doc.setLineWidth(0.4); doc.roundedRect(14, y, 182, h, 2, 2, 'FD');
-                doc.setFont('helvetica', 'bold'); doc.setFontSize(9); doc.setTextColor(6, 95, 70);
-                doc.text(L('Saldo a favor ' + formatMoney(creditCov.credit)), 18, y + 6);
-                doc.setFont('helvetica', 'normal'); doc.setFontSize(8);
-                doc.text(lines, 18, y + 10.5);
-                y += h + 5;
+                doc.setFillColor(...LIGHT); doc.setDrawColor(...LINE); doc.setLineWidth(0.3); doc.roundedRect(M, y, CW, h, 1.2, 1.2, 'FD');
+                font('bold', 9, NAVY);
+                doc.text(L('Saldo a favor ' + formatMoney(creditCov.credit)), M + 4, y + 6);
+                font('normal', 8, NAVY);
+                doc.text(lines, M + 4, y + 10.5);
+                y += h + 6;
             }
             // Pagos, cargos y saldo del periodo elegido
-            doc.setFillColor(236, 253, 245); doc.roundedRect(14, y, 55, 18, 2, 2, 'F'); // emerald bg
-            doc.setFillColor(255, 241, 242); doc.roundedRect(77, y, 55, 18, 2, 2, 'F'); // rose bg
-            doc.setFillColor(238, 242, 255); doc.roundedRect(140, y, 55, 18, 2, 2, 'F'); // indigo bg
-            doc.setFontSize(8); doc.setFont('helvetica', 'bold');
-            doc.setTextColor(22, 163, 74); doc.text('PAGOS', 16, y + 6); doc.setFontSize(12); doc.text(formatMoney(totInc), 16, y + 14);
-            doc.setFontSize(8); doc.setTextColor(225, 29, 72); doc.text('CARGOS', 79, y + 6); doc.setFontSize(12); doc.text(formatMoney(totChg), 79, y + 14);
-            doc.setFontSize(8); doc.setTextColor(79, 70, 229); doc.text(dd ? 'SALDO SIN MORA' : 'SALDO', 142, y + 6); doc.setFontSize(12); doc.text(formatMoney(balance), 142, y + 14);
-            y += 24;
+            section('RESUMEN DEL PERÍODO', y); y += 3;
+            doc.setDrawColor(...LINE); doc.setLineWidth(0.3);
+            [['PAGOS', totInc], ['CARGOS', totChg], [dd ? 'SALDO SIN MORA' : 'SALDO', balance]].forEach(([label, value], i) => {
+                doc.roundedRect(bx(i), y, bw, 16, 1.2, 1.2, 'S');
+                font('bold', 7, GREY); doc.text(label, bx(i) + 4, y + 6);
+                font('bold', 12, NAVY); doc.text(formatMoney(value), bx(i) + 4, y + 12.8);
+            });
+            y += 23;
+            // Las dos tablas, con el mismo estilo: encabezado azul, filas alternas en azul muy claro y lineas finas
+            const tableLook = {
+                theme: 'plain', margin: { left: M, right: M, bottom: 16 },
+                headStyles: { fillColor: BLUE, textColor: WHITE, fontStyle: 'bold', fontSize: 8.5 },
+                bodyStyles: { fontSize: 8.5, textColor: [31, 41, 51], lineColor: LINE, lineWidth: { bottom: 0.1 } },
+                alternateRowStyles: { fillColor: LIGHT }, footStyles: { fillColor: [220, 231, 244], textColor: NAVY, fontStyle: 'bold', fontSize: 9 },
+                tableLineColor: LINE, tableLineWidth: 0.2
+            };
             // Las cuotas pendientes, una por una con su vencimiento y su mora
             if (dd && dd.list.rows.length) {
                 const pt = ecPendingTable(dd.list, false);
-                doc.setFont('helvetica', 'bold'); doc.setFontSize(10); doc.setTextColor(146, 64, 14);
-                doc.text('CUOTAS PENDIENTES Y SU MORA', 14, y);
-                doc.autoTable({
-                    startY: y + 2, head: [pt.headers], body: pt.rows.map(r => r.map(L)), foot: [pt.total], showFoot: 'lastPage', theme: 'striped',
-                    headStyles: { fillColor: [180, 83, 9], fontSize: 8 }, bodyStyles: { fontSize: 8 },
-                    footStyles: { fillColor: [226, 232, 240], textColor: [30, 41, 59], fontSize: 9 },
+                section('CUOTAS PENDIENTES Y SU MORA', y);
+                doc.autoTable(Object.assign({}, tableLook, {
+                    startY: y + 2, head: [pt.headers], body: pt.rows.map(r => r.map(L)), foot: [pt.total], showFoot: 'lastPage',
                     // Los montos y el vencimiento no se parten en dos lineas; la cuota se lleva el resto del ancho
                     columnStyles: { 1: { halign: 'right', cellWidth: 'wrap' }, 2: { cellWidth: 'wrap' }, 3: { halign: 'right', cellWidth: 'wrap' }, 4: { halign: 'right', cellWidth: 'wrap', fontStyle: 'bold' } },
                     didParseCell: (data) => {
                         // Los titulos de las columnas de montos van a la derecha, igual que sus cifras
                         if (data.section === 'head' && [1, 3, 4].includes(data.column.index)) data.cell.styles.halign = 'right';
                         if (data.section === 'foot' && data.column.index > 0) data.cell.styles.halign = data.column.index === 2 ? 'left' : 'right';
+                        // Una cuota que aun no vence va en gris y cursiva (antes en otro color): la columna Vence ya lo dice
                         const row = data.section === 'body' ? dd.list.rows[data.row.index] : null;
-                        if (row && !ecLate(row) && row.kind !== 'ajuste') data.cell.styles.textColor = [146, 64, 14];
+                        if (row && !ecLate(row) && row.kind !== 'ajuste') { data.cell.styles.textColor = GREY; data.cell.styles.fontStyle = data.column.index === 4 ? 'bolditalic' : 'italic'; }
                     }
-                });
-                y = doc.lastAutoTable.finalY + 9;
-                if (y > 270) { doc.addPage(); y = 20; }
+                }));
+                y = doc.lastAutoTable.finalY + 10;
+                if (y > H - 34) { doc.addPage(); y = 20; }
             }
             // Movimientos del periodo
-            const openingBody = Math.abs(opening) >= 0.005 ? [[from, 'Saldo anterior', '', '', formatMoney(opening)]] : [];
-            doc.setFont('helvetica', 'bold'); doc.setFontSize(10); doc.setTextColor(79, 70, 229);
-            doc.text('MOVIMIENTOS DEL PERÍODO', 14, y);
+            const openingBody = Math.abs(opening) >= 0.005 ? [[dayText(from), 'Saldo anterior', '', '', formatMoney(opening)]] : [];
+            section('MOVIMIENTOS DEL PERÍODO', y);
             if (rows.length > 0 || openingBody.length > 0) {
                 const body = openingBody.concat(rows.map(row => [new Date(row.date).toLocaleDateString('es-MX'), L(row.concept), row.tipo, (row.tipo === 'Pago' ? '+' : '-') + formatMoney(row.monto), formatMoney(row.runBal)]));
                 // Fecha, tipo, monto y saldo no se parten (el signo "-" y la cifra van juntos): el concepto se lleva el resto del ancho
-                doc.autoTable({ startY: y + 2, head: [['Fecha', 'Concepto', 'Tipo', 'Monto', 'Saldo']], body, theme: 'striped', headStyles: { fillColor: [79, 70, 229], fontSize: 9 }, bodyStyles: { fontSize: 8 }, columnStyles: { 0: { cellWidth: 'wrap' }, 2: { cellWidth: 'wrap' }, 3: { halign: 'right', cellWidth: 'wrap' }, 4: { halign: 'right', cellWidth: 'wrap' } }, didParseCell: (data) => { if (data.section === 'head' && data.column.index >= 3) data.cell.styles.halign = 'right'; } });
+                doc.autoTable(Object.assign({}, tableLook, { startY: y + 2, head: [['Fecha', 'Concepto', 'Tipo', 'Monto', 'Saldo']], body, columnStyles: { 0: { cellWidth: 'wrap' }, 2: { cellWidth: 'wrap' }, 3: { halign: 'right', cellWidth: 'wrap' }, 4: { halign: 'right', cellWidth: 'wrap' } }, didParseCell: (data) => { if (data.section === 'head' && data.column.index >= 3) data.cell.styles.halign = 'right'; } }));
             } else {
-                doc.setFont('helvetica', 'normal'); doc.setFontSize(11); doc.setTextColor(150, 150, 170); doc.text('No hay movimientos en este período.', 14, y + 8);
+                font('normal', 10, GREY); doc.text(L('No hay movimientos en este período.'), M, y + 8);
+            }
+            // Pie de cada hoja: cuando se genero y la pagina
+            const pages = doc.getNumberOfPages();
+            for (let i = 1; i <= pages; i++) {
+                doc.setPage(i);
+                font('normal', 7, GREY);
+                doc.text(L('Generado el ' + generated + ' · garita.app'), M, H - 6);
+                doc.text(L('Página ' + i + ' de ' + pages), W - M, H - 6, { align: 'right' });
             }
             doc.save('Estado_Cuenta_' + r.unit.replace(/\s+/g, '_') + '_' + r.name.replace(/\s+/g, '_') + '.pdf');
             showToast('PDF de Estado de Cuenta generado.');
@@ -15587,44 +15619,51 @@
             const to = document.getElementById('ec-date-to').value;
             // SISDEL: fecha, tipo, monto y saldo nunca se parten en dos lineas (antes el "-" quedaba solo arriba de la cifra)
             const openingHtml = Math.abs(opening) >= 0.005 ? `<tr><td colspan="4" style="padding:6px 10px;border-bottom:1px solid #e2e8f0;font-size:12px;color:#64748b">Saldo anterior al ${from}</td><td style="padding:6px 10px;border-bottom:1px solid #e2e8f0;font-size:12px;text-align:right;font-family:monospace;white-space:nowrap">${formatMoney(opening)}</td></tr>` : '';
-            const rowsHtml = openingHtml + rows.map(row => `<tr><td style="padding:6px 10px;border-bottom:1px solid #e2e8f0;font-size:12px;white-space:nowrap">${new Date(row.date).toLocaleDateString('es-MX')}</td><td style="padding:6px 10px;border-bottom:1px solid #e2e8f0;font-size:12px;font-weight:500">${esc(row.concept)}</td><td style="padding:6px 10px;border-bottom:1px solid #e2e8f0;font-size:12px;white-space:nowrap"><span style="padding:2px 8px;border-radius:4px;font-size:11px;font-weight:700;${row.tipo === 'Pago' ? 'background:#dcfce7;color:#166534' : 'background:#ffe4e6;color:#9f1239'}">${row.tipo}</span></td><td style="padding:6px 10px;border-bottom:1px solid #e2e8f0;text-align:right;font-weight:700;white-space:nowrap;color:${row.tipo === 'Pago' ? '#059669' : '#e11d48'}">${row.tipo === 'Pago' ? '+' : '-'}${formatMoney(row.monto)}</td><td style="padding:6px 10px;border-bottom:1px solid #e2e8f0;text-align:right;font-family:monospace;font-size:11px;white-space:nowrap;color:${row.runBal >= 0 ? '#059669' : '#e11d48'}">${formatMoney(row.runBal)}</td></tr>`).join('');
+            const rowsHtml = openingHtml + rows.map(row => `<tr><td style="padding:6px 10px;border-bottom:1px solid #e2e8f0;font-size:12px;white-space:nowrap">${new Date(row.date).toLocaleDateString('es-MX')}</td><td style="padding:6px 10px;border-bottom:1px solid #e2e8f0;font-size:12px;font-weight:500">${esc(row.concept)}</td><td style="padding:6px 10px;border-bottom:1px solid #e2e8f0;font-size:12px;white-space:nowrap;color:#52606d">${row.tipo}</td><td style="padding:6px 10px;border-bottom:1px solid #e2e8f0;text-align:right;font-size:12px;font-weight:700;white-space:nowrap;color:#102a43">${row.tipo === 'Pago' ? '+' : '-'}${formatMoney(row.monto)}</td><td style="padding:6px 10px;border-bottom:1px solid #e2e8f0;text-align:right;font-size:12px;white-space:nowrap;color:#102a43">${formatMoney(row.runBal)}</td></tr>`).join('');
             // SISDEL: lo que debe hoy (cuotas y cargos pendientes + mora = TOTAL QUE DEBE) y cada cuota pendiente con su mora
             const dd = ecDebt();
             const cell = 'padding:5px 10px;border-bottom:1px solid #e2e8f0;font-size:12px;white-space:nowrap';
+            // SISDEL (2026-12-04): la impresion con el diseno sobrio del PDF: un solo azul y grises (pedido del dueno)
+            const h3 = 'margin:0 0 6px;font-size:11px;color:#1e4e8c;text-transform:uppercase;letter-spacing:.06em';
+            const exact = '-webkit-print-color-adjust:exact;print-color-adjust:exact';
+            const dayText = (iso) => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(iso || '')); return m ? m[3] + '/' + m[2] + '/' + m[1] : String(iso || ''); };
             const debtHtml = dd ? (() => {
                 const d = dd.debt;
-                const box = (bg, border, color, label, value, sub, big) => `<div style="flex:${big ? 1.25 : 1};background:${bg};border:${big ? 2 : 1}px solid ${border};padding:12px;border-radius:10px;text-align:center"><p style="font-size:11px;font-weight:700;color:${color};margin:0;text-transform:uppercase">${label}</p><p style="font-size:${big ? 24 : 18}px;font-weight:${big ? 800 : 700};color:${color};margin:4px 0 0;white-space:nowrap">${value}</p><p style="font-size:10px;color:#64748b;margin:3px 0 0">${sub}</p></div>`;
+                const box = (bg, border, color, label, value, sub, big) => `<div style="flex:${big ? 1.25 : 1};background:${bg};border:1px solid ${border};padding:12px;border-radius:6px;text-align:left;-webkit-print-color-adjust:exact;print-color-adjust:exact"><p style="font-size:10px;font-weight:700;color:${big ? '#ffffff' : '#52606d'};margin:0;text-transform:uppercase;letter-spacing:.04em">${label}</p><p style="font-size:${big ? 24 : 18}px;font-weight:${big ? 800 : 700};color:${color};margin:4px 0 0;white-space:nowrap">${value}</p><p style="font-size:10px;color:${big ? '#d6e4f4' : '#52606d'};margin:3px 0 0">${sub}</p></div>`;
                 return `<div style="display:flex;gap:12px;margin-bottom:8px;align-items:stretch">
-                    ${box('#fffbeb', '#fde68a', '#92400e', 'Cuotas y cargos pendientes', formatMoney(d.pending), `Vencidas ${formatMoney(d.overdue)}${d.upcoming > 0 ? ' · Por vencer ' + formatMoney(d.upcoming) : ''}`)}
-                    ${box('#fffbeb', '#fde68a', '#92400e', '+ Mora a hoy', formatMoney(d.mora), 'sobre las cuotas vencidas')}
-                    ${box('#ffe4e6', '#fb7185', '#9f1239', '= Total que debe', formatMoney(d.total), d.credit > 0 ? 'Saldo a favor ' + formatMoney(d.credit) : 'cuotas + mora, a hoy', true)}
+                    ${box('#ffffff', '#c9d6e3', '#102a43', 'Cuotas y cargos pendientes', formatMoney(d.pending), `Vencidas ${formatMoney(d.overdue)}${d.upcoming > 0 ? ' · Por vencer ' + formatMoney(d.upcoming) : ''}`)}
+                    ${box('#ffffff', '#c9d6e3', '#102a43', '+ Mora a hoy', formatMoney(d.mora), 'sobre las cuotas vencidas')}
+                    ${box('#1e4e8c', '#1e4e8c', '#ffffff', '= Total que debe', formatMoney(d.total), d.credit > 0 ? 'Saldo a favor ' + formatMoney(d.credit) : 'cuotas + mora, a hoy', true)}
                 </div>
-                <p style="font-size:11px;color:#64748b;margin:0 0 20px">Al ${new Date().toLocaleDateString('es-MX')}: lo pendiente y la mora son de hoy, no dependen del período. Mora: ${esc(sisdelMoraRuleText())}.</p>`;
+                <p style="font-size:11px;color:#52606d;margin:0 0 20px">Al ${new Date().toLocaleDateString('es-MX')}: lo pendiente y la mora son de hoy, no dependen del período. Mora: ${esc(sisdelMoraRuleText())}.</p>`;
             })() : '';
             const pendingHtml = dd && dd.list.rows.length ? (() => {
-                const th = (txt, right) => `<th style="padding:7px 10px;text-align:${right ? 'right' : 'left'};font-size:11px;text-transform:uppercase;color:#92400e;white-space:nowrap">${txt}</th>`;
-                const body = dd.list.rows.map(r => `<tr style="${ecLate(r) || r.kind === 'ajuste' ? '' : 'background:#fffbeb;'}"><td style="${cell};white-space:normal;font-weight:500">${esc(r.label)}</td><td style="${cell};text-align:right">${formatMoney(r.capital)}</td><td style="${cell};font-size:11px;color:${ecLate(r) ? '#be123c' : '#64748b'}">${esc(ecDueText(r))}</td><td style="${cell};text-align:right;color:${r.mora > 0 ? '#be123c' : '#94a3b8'}">${formatMoney(r.mora)}</td><td style="${cell};text-align:right;font-weight:700">${formatMoney(r.total)}</td></tr>`).join('');
-                return `<h3 style="margin:0 0 6px;font-size:14px;color:#92400e">Cuotas pendientes y su mora</h3>
-                <table style="width:100%;border-collapse:collapse;margin-bottom:24px"><thead><tr style="background:#fef3c7">${th('Cuota')}${th('Pendiente', true)}${th('Vence')}${th('Mora', true)}${th('Total', true)}</tr></thead><tbody>${body}</tbody>
-                <tfoot><tr style="background:#e2e8f0;font-weight:700"><td style="${cell}">TOTAL</td><td style="${cell};text-align:right">${formatMoney(dd.list.capital)}</td><td style="${cell}"></td><td style="${cell};text-align:right">${formatMoney(dd.list.mora)}</td><td style="${cell};text-align:right;color:#9f1239">${formatMoney(dd.list.total)}</td></tr></tfoot></table>
-                <h3 style="margin:0 0 6px;font-size:14px;color:#4f46e5">Movimientos del período</h3>`;
+                const th = (txt, right) => `<th style="padding:7px 10px;text-align:${right ? 'right' : 'left'};font-size:11px;color:#ffffff;white-space:nowrap">${txt}</th>`;
+                const body = dd.list.rows.map(r => `<tr style="${ecLate(r) || r.kind === 'ajuste' ? '' : 'color:#52606d;font-style:italic;'}"><td style="${cell};white-space:normal;font-weight:500">${esc(r.label)}</td><td style="${cell};text-align:right">${formatMoney(r.capital)}</td><td style="${cell};font-size:11px">${esc(ecDueText(r))}</td><td style="${cell};text-align:right">${formatMoney(r.mora)}</td><td style="${cell};text-align:right;font-weight:700">${formatMoney(r.total)}</td></tr>`).join('');
+                return `<h3 style="${h3}">Cuotas pendientes y su mora</h3>
+                <table style="width:100%;border-collapse:collapse;margin-bottom:24px"><thead><tr style="background:#1e4e8c;-webkit-print-color-adjust:exact;print-color-adjust:exact">${th('Cuota')}${th('Pendiente', true)}${th('Vence')}${th('Mora', true)}${th('Total', true)}</tr></thead><tbody>${body}</tbody>
+                <tfoot><tr style="background:#dce7f4;font-weight:700;color:#102a43;-webkit-print-color-adjust:exact;print-color-adjust:exact"><td style="${cell}">TOTAL</td><td style="${cell};text-align:right">${formatMoney(dd.list.capital)}</td><td style="${cell}"></td><td style="${cell};text-align:right">${formatMoney(dd.list.mora)}</td><td style="${cell};text-align:right">${formatMoney(dd.list.total)}</td></tr></tfoot></table>
+                <h3 style="${h3}">Movimientos del período</h3>`;
             })() : '';
             // SISDEL: el saldo a favor de hoy y a que meses llega (se descuenta solo de las proximas cuotas)
             const creditCov = ecCreditCover(r);
-            const creditHtml = creditCov ? `<div class="ec-credit-print" style="background:#ecfdf5;border:1px solid #a7f3d0;padding:10px 14px;border-radius:10px;margin-bottom:16px;color:#065f46"><p style="margin:0;font-size:13px;font-weight:700">Saldo a favor <span style="white-space:nowrap">${formatMoney(creditCov.credit)}</span></p><p style="margin:3px 0 0;font-size:11px">${esc(creditCoverText(creditCov))}</p></div>` : '';
+            const creditHtml = creditCov ? `<div class="ec-credit-print" style="background:#eaf2fb;border:1px solid #c9d6e3;padding:10px 14px;border-radius:6px;margin-bottom:16px;color:#102a43;${exact}"><p style="margin:0;font-size:13px;font-weight:700">Saldo a favor <span style="white-space:nowrap">${formatMoney(creditCov.credit)}</span></p><p style="margin:3px 0 0;font-size:11px">${esc(creditCoverText(creditCov))}</p></div>` : '';
             const html = `<!DOCTYPE html><html><head><title>Estado de Cuenta - ${esc(r.name)}</title><style>@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap');body{font-family:'Inter',sans-serif;margin:0;padding:30px;color:#1e293b}thead{display:table-header-group}tfoot{display:table-footer-group}tr{page-break-inside:avoid}@media print{body{padding:15px}}</style></head><body>
-                <div style="background:#4f46e5;color:white;padding:16px 20px;border-radius:12px;margin-bottom:20px"><h1 style="margin:0;font-size:20px">ESTADO DE CUENTA</h1><p style="margin:4px 0 0;font-size:13px;opacity:.8">${esc(s.name || 'OIKOS')}</p></div>
-                <div style="margin-bottom:16px"><h2 style="margin:0;font-size:18px">${esc(r.unit)} - ${esc(r.name)}</h2><p style="color:#64748b;font-size:13px;margin:4px 0">Período: ${from} al ${to}</p></div>
+                <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:20px;margin-bottom:18px"><div><h1 style="margin:0;font-size:22px;color:#1e4e8c">${esc(s.name || 'OIKOS')}</h1><p style="margin:6px 0 0;font-size:11px;color:#52606d">Administración · Estado de cuenta con movimientos</p></div><div style="border:2px solid #1e4e8c;border-radius:5px;min-width:300px;overflow:hidden"><div style="background:#1e4e8c;color:#fff;text-align:center;font-size:12px;font-weight:700;letter-spacing:.2em;padding:5px 8px;${exact}">ESTADO DE CUENTA</div><div style="display:flex;text-align:center"><div style="flex:1;padding:6px 8px;border-right:1px solid #c9d6e3"><p style="margin:0;font-size:10px;color:#52606d">Período</p><p style="margin:2px 0 0;font-size:11px;font-weight:700;color:#102a43;white-space:nowrap">${dayText(from)} al ${dayText(to)}</p></div><div style="flex:1;padding:6px 8px"><p style="margin:0;font-size:10px;color:#52606d">Generado</p><p style="margin:2px 0 0;font-size:11px;font-weight:700;color:#102a43;white-space:nowrap">${new Date().toLocaleString('es-MX')}</p></div></div></div></div>
+                <div style="margin-bottom:16px;padding-bottom:8px;border-bottom:1px solid #c9d6e3"><h2 style="margin:0;font-size:18px;color:#102a43">${esc(r.unit)} - ${esc(r.name)}</h2></div>
+                ${dd ? `<h3 style="${h3}">Lo que debe hoy</h3>` : ''}
                 ${debtHtml}
                 ${creditHtml}
+                <h3 style="${h3}">Resumen del período</h3>
                 <div style="display:flex;gap:12px;margin-bottom:20px">
-                    <div style="flex:1;background:#ecfdf5;border:1px solid #a7f3d0;padding:12px;border-radius:10px;text-align:center"><p style="font-size:11px;font-weight:700;color:#059669;margin:0">PAGOS</p><p style="font-size:18px;font-weight:700;color:#166534;margin:4px 0 0;white-space:nowrap">${formatMoney(totInc)}</p></div>
-                    <div style="flex:1;background:#fff1f2;border:1px solid #fecdd3;padding:12px;border-radius:10px;text-align:center"><p style="font-size:11px;font-weight:700;color:#e11d48;margin:0">CARGOS</p><p style="font-size:18px;font-weight:700;color:#9f1239;margin:4px 0 0;white-space:nowrap">${formatMoney(totChg)}</p></div>
-                    <div style="flex:1;background:#eef2ff;border:1px solid #c7d2fe;padding:12px;border-radius:10px;text-align:center"><p style="font-size:11px;font-weight:700;color:#4f46e5;margin:0">${dd ? 'SALDO SIN MORA' : 'SALDO'}</p><p style="font-size:18px;font-weight:700;color:${balance >= 0 ? '#166534' : '#9f1239'};margin:4px 0 0;white-space:nowrap">${formatMoney(balance)}</p></div>
+                    <div style="flex:1;border:1px solid #c9d6e3;padding:12px;border-radius:6px"><p style="font-size:10px;font-weight:700;color:#52606d;margin:0;letter-spacing:.04em">PAGOS</p><p style="font-size:18px;font-weight:700;color:#102a43;margin:4px 0 0;white-space:nowrap">${formatMoney(totInc)}</p></div>
+                    <div style="flex:1;border:1px solid #c9d6e3;padding:12px;border-radius:6px"><p style="font-size:10px;font-weight:700;color:#52606d;margin:0;letter-spacing:.04em">CARGOS</p><p style="font-size:18px;font-weight:700;color:#102a43;margin:4px 0 0;white-space:nowrap">${formatMoney(totChg)}</p></div>
+                    <div style="flex:1;border:1px solid #c9d6e3;padding:12px;border-radius:6px"><p style="font-size:10px;font-weight:700;color:#52606d;margin:0;letter-spacing:.04em">${dd ? 'SALDO SIN MORA' : 'SALDO'}</p><p style="font-size:18px;font-weight:700;color:#102a43;margin:4px 0 0;white-space:nowrap">${formatMoney(balance)}</p></div>
                 </div>
                 ${pendingHtml}
-                <table style="width:100%;border-collapse:collapse"><thead><tr style="background:#f1f5f9"><th style="padding:8px 10px;text-align:left;font-size:11px;text-transform:uppercase;color:#64748b">Fecha</th><th style="padding:8px 10px;text-align:left;font-size:11px;text-transform:uppercase;color:#64748b">Concepto</th><th style="padding:8px 10px;text-align:left;font-size:11px;text-transform:uppercase;color:#64748b">Tipo</th><th style="padding:8px 10px;text-align:right;font-size:11px;text-transform:uppercase;color:#64748b">Monto</th><th style="padding:8px 10px;text-align:right;font-size:11px;text-transform:uppercase;color:#64748b">Saldo</th></tr></thead><tbody>${rowsHtml}</tbody></table>
-                <p style="text-align:center;color:#94a3b8;font-size:11px;margin-top:24px">Generado el ${new Date().toLocaleString('es-MX')}</p>
+                ${pendingHtml ? '' : `<h3 style="${h3}">Movimientos del período</h3>`}
+                <table style="width:100%;border-collapse:collapse"><thead><tr style="background:#1e4e8c;${exact}"><th style="padding:7px 10px;text-align:left;font-size:11px;color:#fff">Fecha</th><th style="padding:7px 10px;text-align:left;font-size:11px;color:#fff">Concepto</th><th style="padding:7px 10px;text-align:left;font-size:11px;color:#fff">Tipo</th><th style="padding:7px 10px;text-align:right;font-size:11px;color:#fff">Monto</th><th style="padding:7px 10px;text-align:right;font-size:11px;color:#fff">Saldo</th></tr></thead><tbody>${rowsHtml}</tbody></table>
+                <p style="color:#52606d;font-size:10px;margin-top:24px">Generado el ${new Date().toLocaleString('es-MX')} · garita.app</p>
             </body></html>`;
             const w = window.open('', '_blank', 'width=800,height=600');
             w.document.write(html); w.document.close();

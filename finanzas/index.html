@@ -9652,7 +9652,7 @@
                     @media print{body{padding:0}}
                     thead{display:table-header-group}
                     tr{page-break-inside:avoid}
-                    .hdr{background:#4f46e5;color:white;padding:16px 20px;border-radius:12px;margin-bottom:18px}
+                    .hdr{background:#1e4e8c;color:white;padding:16px 20px;border-radius:12px;margin-bottom:18px}
                     .hdr h1{margin:0;font-size:20px}
                     .hdr p{margin:4px 0 0;font-size:13px;opacity:.85}
                     table{width:100%;border-collapse:collapse;font-family:'Inter',sans-serif}
@@ -9703,8 +9703,8 @@
             // SISDEL: tamano oficio (215.9 x 330.2 mm) en horizontal en todos los reportes, para que quepan todas las columnas
             const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: [215.9, 330.2] });
             const pageW = doc.internal.pageSize.getWidth();
-            // Header violeta
-            doc.setFillColor(79, 70, 229);
+            // Encabezado en el azul formal de los documentos (2026-12-04: antes violeta)
+            doc.setFillColor(30, 78, 140);
             doc.rect(0, 0, pageW, 28, 'F');
             doc.setTextColor(255, 255, 255);
             doc.setFontSize(18); doc.setFont('helvetica', 'bold');
@@ -9787,7 +9787,7 @@
                 theme: 'striped',
                 footStyles: { fillColor: [226, 232, 240], textColor: 30, fontStyle: 'bold' },
                 bodyStyles: { fontSize: d.headers.length > 12 ? 6 : (d.headers.length > 8 ? 8 : 9) },
-                headStyles: { fillColor: [79, 70, 229], fontSize: d.headers.length > 12 ? 6 : 9, textColor: 255 },
+                headStyles: { fillColor: [30, 78, 140], fontSize: d.headers.length > 12 ? 6 : 9, textColor: 255 },
                 columnStyles,
                 // Las filas de total de cada ano van en negrita y con fondo; SISDEL: las celdas del mapa de pagos, con su color
                 didParseCell: (data) => {
@@ -12898,7 +12898,7 @@
             const res = Store.get('residents');
             const { jsPDF } = window.jspdf; const doc = new jsPDF();
             // Header
-            doc.setFillColor(79, 70, 229); doc.rect(0, 0, 210, 32, 'F');
+            doc.setFillColor(30, 78, 140); doc.rect(0, 0, 210, 32, 'F');
             doc.setTextColor(255, 255, 255); doc.setFontSize(20); doc.setFont('helvetica', 'bold');
             doc.text('REPORTE FINANCIERO', 14, 15);
             doc.setFontSize(11); doc.setFont('helvetica', 'normal');
@@ -12906,11 +12906,11 @@
             // Summary boxes
             doc.setFillColor(236, 253, 245); doc.roundedRect(14, 40, 55, 22, 3, 3, 'F');
             doc.setFillColor(255, 241, 242); doc.roundedRect(77, 40, 55, 22, 3, 3, 'F');
-            doc.setFillColor(238, 242, 255); doc.roundedRect(140, 40, 55, 22, 3, 3, 'F');
+            doc.setFillColor(234, 242, 251); doc.roundedRect(140, 40, 55, 22, 3, 3, 'F');
             doc.setFontSize(8); doc.setFont('helvetica', 'bold');
             doc.setTextColor(22, 163, 74); doc.text('INGRESOS NETOS', 16, 48); doc.setFontSize(14); doc.text(formatMoney(d.inc), 16, 57);
             doc.setFontSize(8); doc.setTextColor(225, 29, 72); doc.text('TOTAL GASTOS', 79, 48); doc.setFontSize(14); doc.text(formatMoney(d.exp), 79, 57);
-            doc.setFontSize(8); doc.setTextColor(79, 70, 229); doc.text('BALANCE', 142, 48); doc.setFontSize(14); doc.text(formatMoney(d.bal), 142, 57);
+            doc.setFontSize(8); doc.setTextColor(30, 78, 140); doc.text('BALANCE', 142, 48); doc.setFontSize(14); doc.text(formatMoney(d.bal), 142, 57);
             // SISDEL: cobros a los vecinos (aparte de la caja) y el aviso si no hay pagos ni gastos
             doc.setFillColor(255, 251, 235); doc.roundedRect(14, 68, 87, 22, 3, 3, 'F');
             doc.setFillColor(255, 247, 237); doc.roundedRect(108, 68, 87, 22, 3, 3, 'F');
@@ -12938,7 +12938,7 @@
             // Transactions table
             if (txs.length > 0) {
                 const body = txs.map(t => { const rn = t.resiId ? (res.find(r => r.id === t.resiId)?.name || '') : ''; const isI = t.type === 'income'; return [new Date(t.date).toLocaleDateString('es-MX'), t.concept, rn, isI ? 'Ingreso' : 'Egreso', (isI ? '+' : '-') + formatMoney(t.amount)]; });
-                doc.autoTable({ startY: tableY, head: [['Fecha', 'Concepto', 'Residente', 'Tipo', 'Monto']], body, theme: 'striped', headStyles: { fillColor: [79, 70, 229], fontSize: 9 }, bodyStyles: { fontSize: 8 }, columnStyles: { 4: { halign: 'right' } } });
+                doc.autoTable({ startY: tableY, head: [['Fecha', 'Concepto', 'Residente', 'Tipo', 'Monto']], body, theme: 'striped', headStyles: { fillColor: [30, 78, 140], fontSize: 9 }, bodyStyles: { fontSize: 8 }, columnStyles: { 4: { halign: 'right' } } });
             }
             // Footer
             const fy = doc.lastAutoTable ? doc.lastAutoTable.finalY + 10 : tableY + 5;
@@ -12956,11 +12956,11 @@
             const escText = (v) => String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
             const rowsHtml = txs.map(t => { const rn = escText(t.resiId ? (res.find(r => r.id === t.resiId)?.name || '') : ''); const isI = t.type === 'income'; return `<tr><td style="padding:6px 10px;border-bottom:1px solid #e2e8f0;font-size:12px">${new Date(t.date).toLocaleDateString('es-MX')}</td><td style="padding:6px 10px;border-bottom:1px solid #e2e8f0;font-size:12px;font-weight:500">${escText(t.concept)}</td><td style="padding:6px 10px;border-bottom:1px solid #e2e8f0;font-size:12px">${rn}</td><td style="padding:6px 10px;border-bottom:1px solid #e2e8f0;font-size:12px"><span style="padding:2px 8px;border-radius:4px;font-size:11px;font-weight:700;${isI ? 'background:#dcfce7;color:#166534' : 'background:#ffe4e6;color:#9f1239'}">${isI ? 'Ingreso' : 'Egreso'}</span></td><td style="padding:6px 10px;border-bottom:1px solid #e2e8f0;text-align:right;font-weight:700;color:${isI ? '#059669' : '#e11d48'}">${isI ? '+' : '-'}${formatMoney(t.amount)}</td></tr>`; }).join('');
             const html = `<!DOCTYPE html><html><head><title>Reporte - ${escText(d.label)}</title><style>@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap');body{font-family:'Inter',sans-serif;margin:0;padding:30px;color:#1e293b}@media print{body{padding:15px}}</style></head><body>
-                <div style="background:#4f46e5;color:white;padding:18px 22px;border-radius:12px;margin-bottom:20px"><h1 style="margin:0;font-size:22px">REPORTE FINANCIERO</h1><p style="margin:4px 0 0;font-size:14px;opacity:.8">${escText(s.name || 'OIKOS')}  |  ${escText(d.label)}</p></div>
+                <div style="background:#1e4e8c;color:white;padding:18px 22px;border-radius:12px;margin-bottom:20px"><h1 style="margin:0;font-size:22px">REPORTE FINANCIERO</h1><p style="margin:4px 0 0;font-size:14px;opacity:.8">${escText(s.name || 'OIKOS')}  |  ${escText(d.label)}</p></div>
                 <div style="display:flex;gap:12px;margin-bottom:24px">
                     <div style="flex:1;background:#ecfdf5;border:1px solid #a7f3d0;padding:14px;border-radius:10px;text-align:center"><p style="font-size:11px;font-weight:700;color:#059669;margin:0">INGRESOS NETOS</p><p style="font-size:20px;font-weight:700;color:#166534;margin:4px 0 0">${formatMoney(d.inc)}</p></div>
                     <div style="flex:1;background:#fff1f2;border:1px solid #fecdd3;padding:14px;border-radius:10px;text-align:center"><p style="font-size:11px;font-weight:700;color:#e11d48;margin:0">TOTAL GASTOS</p><p style="font-size:20px;font-weight:700;color:#9f1239;margin:4px 0 0">${formatMoney(d.exp)}</p></div>
-                    <div style="flex:1;background:#eef2ff;border:1px solid #c7d2fe;padding:14px;border-radius:10px;text-align:center"><p style="font-size:11px;font-weight:700;color:#4f46e5;margin:0">BALANCE</p><p style="font-size:20px;font-weight:700;color:${d.bal >= 0 ? '#166534' : '#9f1239'};margin:4px 0 0">${formatMoney(d.bal)}</p></div>
+                    <div style="flex:1;background:#eaf2fb;border:1px solid #c9d6e3;padding:14px;border-radius:10px;text-align:center"><p style="font-size:11px;font-weight:700;color:#1e4e8c;margin:0">BALANCE</p><p style="font-size:20px;font-weight:700;color:${d.bal >= 0 ? '#166534' : '#9f1239'};margin:4px 0 0">${formatMoney(d.bal)}</p></div>
                 </div>
                 <div style="display:flex;gap:12px;margin-bottom:${d.notice ? '12px' : '24px'}">
                     <div style="flex:1;background:#fffbeb;border:1px solid #fde68a;padding:14px;border-radius:10px;text-align:center"><p style="font-size:11px;font-weight:700;color:#b45309;margin:0">CUOTAS Y CARGOS EMITIDOS</p><p style="font-size:20px;font-weight:700;color:#92400e;margin:4px 0 0">${formatMoney(d.chg || 0)}</p></div>

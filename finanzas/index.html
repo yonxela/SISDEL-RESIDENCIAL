@@ -1972,25 +1972,7 @@
     <div id="modal-income" class="fixed inset-0 z-50 flex items-center justify-center glass-overlay hidden-section opacity-0">
         <div id="inc-modal-box" class="inc-sin-residente bg-white dark:bg-slate-800 rounded-2xl shadow-xl w-full max-w-2xl p-8 border-t-4 border-emerald-500 max-h-[94vh] overflow-y-auto">
             <div class="flex items-start mb-4"><h3 class="text-xl font-bold dark:text-white" id="title-modal-inc"><i class="fas fa-arrow-down text-emerald-500 mr-2"></i>Ingreso</h3><button type="button" onclick="closeModal('modal-income')" class="ml-auto -mr-2 -mt-1 shrink-0 text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 p-2 rounded-lg transition" title="Cerrar" aria-label="Cerrar"><i class="fas fa-times sisdel-x-lg"></i></button></div>
-            <!-- SISDEL (2026-12-04, pedido del dueno: "al subir la boleta deberia abrir un cuadro de la boleta a la izquierda", sin IA):
-                 con un comprobante subido la ventana se abre en dos columnas (desde 1024 px): la boleta en grande a la izquierda, fija
-                 mientras el formulario se desplaza, para copiar el numero, el monto y la fecha mirandola. Ver renderReceipt y paintIncDoc -->
-            <div id="inc-layout" class="lg:flex lg:items-start lg:gap-6">
-            <aside id="inc-doc-panel" class="hidden lg:w-[46%] lg:shrink-0 lg:sticky lg:top-0" aria-label="Comprobante de pago">
-                <p class="mb-2 text-xs text-slate-500 dark:text-slate-400 leading-snug"><span class="font-bold uppercase text-slate-400"><i class="fas fa-file-invoice mr-1"></i>Comprobante</span> · compare el número, el monto y la fecha con lo que escribe a la derecha.</p>
-                <div id="inc-doc-view" class="flex h-[72vh] overflow-auto rounded-xl border border-slate-200 dark:border-slate-600 bg-slate-100 dark:bg-slate-900/40">
-                    <img id="inc-doc-img" alt="Comprobante de pago" onclick="incDocZoom(0)" class="m-auto block cursor-zoom-in" style="max-width:100%;max-height:100%">
-                </div>
-                <div class="mt-2 flex items-center gap-2">
-                    <button type="button" onclick="incDocRotate(-1)" title="Girar a la izquierda" aria-label="Girar a la izquierda" class="w-10 h-10 rounded-lg border border-slate-200 dark:border-slate-600 bg-white dark:bg-slate-700 text-slate-600 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-600 transition"><i class="fas fa-undo"></i></button>
-                    <button type="button" onclick="incDocRotate(1)" title="Girar a la derecha" aria-label="Girar a la derecha" class="w-10 h-10 rounded-lg border border-slate-200 dark:border-slate-600 bg-white dark:bg-slate-700 text-slate-600 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-600 transition"><i class="fas fa-redo"></i></button>
-                    <button type="button" onclick="incDocZoom(-1)" title="Alejar" aria-label="Alejar" class="w-10 h-10 rounded-lg border border-slate-200 dark:border-slate-600 bg-white dark:bg-slate-700 text-slate-600 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-600 transition"><i class="fas fa-search-minus"></i></button>
-                    <button type="button" onclick="incDocZoom(1)" title="Acercar" aria-label="Acercar" class="w-10 h-10 rounded-lg border border-slate-200 dark:border-slate-600 bg-white dark:bg-slate-700 text-slate-600 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-600 transition"><i class="fas fa-search-plus"></i></button>
-                    <button type="button" onclick="incDocReset()" class="ml-auto px-3 h-10 rounded-lg border border-slate-200 dark:border-slate-600 bg-white dark:bg-slate-700 text-sm font-semibold text-slate-600 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-600 transition">Restablecer</button>
-                    <button type="button" onclick="clearReceiptImg('inc')" class="px-3 h-10 rounded-lg text-sm font-semibold text-rose-600 dark:text-rose-300 hover:bg-rose-50 dark:hover:bg-slate-700 transition">Quitar</button>
-                </div>
-            </aside>
-            <form onsubmit="handleTransactionSubmit(event, 'income')" class="lg:flex-1 lg:min-w-0"><div class="space-y-4">
+            <form onsubmit="handleTransactionSubmit(event, 'income')"><div class="space-y-4">
                 <select id="inc-resident" class="w-full px-4 py-2 bg-slate-50 dark:bg-slate-700 dark:text-white border border-slate-200 dark:border-slate-600 rounded-lg" required onchange="updateIncomeConcepts()"></select>
                 <!-- SISDEL: etapa 1 del Ingreso: solo se ve mientras no hay residente elegido -->
                 <p id="inc-step-hint" class="text-sm text-slate-500 dark:text-slate-400 leading-snug"><i class="fas fa-user-check mr-1.5 text-emerald-500"></i>Primero elija al residente: escriba su nombre, lote o teléfono, o abra la lista con la flecha. Después aparecen aquí su saldo y los datos del pago.</p>
@@ -2121,10 +2103,12 @@
                             <input type="file" id="inc-receipt-img" accept="image/*" class="hidden" onchange="previewReceiptImg(this, 'inc')">
                         </label>
                         <div id="inc-receipt-preview" class="hidden w-14 h-14 rounded-lg border-2 border-emerald-300 overflow-hidden relative flex-shrink-0">
-                            <img id="inc-receipt-thumb" class="w-full h-full object-cover">
+                            <img id="inc-receipt-thumb" class="w-full h-full object-cover cursor-pointer" onclick="openIncDocVerify()" title="Ver y verificar el comprobante" alt="Comprobante subido">
                             <button type="button" onclick="clearReceiptImg('inc')" class="absolute -top-1 -right-1 w-5 h-5 bg-rose-500 text-white rounded-full text-xs flex items-center justify-center"><i class="fas fa-times"></i></button>
                         </div>
                     </div>
+                    <!-- SISDEL: lo confirmado al verificar el comprobante (banco, monto, referencia y fecha), o el aviso de que falta -->
+                    <p id="inc-doc-verified" class="hidden mb-3 text-xs leading-snug"></p>
                     <input type="text" id="inc-receipt-num" oninput="checkIncomeDoc()" onblur="checkIncomeDoc(true)" maxlength="60" aria-required="true" aria-describedby="inc-doc-help inc-doc-msg" class="w-full px-4 py-2 bg-slate-50 dark:bg-slate-700 dark:text-white border border-slate-200 dark:border-slate-600 rounded-lg mb-1" placeholder="No. de boleta o documento (obligatorio)" autocomplete="off">
                     <p id="inc-doc-help" class="mb-3 text-xs text-slate-400">Obligatorio. Un mismo número no se puede registrar dos veces.</p>
                     <p id="inc-doc-msg" class="hidden -mt-2 mb-3 text-xs font-bold text-rose-600 dark:text-rose-400" role="alert"></p>
@@ -2135,7 +2119,56 @@
                 </div>
                 </div><!-- /inc-pane-pago -->
             </div><div class="mt-6 flex justify-end space-x-3"><button type="button" onclick="closeModal('modal-income')" class="px-4 py-2 text-slate-600 dark:text-slate-300" id="btn-inc-cancel">Cancelar</button><button type="submit" class="px-4 py-2 bg-emerald-600 text-white rounded-lg font-medium" id="btn-inc-reg">Registrar</button></div></form>
-            </div><!-- /inc-layout -->
+        </div>
+    </div>
+    <!-- SISDEL (2026-12-04, pedido del dueno con la captura de otro sistema, "solo que sin IA"): VERIFICAR EL COMPROBANTE. Al subir
+         la boleta en el Ingreso se abre esta ventana: la boleta en grande a la izquierda y a la derecha SOLO cuatro datos que la
+         persona confirma mirandola: monto, banco, numero de referencia y fecha de la transferencia. Al confirmar vuelve al
+         Ingreso con esos datos ya puestos (confirmIncDoc). No lleva <form>: closeModal lo vaciaria al cerrar -->
+    <div id="modal-inc-doc" class="fixed inset-0 z-[60] flex items-center justify-center glass-overlay hidden-section opacity-0">
+        <div class="bg-white dark:bg-slate-800 rounded-2xl shadow-xl w-full max-w-5xl p-6 sm:p-8 max-h-[94vh] overflow-y-auto">
+            <div class="flex items-start mb-4"><h3 class="text-xl font-bold dark:text-white">Verificar comprobante</h3><button type="button" onclick="closeModal('modal-inc-doc')" class="ml-auto -mr-2 -mt-1 shrink-0 text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 p-2 rounded-lg transition" title="Cerrar" aria-label="Cerrar"><i class="fas fa-times sisdel-x-lg"></i></button></div>
+            <div class="lg:flex lg:items-start lg:gap-6">
+                <div class="lg:w-[54%] lg:shrink-0 mb-4 lg:mb-0">
+                    <div id="idv-view" class="flex h-[38vh] lg:h-[66vh] overflow-auto rounded-xl border border-slate-200 dark:border-slate-600 bg-slate-100 dark:bg-slate-900/40">
+                        <img id="idv-img" alt="Comprobante de pago" onclick="incDocZoom(0)" class="m-auto block cursor-zoom-in" style="max-width:100%;max-height:100%">
+                    </div>
+                    <div class="mt-2 flex items-center gap-2">
+                        <button type="button" onclick="incDocRotate(-1)" title="Girar a la izquierda" aria-label="Girar a la izquierda" class="w-10 h-10 rounded-lg border border-slate-200 dark:border-slate-600 bg-white dark:bg-slate-700 text-slate-600 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-600 transition"><i class="fas fa-undo"></i></button>
+                        <button type="button" onclick="incDocRotate(1)" title="Girar a la derecha" aria-label="Girar a la derecha" class="w-10 h-10 rounded-lg border border-slate-200 dark:border-slate-600 bg-white dark:bg-slate-700 text-slate-600 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-600 transition"><i class="fas fa-redo"></i></button>
+                        <button type="button" onclick="incDocZoom(-1)" title="Alejar" aria-label="Alejar" class="w-10 h-10 rounded-lg border border-slate-200 dark:border-slate-600 bg-white dark:bg-slate-700 text-slate-600 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-600 transition"><i class="fas fa-search-minus"></i></button>
+                        <button type="button" onclick="incDocZoom(1)" title="Acercar" aria-label="Acercar" class="w-10 h-10 rounded-lg border border-slate-200 dark:border-slate-600 bg-white dark:bg-slate-700 text-slate-600 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-600 transition"><i class="fas fa-search-plus"></i></button>
+                        <button type="button" onclick="incDocReset()" class="ml-auto px-3 h-10 rounded-lg border border-slate-200 dark:border-slate-600 bg-white dark:bg-slate-700 text-sm font-semibold text-slate-600 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-600 transition">Restablecer</button>
+                        <button type="button" onclick="removeIncDoc()" class="px-3 h-10 rounded-lg text-sm font-semibold text-rose-600 dark:text-rose-300 hover:bg-rose-50 dark:hover:bg-slate-700 transition">Quitar</button>
+                    </div>
+                </div>
+                <div class="lg:flex-1 lg:min-w-0">
+                    <p class="mb-3 text-sm text-slate-600 dark:text-slate-300 leading-snug">Mire el comprobante y confirme estos cuatro datos. Al confirmar vuelve al ingreso con los datos ya puestos.</p>
+                    <div class="rounded-xl border border-slate-200 dark:border-slate-600 divide-y divide-slate-200 dark:divide-slate-600">
+                        <div class="px-4 py-3">
+                            <label for="idv-amount" class="flex items-center text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1">Monto<i id="idv-ok-amount" class="fas fa-check-circle ml-auto text-slate-300 dark:text-slate-600"></i></label>
+                            <input type="number" step="0.01" min="0.01" id="idv-amount" oninput="paintIncDocVerify()" placeholder="0.00" class="w-full px-3 py-2 bg-slate-50 dark:bg-slate-700 dark:text-white border border-slate-200 dark:border-slate-600 rounded-lg text-lg font-bold outline-none focus:ring-2 focus:ring-blue-500">
+                        </div>
+                        <div class="px-4 py-3">
+                            <label for="idv-bank" class="flex items-center text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1">Banco<i id="idv-ok-bank" class="fas fa-check-circle ml-auto text-slate-300 dark:text-slate-600"></i></label>
+                            <select id="idv-bank" onchange="paintIncDocVerify()" class="w-full px-3 py-2 bg-slate-50 dark:bg-slate-700 dark:text-white border border-slate-200 dark:border-slate-600 rounded-lg font-semibold outline-none focus:ring-2 focus:ring-blue-500 cursor-pointer"></select>
+                            <input type="text" id="idv-bank-other" maxlength="80" oninput="paintIncDocVerify()" placeholder="Nombre del banco" class="hidden mt-2 w-full px-3 py-2 bg-slate-50 dark:bg-slate-700 dark:text-white border border-slate-200 dark:border-slate-600 rounded-lg outline-none focus:ring-2 focus:ring-blue-500">
+                        </div>
+                        <div class="px-4 py-3">
+                            <label for="idv-ref" class="flex items-center text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1">No. de referencia<i id="idv-ok-ref" class="fas fa-check-circle ml-auto text-slate-300 dark:text-slate-600"></i></label>
+                            <input type="text" id="idv-ref" maxlength="60" autocomplete="off" oninput="paintIncDocVerify()" onblur="this.dataset.touched = '1'; paintIncDocVerify()" placeholder="Número de boleta o autorización" class="w-full px-3 py-2 bg-slate-50 dark:bg-slate-700 dark:text-white border border-slate-200 dark:border-slate-600 rounded-lg text-lg font-bold outline-none focus:ring-2 focus:ring-blue-500">
+                            <p id="idv-ref-msg" class="hidden mt-1 text-xs font-bold text-rose-600 dark:text-rose-400" role="alert"></p>
+                        </div>
+                        <div class="px-4 py-3">
+                            <label for="idv-date" class="flex items-center text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1">Fecha de la transferencia<i id="idv-ok-date" class="fas fa-check-circle ml-auto text-slate-300 dark:text-slate-600"></i></label>
+                            <input type="date" id="idv-date" oninput="paintIncDocVerify()" class="w-full px-3 py-2 bg-slate-50 dark:bg-slate-700 dark:text-white border border-slate-200 dark:border-slate-600 rounded-lg font-semibold outline-none focus:ring-2 focus:ring-blue-500">
+                            <p id="idv-date-msg" class="hidden mt-1 text-xs font-bold text-rose-600 dark:text-rose-400" role="alert"></p>
+                        </div>
+                    </div>
+                    <button type="button" id="idv-confirm" onclick="confirmIncDoc()" class="mt-4 w-full px-4 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold transition disabled:opacity-50 disabled:cursor-not-allowed"><i class="fas fa-check mr-2"></i>Confirmar datos</button>
+                    <p id="idv-missing" class="mt-2 text-center text-xs text-slate-500 dark:text-slate-400" aria-live="polite"></p>
+                </div>
+            </div>
         </div>
     </div>
     <div id="modal-expense" class="fixed inset-0 z-50 flex items-center justify-center glass-overlay hidden-section opacity-0">
@@ -9008,6 +9041,11 @@
             // Receipt image
             const receiptImgData = document.getElementById(prefix + '-receipt-thumb')?.src;
             if (receiptImgData && receiptImgData.startsWith('data:')) tx.receiptImg = receiptImgData;
+            // SISDEL: lo confirmado al verificar el comprobante (docChecked solo si el monto y el numero siguen siendo esos)
+            if (type === 'income' && incDocInfo && tx.receiptImg) {
+                tx.bank = incDocInfo.bank; tx.docDate = incDocInfo.date;
+                if (Math.round(amt * 100) === Math.round(incDocInfo.amount * 100) && normDocNum(document.getElementById('inc-receipt-num').value) === normDocNum(incDocInfo.ref)) tx.docChecked = true;
+            }
             if (type === 'income') {
                 tx.resiId = document.getElementById('inc-resident').value;
                 if (!tx.resiId) { alert('Seleccione un residente.'); return; }
@@ -14131,7 +14169,7 @@
             const discPane = document.getElementById('inc-pane-descuento');
             if (discPane) discPane.classList.toggle('hidden', which !== 'descuento');
             const box = document.getElementById('inc-modal-box');
-            if (box) paintIncDoc();   // SISDEL: el ancho (y la boleta al lado) segun la pestana y si hay comprobante subido
+            if (box) { box.classList.toggle('max-w-2xl', which !== 'descuento'); box.classList.toggle('max-w-3xl', which === 'descuento'); }
             // En Descontar mora no se registra un pago: el boton Registrar se oculta (el descuento tiene el suyo)
             const reg = document.getElementById('btn-inc-reg');
             if (reg) reg.classList.toggle('hidden', which === 'descuento');
@@ -14459,6 +14497,8 @@
         function handleIncomeConceptChangeCore() {
             const val = document.getElementById('inc-concept-type').value;
             document.getElementById('inc-concept-custom').classList.toggle('hidden', val !== 'custom');
+            // SISDEL: con el comprobante verificado, el monto es el de la boleta: elegir el concepto no lo cambia
+            if (incDocInfo) return;
             if (val === 'custom') { document.getElementById('inc-amount').value = ''; return; }
             const s = Store.get('settings'); const residentId = document.getElementById('inc-resident').value;
             if (val === 'fee') {
@@ -14544,6 +14584,7 @@
         function closeModal(id) {
             // SISDEL: el editor del presupuesto no se cierra con cambios sin guardar sin preguntar
             if (id === 'modal-budget-edit') { if (!budCanClose()) return; budEdit = null; }
+            if (id === 'modal-inc-doc') paintIncDocSummary();   // SISDEL: verificado, o el aviso de que falta verificar
             document.getElementById(id).classList.add('opacity-0');
             setTimeout(() => { document.getElementById(id).classList.add('hidden-section'); const f = document.getElementById(id).querySelector('form'); if (f) f.reset(); }, 300);
         }
@@ -14556,9 +14597,10 @@
         // ========== RECEIPT IMAGE HELPERS ==========
         // SISDEL (2026-12-04): se conserva la foto original de cada formulario (receiptSrc) para poder girarla. Lo que se guarda
         // con el movimiento sigue siendo la miniatura comprimida (800 px, JPEG 0.6: las fotos viajan dentro del movimiento);
-        // la boleta al lado del Ingreso se pinta mas nitida (hasta 1600 px) y esa copia NO se guarda.
+        // la boleta de la ventana Verificar comprobante se pinta mas nitida (hasta 1600 px) y esa copia NO se guarda.
         var receiptSrc = {};
         var incDocZoomLevel = 1;
+        var incDocInfo = null;   // lo confirmado al verificar la boleta del Ingreso: { amount, bank, ref, date, dateApplied }
         function previewReceiptImg(input, prefix) {
             const file = input.files[0];
             if (!file) return;
@@ -14569,12 +14611,7 @@
                 img.onload = function() {
                     receiptSrc[prefix] = { img: img, rot: 0 };
                     renderReceipt(prefix);
-                    if (prefix === 'inc') {
-                        incDocZoomLevel = 1; paintIncDoc();
-                        // Con la boleta a la vista, el cursor va al numero del documento (solo donde se ve al lado)
-                        const num = document.getElementById('inc-receipt-num');
-                        if (num && incDocShown() && !num.value) num.focus();
-                    }
+                    if (prefix === 'inc') { incDocInfo = null; openIncDocVerify(); }   // SISDEL: la boleta nueva se verifica
                 };
                 img.src = e.target.result;
             };
@@ -14604,7 +14641,7 @@
             // Compress image to reduce storage usage: esta es la que se guarda con el movimiento
             document.getElementById(prefix + '-receipt-thumb').src = receiptDataUrl(src, 800, 0.6);
             document.getElementById(prefix + '-receipt-preview').classList.remove('hidden');
-            if (prefix === 'inc') { const big = document.getElementById('inc-doc-img'); if (big) big.src = receiptDataUrl(src, 1600, 0.85); }
+            if (prefix === 'inc') { const big = document.getElementById('idv-img'); if (big) big.src = receiptDataUrl(src, 1600, 0.85); }
         }
 
         function clearReceiptImg(prefix) {
@@ -14613,34 +14650,113 @@
             const fileInput = document.getElementById(prefix + '-receipt-img');
             if (fileInput) fileInput.value = '';
             delete receiptSrc[prefix];
-            if (prefix === 'inc') { const big = document.getElementById('inc-doc-img'); if (big) big.removeAttribute('src'); incDocZoomLevel = 1; paintIncDoc(); }
+            if (prefix === 'inc') { const big = document.getElementById('idv-img'); if (big) big.removeAttribute('src'); incDocZoomLevel = 1; incDocInfo = null; paintIncDocSummary(); }
         }
 
-        // ─── SISDEL: la boleta al lado del Ingreso ───────────────────────────────────────────────────────────────
-        // Se ve con un comprobante subido, en las pestanas Pago y Detalle (en Descontar mora no se registra dinero) y solo en
-        // pantallas anchas (lg): en el celular queda la miniatura de siempre, sin mover el formulario.
-        function incDocShown() {
-            const panel = document.getElementById('inc-doc-panel');
-            return !!panel && !!receiptSrc.inc && panel.offsetParent !== null;
+        // ─── SISDEL: verificar el comprobante del Ingreso (#modal-inc-doc) ───────────────────────────────────────
+        // Sin IA: la persona mira la boleta y escribe monto, banco, referencia y fecha. Con los cuatro bien, Confirmar los lleva
+        // al Ingreso (monto, No. de documento y, si este usuario puede cambiarla, la fecha del pago) y con el pago se guardan
+        // el banco (bank) y la fecha del comprobante (docDate). La referencia pasa por las mismas revisiones del No. de
+        // documento (docNumProblem y boleta repetida).
+        var INC_DOC_BANKS = ['Banco Industrial', 'Banrural', 'G&T Continental', 'BAM (Banco Agromercantil)', 'BAC Credomatic', 'Bantrab', 'Banco Promerica', 'Ficohsa', 'Interbanco', 'CHN (Crédito Hipotecario Nacional)', 'Banco Inmobiliario', 'Banco Azteca', 'Vivibanco'];
+        function idvDayText(day) { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(day || '')); return m ? m[3] + '/' + m[2] + '/' + m[1] : String(day || ''); }
+        // Primero las cuentas del condominio (Bancos), despues los bancos y "Otro"
+        function incDocBankOptions(selected) {
+            let own = [];
+            try { own = (bankData().accounts || []).filter(a => a && a.active !== false && !a.deleted).map(a => [a.bankName, a.accountNumber].filter(Boolean).join(' · ')).filter(Boolean); } catch (e) { own = []; }
+            own = [...new Set(own)];
+            const banks = INC_DOC_BANKS.filter(b => !own.includes(b));
+            const known = own.concat(banks);
+            const opt = (v) => `<option value="${bankEsc(v)}"${v === selected ? ' selected' : ''}>${bankEsc(v)}</option>`;
+            const other = !!selected && !known.includes(selected);
+            return { html: `<option value="" disabled${selected ? '' : ' selected'}>Seleccione...</option>`
+                + (own.length ? `<optgroup label="Cuentas del condominio">${own.map(opt).join('')}</optgroup><optgroup label="Otro banco">${banks.map(opt).join('')}</optgroup>` : banks.map(opt).join(''))
+                + `<option value="__otro"${other ? ' selected' : ''}>Otro...</option>`, other };
         }
-        function paintIncDoc() {
-            const box = document.getElementById('inc-modal-box'), panel = document.getElementById('inc-doc-panel');
-            if (!box || !panel) return;
-            const discPane = document.getElementById('inc-pane-descuento');
-            const disc = !!discPane && !discPane.classList.contains('hidden');
-            const withDoc = !!receiptSrc.inc && !disc;
-            // "hidden" se queda siempre: lg:block la muestra solo en pantallas anchas
-            panel.classList.add('hidden');
-            panel.classList.toggle('lg:block', withDoc);
-            ['max-w-2xl', 'max-w-3xl', 'max-w-6xl'].forEach(c => box.classList.remove(c));
-            // La ventana solo se ensancha donde la boleta cabe al lado (lg); en pantallas angostas sigue como siempre
-            const wide = withDoc && window.matchMedia && window.matchMedia('(min-width: 1024px)').matches;
-            box.classList.add(wide ? 'max-w-6xl' : disc ? 'max-w-3xl' : 'max-w-2xl');
-            paintIncDocZoom();
+        function openIncDocVerify() {
+            if (!receiptSrc.inc) return;
+            const el = (id) => document.getElementById(id);
+            const info = incDocInfo || {};
+            // Lo ya confirmado, o lo que ya estaba escrito en el Ingreso
+            el('idv-amount').value = info.amount || el('inc-amount').value || '';
+            el('idv-ref').value = info.ref || el('inc-receipt-num').value || '';
+            delete el('idv-ref').dataset.touched;
+            el('idv-date').value = info.date || '';
+            el('idv-date').max = localDayKey(new Date());
+            const bank = incDocBankOptions(info.bank || '');
+            el('idv-bank').innerHTML = bank.html;
+            el('idv-bank-other').value = bank.other ? info.bank : '';
+            incDocZoomLevel = 1;
+            openModal('modal-inc-doc');
+            paintIncDocVerify();
+            setTimeout(() => { paintIncDocZoom(); if (window.matchMedia && window.matchMedia('(pointer: fine)').matches && !el('idv-amount').value) el('idv-amount').focus(); }, 60);
+        }
+        function closeIncDocVerify() { closeModal('modal-inc-doc'); }   // closeModal pinta el resumen bajo Subir Documento
+        function removeIncDoc() { clearReceiptImg('inc'); closeModal('modal-inc-doc'); }
+        // Los cuatro datos tal como estan escritos, cual esta bien y cuantos faltan
+        function incDocVerifyState() {
+            const el = (id) => document.getElementById(id);
+            const amount = parseFloat(el('idv-amount').value);
+            const pick = el('idv-bank').value;
+            const bank = pick === '__otro' ? el('idv-bank-other').value.trim().slice(0, 80) : pick;
+            const ref = el('idv-ref').value.trim();
+            const date = String(el('idv-date').value || '');
+            const dup = ref ? (findDuplicateDoc(ref) || incomeDocCloudDup(ref)) : null;
+            const refProblem = dup ? duplicateDocText(dup) : docNumProblem(ref);
+            const today = localDayKey(new Date());
+            const dateProblem = !date ? 'falta' : !/^\d{4}-\d{2}-\d{2}$/.test(date) ? 'Escriba una fecha válida.' : date > today ? 'La fecha no puede ser posterior a hoy.' : '';
+            const ok = { amount: Number.isFinite(amount) && amount > 0, bank: bank.length >= 2, ref: !refProblem, date: !dateProblem };
+            return { amount, bank, other: pick === '__otro', ref, date, dup, refProblem, dateProblem, ok, missing: Object.keys(ok).filter(k => !ok[k]).length };
+        }
+        function paintIncDocVerify() {
+            const el = (id) => document.getElementById(id);
+            if (!el('idv-confirm')) return;
+            const st = incDocVerifyState();
+            el('idv-bank-other').classList.toggle('hidden', !st.other);
+            ['amount', 'bank', 'ref', 'date'].forEach(k => {
+                const icon = el('idv-ok-' + k);
+                icon.classList.toggle('text-emerald-500', st.ok[k]);
+                icon.classList.toggle('text-slate-300', !st.ok[k]); icon.classList.toggle('dark:text-slate-600', !st.ok[k]);
+            });
+            // La boleta repetida se dice de una vez; lo demas del numero, al salir del campo
+            const refText = st.dup ? st.refProblem : (st.ref && el('idv-ref').dataset.touched === '1' ? st.refProblem : '');
+            el('idv-ref-msg').textContent = refText; el('idv-ref-msg').classList.toggle('hidden', !refText);
+            const dateText = st.dateProblem && st.dateProblem !== 'falta' ? st.dateProblem : '';
+            el('idv-date-msg').textContent = dateText; el('idv-date-msg').classList.toggle('hidden', !dateText);
+            el('idv-confirm').disabled = st.missing > 0;
+            el('idv-missing').textContent = st.missing === 0 ? 'Los cuatro datos están completos.' : st.missing === 1 ? 'Falta 1 dato' : 'Faltan ' + st.missing + ' datos';
+        }
+        function confirmIncDoc() {
+            const st = incDocVerifyState();
+            if (st.missing > 0 || !receiptSrc.inc) { paintIncDocVerify(); return; }
+            const el = (id) => document.getElementById(id);
+            // La fecha del pago solo la cambia quien la ve (finanzas.pagos_fecha): sin ella el pago queda con la fecha de hoy y
+            // la del comprobante se guarda aparte
+            const wrap = el('inc-date-wrap'), incDate = el('inc-date');
+            const canDate = !!wrap && !!incDate && window.getComputedStyle(wrap).display !== 'none';
+            incDocInfo = { amount: Math.round(st.amount * 100) / 100, bank: st.bank, ref: st.ref, date: st.date, dateApplied: canDate };
+            el('inc-amount').value = incDocInfo.amount.toFixed(2);
+            const num = el('inc-receipt-num'); num.value = st.ref; num.dataset.touched = '1';
+            if (canDate) { incDate.value = st.date; checkIncomeDate(); }
+            renderIncomeBalance(); checkIncomeDoc(true);
+            closeIncDocVerify();
+            showToast('Datos del comprobante confirmados.');
+        }
+        // Bajo "Subir Documento": lo confirmado, o el aviso de que el comprobante sigue sin verificar
+        function paintIncDocSummary() {
+            const box = document.getElementById('inc-doc-verified');
+            if (!box) return;
+            box.classList.toggle('hidden', !receiptSrc.inc);
+            if (!receiptSrc.inc) { box.innerHTML = ''; return; }
+            const link = (text) => ` <button type="button" onclick="openIncDocVerify()" class="underline font-semibold text-slate-600 dark:text-slate-300 hover:text-slate-800 dark:hover:text-white">${text}</button>`;
+            const i = incDocInfo;
+            box.innerHTML = i
+                ? `<i class="fas fa-check-circle text-emerald-500 mr-1"></i><span class="font-bold text-slate-700 dark:text-slate-200">Comprobante verificado:</span> <span class="text-slate-600 dark:text-slate-300">${bankEsc(i.bank)} · ${bankEsc(formatMoney(i.amount))} · Ref. ${bankEsc(i.ref)} · ${bankEsc(idvDayText(i.date))}${!i.dateApplied && i.date !== localDayKey(new Date()) ? ' (el pago queda con la fecha de hoy)' : ''}</span>` + link('Ver o corregir')
+                : `<i class="fas fa-exclamation-circle text-amber-500 mr-1"></i><span class="font-bold text-amber-700 dark:text-amber-300">Comprobante sin verificar.</span>` + link('Verificar ahora');
         }
         // Acercar y alejar: 1 = la boleta entera a la vista; mas, se desplaza dentro de su cuadro. Un clic en la boleta alterna
         function paintIncDocZoom() {
-            const view = document.getElementById('inc-doc-view'), img = document.getElementById('inc-doc-img');
+            const view = document.getElementById('idv-view'), img = document.getElementById('idv-img');
             if (!view || !img) return;
             const z = incDocZoomLevel;
             if (z <= 1 || !img.naturalWidth || !view.clientWidth) {
@@ -14662,17 +14778,17 @@
             const src = receiptSrc.inc;
             if (!src) return;
             src.rot = (((src.rot + dir) % 4) + 4) % 4;
-            const img = document.getElementById('inc-doc-img');
+            const img = document.getElementById('idv-img');
             if (img) img.onload = () => { img.onload = null; paintIncDocZoom(); };
             renderReceipt('inc');   // tambien gira la que se guarda con el pago
         }
         function incDocReset() {
             const src = receiptSrc.inc;
             incDocZoomLevel = 1;
-            if (src && src.rot) { src.rot = 0; const img = document.getElementById('inc-doc-img'); if (img) img.onload = () => { img.onload = null; paintIncDocZoom(); }; renderReceipt('inc'); }
+            if (src && src.rot) { src.rot = 0; const img = document.getElementById('idv-img'); if (img) img.onload = () => { img.onload = null; paintIncDocZoom(); }; renderReceipt('inc'); }
             else paintIncDocZoom();
         }
-        window.addEventListener('resize', () => { if (receiptSrc.inc) paintIncDoc(); });
+        window.addEventListener('resize', () => { if (receiptSrc.inc) paintIncDocZoom(); });
 
         function viewReceiptImage(txId) {
             const txs = Store.get('transactions');
@@ -15983,6 +16099,14 @@
                 html += `<div class="pt-3 border-t border-slate-100 dark:border-slate-700">
                     <p class="text-xs uppercase text-slate-400 font-semibold mb-1.5"><i class="fas fa-sticky-note mr-1"></i> Observaciones</p>
                     <p class="text-sm text-slate-700 dark:text-slate-200 whitespace-pre-wrap leading-relaxed">${esc(tx.notes)}</p>
+                </div>`;
+            }
+
+            // SISDEL: banco y fecha del comprobante (se confirman al verificar la boleta en el Ingreso)
+            if (tx.bank || tx.docDate) {
+                html += `<div class="pt-3 border-t border-slate-100 dark:border-slate-700">
+                    <p class="text-xs uppercase text-slate-400 font-semibold mb-1.5"><i class="fas fa-university mr-1"></i> Comprobante${tx.docChecked ? ' verificado' : ''}</p>
+                    <p class="text-sm text-slate-700 dark:text-slate-200">${[tx.bank ? 'Banco: ' + esc(tx.bank) : '', tx.docDate ? 'Fecha del comprobante: ' + esc(idvDayText(tx.docDate)) : ''].filter(Boolean).join(' · ')}</p>
                 </div>`;
             }
 

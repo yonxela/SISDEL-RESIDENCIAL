@@ -2,13 +2,12 @@
 // Este archivo no importa firebase ni llama a internet: arma y valida los documentos (se prueba con scripts/test-fel.mjs).
 // Tipos de documento: FACT (factura con IVA incluido, regimen general), RECI (recibo, sin IVA) y RDON (recibo por donacion,
 // sin IVA; exige el tipo de personeria del emisor). Las frases de cada tipo las define el emisor (configuracion).
-// El RECI tambien lleva el tipo de personeria SI el emisor lo tiene (2026-12-04): la SAT exige que el emisor este afiliado al IVA
-// salvo, en el RECI y el RDON, para ciertas personerias (Reglas y validaciones, 2.5.2). Una asociacion sin afiliacion al IVA en
-// su RTU (La Perla) recibia "[9004] FEL_RCP302 El NIT no esta afiliado al IVA" en el recibo, que iba sin ese dato.
+// El RECI NO lleva el tipo de personeria: se probo mandarlo el 2026-12-04 (por el rechazo "[9004] FEL_RCP302 El NIT no esta
+// afiliado al IVA" de un emisor sin IVA en su RTU) y la SAT lo rechazo igual; se dejo como el recibo que si certifico.
 
 const DOC_TYPES = {
     FACT: { label: 'Factura', taxes: true },
-    RECI: { label: 'Recibo', taxes: false, personeria: 'optional' },
+    RECI: { label: 'Recibo', taxes: false },
     RDON: { label: 'Recibo por donación', taxes: false, personeria: true }
 };
 const ENVS = ['test', 'prod'];
@@ -143,7 +142,7 @@ function buildDte(emitter, input, opts) {
     const docConfig = (emitter.docs || {})[docType] || {};
     const phrases = normalizePhrases(docConfig.frases);
     if (!phrases.length) fail(`El emisor no tiene frases configuradas para ${kind.label}.`, 'failed-precondition');
-    // RDON lo exige; RECI lo lleva si el emisor lo tiene (personeria: 'optional'); FACT nunca
+    // Solo el RDON lleva el tipo de personeria (y lo exige)
     const personeria = /^\d{3,4}$/.test(String(emitter.tipoPersoneria || '')) ? String(emitter.tipoPersoneria) : '';
     if (kind.personeria === true && !personeria) {
         fail('Para el recibo por donación falta el tipo de personería del emisor.', 'failed-precondition');

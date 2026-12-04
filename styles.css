@@ -912,3 +912,79 @@ body {
         padding: 0.75rem 1rem;
     }
 }
+
+/* Avisos (SISDEL.showToast): flotan arriba al centro, sobre todo lo demas, y no ocupan lugar en la pagina ni reciben clics.
+   Antes no tenian estilo: salian al final de la pagina con el icono a todo el ancho y, en finanzas.html (una columna del alto
+   de la pantalla), un solo aviso le quitaba todo el alto a OIKOS mientras duraba */
+.toast-container {
+    position: fixed;
+    top: max(16px, env(safe-area-inset-top));
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 10000;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+    width: max-content;
+    max-width: calc(100vw - 24px);
+    pointer-events: none;
+}
+
+.toast {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    max-width: min(34rem, 100%);
+    padding: 11px 16px;
+    border-radius: 12px;
+    background: var(--bg-surface-solid);
+    color: var(--text-primary);
+    border: 1px solid var(--border-strong);
+    box-shadow: var(--shadow-xl);
+    font-size: 0.92rem;
+    font-weight: 600;
+    line-height: 1.35;
+    animation: toastIn 0.25s ease both;
+}
+
+.toast-icon {
+    display: flex;
+    flex-shrink: 0;
+}
+
+.toast-icon svg {
+    width: 20px;
+    height: 20px;
+    display: block;
+}
+
+.toast-message {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+@keyframes toastIn {
+    from {
+        opacity: 0;
+        transform: translateY(-10px);
+    }
+
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+
+@keyframes fadeOut {
+    to {
+        opacity: 0;
+        transform: translateY(-6px);
+    }
+}
+
+@media print {
+    .toast-container {
+        display: none;
+    }
+}

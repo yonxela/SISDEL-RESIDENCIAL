@@ -1314,6 +1314,94 @@ async function run() {
         await page.evaluate(`(() => { window.sisdelChats = window.__realChats2; })()`);
         await oikos(`(() => { window.alert = window.__realAlert3; window.__chatFile = null; chatMessages = []; chatCurrentId = null; navigate('dashboard'); })()`);
 
+        // ───────── Buscar en los chats: palabra o frase en cualquier mensaje, nombres y telefonos (pedido del usuario el 2026-12-03) ─────────
+        console.log('\nChats: buscar en los mensajes, nombres y telefonos');
+        // Chats y mensajes inventados; la busqueda es la de verdad (SisdelFinanzasChats.searchMessages y snippet de finanzas.html)
+        await page.evaluate(`(() => {
+            window.__realChats3 = window.sisdelChats; window.__loads = 0;
+            const now = Date.now();
+            const at = (min) => new Date(now - min * 60000).toISOString();
+            const state = { ready: true, unread: 1, chats: [
+                { id: '50255550011', phone: '50255550011', channel: 'meta', names: ['Rosa Pineda'], units: ['C118'], lastAt: at(5), unread: 1, lastMessage: { text: 'Pero no he recibido nada', at: at(5) } },
+                { id: '50255550012', phone: '50255550012', channel: 'meta', names: ['Tomás Girón'], units: ['F002'], lastAt: at(10), unread: 0, lastMessage: { text: 'gracias', at: at(10) } },
+                { id: '50244440013', phone: '50244440013', channel: 'meta', names: ['Lidia Cabrera'], units: ['D261'], lastAt: at(20), unread: 0, lastMessage: { text: 'ok', at: at(20) } }
+            ] };
+            const many = [];
+            for (let i = 0; i < 45; i++) many.push({ id: 'cuota-' + i, fromMe: true, body: 'Recordatorio de la cuota número ' + i, at: at(300 + i) });
+            const msgs = {
+                '50255550011': [
+                    { id: 'r1', fromMe: false, body: 'Pero no he recibido nada de la boleta', at: at(5) },
+                    { id: 'r2', fromMe: true, template: 'mensaje_chat', aviso: 'Ya recibimos su pago, gracias', body: 'Mensaje de la administración: Ya recibimos su pago, gracias.', at: at(30) },
+                    { id: 'r3', fromMe: false, body: 'Hola <b>vecino</b> & amigos', at: at(40) }
+                ].concat(Array.from({ length: 30 }, (_, i) => ({ id: 'relleno-' + i, fromMe: i % 2 === 0, body: 'Mensaje de relleno ' + i, at: at(60 + i) }))),
+                '50255550012': [{ id: 't1', fromMe: false, body: 'Todavía no lo he recibido, no he podido ir', at: at(10) }].concat(many),
+                '50244440013': [{ id: 'l1', fromMe: false, body: 'ok', at: at(20) }]
+            };
+            let loaded = false;
+            window.__chatIndex = { msgs };
+            window.sisdelChats = { available: true, state,
+                subscribe: (cb) => { cb(state); return () => {}; },
+                watchMessages: (id, cb) => { cb((msgs[id] || []).slice().sort((a, b) => (a.at < b.at ? -1 : 1)), null); return () => {}; },
+                send: async () => ({ ok: true }), markRead: async () => ({ ok: true }), loadHistory: async () => ({ ok: true, saved: 0 }), loadMedia: async () => ({ ok: false }),
+                messageIndex: () => ({ entries: loaded ? state.chats.map((c) => ({ chat: c, messages: msgs[c.id] })) : [], complete: loaded, loading: !loaded && window.__loads > 0, done: loaded ? 3 : 1, total: 3, error: null }),
+                loadMessageIndex: () => { window.__loads++; return new Promise((ok) => setTimeout(() => { loaded = true; ok({ changed: 3 }); }, 700)); },
+                searchMessages: SisdelFinanzasChats.searchMessages, snippet: SisdelFinanzasChats.snippet, messageText: SisdelFinanzasChats.messageText
+            };
+        })()`);
+        await oikos(`(() => { chatUnreadAuto = true; chatFilter = 'all'; navigate('chats'); })()`);
+        const chatType = async (text, wait) => { await oikos(`(() => { const el = document.getElementById('chat-search'); el.value = ${JSON.stringify(text)}; el.dispatchEvent(new Event('input')); })()`); await sleep(wait || 350); };
+        const CHATLIST = `(() => {
+            const list = document.getElementById('chat-list');
+            const hits = [...list.querySelectorAll('button.chat-msg-hit')];
+            return { heads: [...list.querySelectorAll('p.uppercase')].map((p) => p.textContent.trim()), hits: hits.map((b) => b.dataset.msg), labels: hits.map((b) => (b.textContent.match(/^.*?(Enviado|Recibido):/) || [])[1] || ''), marks: list.querySelectorAll('button.chat-msg-hit mark').length, status: (document.getElementById('chat-search-status') || {}).textContent || '', note: document.getElementById('chat-list-note').textContent, chats: [...list.querySelectorAll('button[onclick^="openChat(this.dataset.id)"]')].map((b) => b.dataset.id), more: (list.querySelector('button[onclick="chatMoreResults()"]') || {}).textContent || '', bold: !!list.querySelector('button.chat-msg-hit b') };
+        })()`;
+        await chatType('recibido', 300);
+        const loading = await oikos(CHATLIST);
+        record('la primera busqueda lee los mensajes una vez y mientras tanto dice que esta buscando', /Buscando en los mensajes/.test(loading.status) && (await page.evaluate('window.__loads')) === 1, JSON.stringify(loading));
+        await sleep(800);
+        const rec = await oikos(CHATLIST);
+        record('al terminar salen los mensajes que traen la palabra (enviados y recibidos), del mas nuevo al mas viejo, con lo buscado marcado', JSON.stringify(rec.hits) === JSON.stringify(['r1', 't1']) && rec.marks >= 2 && JSON.stringify(rec.labels) === JSON.stringify(['Recibido', 'Recibido']) && rec.heads.some((h) => /^Mensajes · 2$/.test(h)) && /2 mensaje\(s\) coinciden/.test(rec.note), JSON.stringify(rec));
+        await chatType('no he recibido');
+        const phrase = await oikos(CHATLIST);
+        record('una frase: primero el mensaje que la trae tal cual, despues el que trae las palabras separadas', JSON.stringify(phrase.hits) === JSON.stringify(['r1', 't1']), JSON.stringify(phrase.hits));
+        await chatType('YA RECIBIMOS SU PAGO');
+        const sentHit = await oikos(CHATLIST);
+        record('lo escrito en un mensaje enviado con plantilla se encuentra (sin importar mayusculas) y dice Enviado', JSON.stringify(sentHit.hits) === JSON.stringify(['r2']) && sentHit.labels[0] === 'Enviado', JSON.stringify(sentHit));
+        await chatType('5555 0012');
+        const byPhone = await oikos(CHATLIST);
+        record('un telefono (con espacios) encuentra su chat', JSON.stringify(byPhone.chats) === JSON.stringify(['50255550012']), JSON.stringify(byPhone));
+        await chatType('lidia cab');
+        const byName = await oikos(CHATLIST);
+        record('el nombre del vecino (el principio de sus palabras) encuentra su chat', JSON.stringify(byName.chats) === JSON.stringify(['50244440013']) && byName.heads.some((h) => /^Chats · 1$/.test(h)), JSON.stringify(byName));
+        await chatType('vecino');
+        const escaped = await oikos(CHATLIST);
+        record('lo que escribio un vecino con etiquetas se ve como texto (escapado)', escaped.hits.includes('r3') && !escaped.bold, JSON.stringify(escaped));
+        await chatType('cuota');
+        const manyHits = await oikos(CHATLIST);
+        record('con muchos resultados se ven 40 y "Ver más mensajes"', manyHits.hits.length === 40 && /Ver más mensajes \(5 más\)/.test(manyHits.more), JSON.stringify([manyHits.hits.length, manyHits.more]));
+        await oikos(`chatMoreResults()`);
+        record('"Ver más mensajes" muestra los demas', (await oikos(CHATLIST)).hits.length === 45);
+        record('ninguna busqueda volvio a leer los mensajes (quedan en la memoria)', (await page.evaluate('window.__loads')) === 1, String(await page.evaluate('window.__loads')));
+        // Tocar un resultado: abre el chat en ESE mensaje, centrado y resaltado
+        await chatType('boleta');
+        const jumped = await oikos(`(async () => {
+            const hit = document.querySelector('#chat-list button.chat-msg-hit[data-msg="r1"]');
+            hit.click();
+            await new Promise((r) => setTimeout(r, 300));
+            const box = document.getElementById('chat-messages');
+            const el = box.querySelector('[data-msg-id="r1"]');
+            const b = el.getBoundingClientRect(), r = box.getBoundingClientRect();
+            return { current: chatCurrentId, ring: !!el.querySelector('.ring-amber-400'), mark: (el.querySelector('mark') || {}).textContent || '', visible: b.top >= r.top && b.bottom <= r.bottom, notBottom: box.scrollHeight - box.scrollTop - box.clientHeight > 40, active: !!document.querySelector('#chat-list button.chat-msg-hit[data-msg="r1"].bg-amber-50') };
+        })()`);
+        record('tocar un resultado abre ese chat en ESE mensaje: centrado, resaltado y con lo buscado marcado', jumped.current === '50255550011' && jumped.ring && /boleta/i.test(jumped.mark) && jumped.visible && jumped.active, JSON.stringify(jumped));
+        const plain = await oikos(`(async () => { openChat('50255550012'); await new Promise((r) => setTimeout(r, 200)); const box = document.getElementById('chat-messages'); return { ring: !!box.querySelector('.ring-amber-400'), bottom: box.scrollHeight - box.scrollTop - box.clientHeight < 40 }; })()`);
+        record('abrir otro chat de la lista es como siempre (al final, sin resaltar nada)', !plain.ring && plain.bottom, JSON.stringify(plain));
+        await chatType('a');
+        record('con una sola letra no busca en los mensajes', (await oikos(CHATLIST)).hits.length === 0 && !(await oikos(CHATLIST)).heads.some((h) => /^Mensajes/.test(h)));
+        await chatType('');
+        await page.evaluate(`(() => { window.sisdelChats = window.__realChats3; })()`);
+        await oikos(`(() => { chatMessages = []; chatCurrentId = null; chatJump = null; navigate('dashboard'); })()`);
+
         console.log('\nLote o casa');
         const finRef = (id) => condoRef.collection('finanzas_residentes').doc(id);
         // El formulario de un residente nuevo pide el tipo; el de uno que ya existia sin tipo se puede editar sin elegirlo

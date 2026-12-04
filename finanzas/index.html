@@ -750,7 +750,7 @@
                         <div id="chat-list-pane" class="md:w-[22rem] shrink-0 flex flex-col bg-white dark:bg-slate-800 rounded-2xl border border-slate-100 dark:border-slate-700 shadow-sm overflow-hidden">
                             <div class="p-3 border-b border-slate-100 dark:border-slate-700 space-y-2">
                                 <div class="flex gap-2">
-                                    <div class="relative flex-1"><i class="fas fa-search absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-sm"></i><input type="text" id="chat-search" autocomplete="off" oninput="renderChatList()" class="w-full pl-9 pr-3 py-2 bg-slate-50 dark:bg-slate-700 dark:text-white border border-slate-200 dark:border-slate-600 rounded-lg text-sm outline-none focus:ring-2 focus:ring-emerald-500" placeholder="Buscar chat o vecino..."></div>
+                                    <div class="relative flex-1"><i class="fas fa-search absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-sm"></i><input type="search" id="chat-search" autocomplete="off" spellcheck="false" oninput="chatSearchChanged()" class="w-full pl-9 pr-3 py-2 bg-slate-50 dark:bg-slate-700 dark:text-white border border-slate-200 dark:border-slate-600 rounded-lg text-sm outline-none focus:ring-2 focus:ring-emerald-500" placeholder="Buscar vecino, lote, teléfono o palabra..." title="Busca en los nombres, lotes y teléfonos de los chats y en el texto de todos los mensajes enviados y recibidos"></div>
                                     <button type="button" onclick="toggleChatNew()" id="btn-chat-new" class="px-3 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold transition" title="Escribirle a un residente"><i class="fas fa-plus"></i></button>
                                 </div>
                                 <div id="chat-new-wrap" class="hidden">
@@ -3938,9 +3938,14 @@
                 list.innerHTML = rv.rows.length ? rv.rows.map(function (r) { return chatResidentRowHtml(r, rv.byResident, text); }).join('') : '<p class="p-6 text-center text-sm text-slate-400">Ningún vecino coincide.</p>';
                 return;
             }
-            let chats = st.chats.filter(function (c) { return chatFilter === 'all' || c.unread > 0; });
+            const scope = st.chats.filter(function (c) { return chatFilter === 'all' || c.unread > 0; });
+            let chats = scope;
             if (text.trim()) chats = SisdelBusqueda.filter(chats, text, function (c) { return [(c.names || []).join(' '), (c.units || []).join(' '), c.phone || c.id, c.lastPushname || '']; });
-            if (note) note.textContent = st.chats.length + ' chat(s)' + (st.unread ? ' · ' + st.unread + ' sin leer' : '');
+            // SISDEL (2026-12-03): al buscar, tambien los MENSAJES (enviados y recibidos) de los chats de esta pestaña que traen lo escrito
+            const found = text.trim() ? chatMessageResults(text, scope) : null;
+            if (note) note.textContent = found
+                ? chats.length + ' chat(s) y ' + found.results.length + ' mensaje(s) coinciden' + (found.loading ? ' · buscando...' : '')
+                : st.chats.length + ' chat(s)' + (st.unread ? ' · ' + st.unread + ' sin leer' : '');
             // Al buscar, tambien los vecinos que todavia no tienen chat (para escribirles directo)
             let others = '';
             if (text.trim() && chatFilter === 'all') {
@@ -3950,12 +3955,13 @@
                 const extra = rv.rows.filter(function (r) { return !withChat.has(String(r.id)); });
                 if (extra.length) others = '<p class="px-3 pt-3 pb-1 text-[11px] font-bold uppercase tracking-wide text-slate-400">Otros vecinos · escribirles</p>' + extra.map(function (r) { return chatResidentRowHtml(r, rv.byResident, text); }).join('');
             }
+            const msgHtml = found ? chatMessageResultsHtml(found, text) : '';
             if (!chats.length) {
-                list.innerHTML = others || '<p class="p-6 text-center text-sm text-slate-400">' + (st.chats.length ? 'Ningún chat ni vecino coincide.' : 'Todavía no hay conversaciones. Para escribirle a un vecino abra la pestaña <b>Vecinos</b> o búsquelo arriba.') + '</p>';
+                list.innerHTML = (msgHtml || others) ? msgHtml + others : '<p class="p-6 text-center text-sm text-slate-400">' + (st.chats.length ? 'Ningún chat ni vecino coincide.' : 'Todavía no hay conversaciones. Para escribirle a un vecino abra la pestaña <b>Vecinos</b> o búsquelo arriba.') + '</p>';
                 return;
             }
             const mark = function (v) { return text.trim() ? SisdelBusqueda.highlight(v, text) : chatEsc(v); };
-            list.innerHTML = chats.map(function (c) {
+            list.innerHTML = (found ? '<p class="px-3 pt-3 pb-1 text-[11px] font-bold uppercase tracking-wide text-slate-400">Chats · ' + chats.length + '</p>' : '') + chats.map(function (c) {
                 const last = c.lastMessage || {};
                 // "[image]" (como se guardaba antes del 2026-12-03) se lee "[Imagen]"
                 const oldTag = /^\[(\w+)\]$/.exec(String(last.text || ''));
@@ -3968,7 +3974,65 @@
                     + '<span class="flex-1 min-w-0"><span class="flex items-center justify-between gap-2"><span class="font-semibold text-sm text-slate-800 dark:text-slate-100 truncate">' + mark(chatTitle(c)) + '</span><span class="text-[11px] shrink-0 ' + (c.unread > 0 ? 'text-emerald-600 font-bold' : 'text-slate-400') + '">' + chatEsc(chatTimeText(c.lastAt)) + '</span></span>'
                     + '<span class="flex items-center justify-between gap-2"><span class="text-xs text-slate-500 dark:text-slate-400 truncate">' + ((c.units || []).length ? '<b>' + mark((c.units || []).join(', ')) + '</b> · ' : '') + preview + '</span>' + unread + '</span></span>'
                     + '</button>';
-            }).join('') + others;
+            }).join('') + msgHtml + others;
+        }
+        // ─── SISDEL: busqueda en los mensajes (pedido del usuario el 2026-12-03: "opcion de busqueda de palabra o frase en cualquier
+        // mensaje recibido o enviado, nombres de vecinos o numeros de telefono") ───
+        // La primera busqueda lee los mensajes de todos los chats (finanzas-chats.js, loadMessageIndex) y quedan en la memoria de la
+        // pagina; despues solo se vuelven a leer los que cambiaron. Mientras lee, la lista dice cuanto va y muestra lo que ya encontro.
+        // Tocar un resultado abre el chat en ESE mensaje, resaltado. `var`: OIKOS pinta pantallas al arrancar.
+        var chatSearchTimer = null;
+        var chatMsgLimit = 40;
+        var chatJump = null;       // { chatId, msgId, q, done }: el mensaje al que se va al abrir el chat desde un resultado
+        var chatJumpNext = null;
+        var chatIndexPaint = 0;
+        function chatSearchChanged() {
+            clearTimeout(chatSearchTimer);
+            chatSearchTimer = setTimeout(function () { chatMsgLimit = 40; renderChatList(); }, 180);
+        }
+        function chatMoreResults() { chatMsgLimit += 60; renderChatList(); }
+        // { results, loading, done, total, error } o null si no hay como buscar en los mensajes (menos de 2 letras, sin el puente)
+        function chatMessageResults(text, scope) {
+            const api = sisdelChatsApi();
+            if (!api || typeof api.loadMessageIndex !== 'function' || typeof api.searchMessages !== 'function') return null;
+            if (SisdelBusqueda.query(text).tokens.join('').length < 2) return null;
+            const idx = api.messageIndex();
+            if (!idx.complete && !idx.loading) {
+                api.loadMessageIndex(function () {
+                    // Mientras lee, se repinta de vez en cuando (no en cada chat)
+                    const now = Date.now();
+                    if (now - chatIndexPaint > 500 && currentView === 'chats') { chatIndexPaint = now; renderChatList(); }
+                }).then(function (r) { if (r && r.changed && currentView === 'chats') renderChatList(); }).catch(function () { if (currentView === 'chats') renderChatList(); });
+            }
+            const ids = new Set(scope.map(function (c) { return c.id; }));
+            const entries = idx.entries.filter(function (e) { return ids.has(e.chat.id); });
+            const found = api.searchMessages(entries, text, SisdelBusqueda);
+            return { results: found.results, loading: !idx.complete, done: idx.done, total: idx.total, error: idx.error };
+        }
+        function chatMessageResultsHtml(found, text) {
+            const api = sisdelChatsApi();
+            const head = '<p class="px-3 pt-3 pb-1 text-[11px] font-bold uppercase tracking-wide text-slate-400">Mensajes · ' + found.results.length + '</p>';
+            const status = found.loading
+                ? '<p id="chat-search-status" class="px-3 py-2 text-xs text-slate-500 dark:text-slate-400"><i class="fas fa-spinner fa-spin mr-1"></i>Buscando en los mensajes de los chats' + (found.total ? '... ' + found.done + ' de ' + found.total : '...') + '</p>'
+                : (found.error ? '<p id="chat-search-status" class="px-3 py-2 text-xs text-rose-500">' + chatEsc(found.error) + '</p>' : '');
+            if (!found.results.length) return head + (status || '<p id="chat-search-status" class="px-3 py-2 text-xs text-slate-400">Ningún mensaje trae lo que escribió.</p>');
+            const rows = found.results.slice(0, chatMsgLimit).map(function (x) {
+                const c = x.chat;
+                const m = x.message;
+                const units = (c.units || []).join(', ');
+                const piece = api.snippet(x.shown || x.extra, text, SisdelBusqueda, 120);
+                return '<button type="button" onclick="openChatAt(this.dataset.chat, this.dataset.msg)" data-chat="' + chatEsc(c.id) + '" data-msg="' + chatEsc(m.id) + '" class="chat-msg-hit w-full text-left px-3 py-2 transition ' + (chatJump && chatJump.msgId === m.id && chatCurrentId === c.id ? 'bg-amber-50 dark:bg-amber-900/20' : 'hover:bg-slate-50 dark:hover:bg-slate-700/40') + '">'
+                    + '<span class="flex items-center justify-between gap-2"><span class="font-semibold text-sm text-slate-800 dark:text-slate-100 truncate">' + chatEsc(chatTitle(c)) + (units ? ' <span class="font-normal text-slate-500 dark:text-slate-400">· ' + chatEsc(units) + '</span>' : '') + '</span><span class="text-[11px] shrink-0 text-slate-400">' + chatEsc(chatTimeText(m.at)) + '</span></span>'
+                    + '<span class="block text-xs text-slate-600 dark:text-slate-300 mt-0.5 leading-snug">' + (m.fromMe ? '<span class="font-semibold text-emerald-700 dark:text-emerald-400">Enviado: </span>' : '<span class="font-semibold text-sky-700 dark:text-sky-400">Recibido: </span>') + SisdelBusqueda.highlight(piece, text) + '</span>'
+                    + '</button>';
+            }).join('');
+            const more = found.results.length > chatMsgLimit ? '<button type="button" onclick="chatMoreResults()" class="w-full px-3 py-2 text-xs font-semibold text-emerald-700 dark:text-emerald-400 hover:bg-slate-50 dark:hover:bg-slate-700/40">Ver más mensajes (' + (found.results.length - chatMsgLimit) + ' más)</button>' : '';
+            return head + status + rows + more;
+        }
+        // Abre el chat en ese mensaje (lo centra y lo resalta, con lo buscado marcado)
+        function openChatAt(chatId, msgId) {
+            chatJumpNext = { chatId: String(chatId || ''), msgId: String(msgId || ''), q: (document.getElementById('chat-search') || {}).value || '', done: false };
+            openChat(chatId);
         }
         // Los vecinos vigentes para la pestaña Vecinos y la busqueda: { rows, total, byResident (residente -> su chat) }
         function chatResidentRows(text, limit) {
@@ -3999,6 +4063,8 @@
             if (String(id || '') !== String(chatCurrentId || '')) window.__chatFile = null;   // un archivo elegido no pasa a otro chat
             stopChatMessages();
             chatCurrentId = String(id || '') || null;
+            chatJump = chatJumpNext && chatJumpNext.chatId === chatCurrentId ? chatJumpNext : null;
+            chatJumpNext = null;
             chatNewResident = null;
             chatMessages = [];
             renderChatList();
@@ -4176,16 +4242,23 @@
                 // SISDEL (2026-11-27): lo que se escribio en el chat se ve como un mensaje normal; si salio dentro de una plantilla de Meta
                 // (fuera de las 24 horas), una linea chica lo dice y el texto completo que le llego esta al pasar el raton
                 const shown = mine && m.template && m.aviso ? m.aviso : m.body;
-                const body = shown ? '<div class="whitespace-pre-wrap break-words">' + chatEsc(shown) + '</div>' : (m.placeholder ? '<div class="italic text-xs opacity-60">(mensaje sin texto todavía)</div>' : '');
+                const target = !!(chatJump && chatJump.msgId === m.id);
+                const body = shown ? '<div class="whitespace-pre-wrap break-words">' + (target && chatJump.q ? SisdelBusqueda.highlight(shown, chatJump.q) : chatEsc(shown)) + '</div>' : (m.placeholder ? '<div class="italic text-xs opacity-60">(mensaje sin texto todavía)</div>' : '');
                 const tplNote = mine && m.template ? '<div class="mt-0.5 text-[10px] italic opacity-70" title="' + chatEsc('Le llegó: ' + (m.body || '')) + '">' + (m.source === 'recordatorio' ? 'Aviso de Recordatorios' : 'Mensaje oficial (plantilla de Meta)') + '</div>' : '';
                 const who = mine ? (m.source === 'sisdel' ? (m.sentByName ? 'Enviado por ' + chatEsc(m.sentByName) : 'Enviado desde SISDEL') : m.source === 'recordatorio' ? 'Recordatorios' + (m.sentByName && m.sentByName !== 'Recordatorios' ? ' · ' + chatEsc(m.sentByName) : '') : 'Desde el teléfono o un envío automático') : '';
                 const err = m.ack === 'failed' && m.error ? '<div class="text-[11px] text-rose-600">No se envió: ' + chatEsc(m.error) + '</div>' : '';
-                return sep + '<div class="flex ' + (mine ? 'justify-end' : 'justify-start') + '"><div class="max-w-[78%] px-3 py-2 rounded-2xl text-sm shadow-sm ' + (mine ? 'bg-emerald-100 dark:bg-emerald-800/60 text-slate-800 dark:text-slate-50 rounded-br-md' : 'bg-white dark:bg-slate-700 text-slate-800 dark:text-slate-100 rounded-bl-md') + '">'
+                return sep + '<div data-msg-id="' + chatEsc(m.id) + '" class="flex ' + (mine ? 'justify-end' : 'justify-start') + '"><div class="max-w-[78%] px-3 py-2 rounded-2xl text-sm shadow-sm ' + (target ? 'ring-2 ring-amber-400 ' : '') + (mine ? 'bg-emerald-100 dark:bg-emerald-800/60 text-slate-800 dark:text-slate-50 rounded-br-md' : 'bg-white dark:bg-slate-700 text-slate-800 dark:text-slate-100 rounded-bl-md') + '">'
                     + media + body + tplNote + err
                     + '<div class="mt-0.5 flex items-center justify-end gap-1.5 text-[10px] text-slate-500 dark:text-slate-300">' + (who ? '<span class="mr-auto">' + who + '</span>' : '') + chatEsc(new Date(m.at).toLocaleTimeString('es-GT', { hour: '2-digit', minute: '2-digit' })) + (mine ? ' ' + chatTicks(m.ack) : '') + '</div>'
                     + '</div></div>';
             }).join('');
-            if (atBottom || box.dataset.first !== '1') { box.scrollTop = box.scrollHeight; box.dataset.first = '1'; }
+            // Abierto desde un resultado de la busqueda: se va a ESE mensaje (una vez; despues el chat se comporta como siempre)
+            const jumpEl = chatJump && !chatJump.done ? box.querySelector('[data-msg-id="' + (window.CSS && CSS.escape ? CSS.escape(chatJump.msgId) : chatJump.msgId) + '"]') : null;
+            if (jumpEl) {
+                chatJump.done = true;
+                box.dataset.first = '1';
+                box.scrollTop = Math.max(0, box.scrollTop + jumpEl.getBoundingClientRect().top - box.getBoundingClientRect().top - box.clientHeight / 2 + jumpEl.offsetHeight / 2);
+            } else if (atBottom || box.dataset.first !== '1') { box.scrollTop = box.scrollHeight; box.dataset.first = '1'; }
             chatLoadImages();
         }
         // SISDEL (2026-11-27, pedido del usuario: "despues de escribir el mensaje, al presionar Enter que lo envie"): Enter envia y

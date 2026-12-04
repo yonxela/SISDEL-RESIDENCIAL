@@ -138,8 +138,11 @@ async function run() {
 
         console.log('\nCon el privilegio: el recibo del pago que cubrio tres cuotas y su mora');
         await adminDoc.update({ privilegios: { ...previousPrivileges, 'facturas.ver': true, 'facturas.emitir': true } });
+        // Antes de salir de cada pagina se espera a que termine de guardar (ver page.settle: el emulador se traba si no)
+        await page.settle();
         await page.goto(`${BASE}/admin.html`);
         await page.waitFor(`typeof SISDEL !== 'undefined' && document.readyState === 'complete'`, 'el panel admin');
+        await page.settle();
         const seen = page.errors.length;
         await page.evaluate(`SISDEL.logout()`);
         await page.waitFor(`location.pathname.endsWith('/index.html') && document.readyState === 'complete'`, 'el login');

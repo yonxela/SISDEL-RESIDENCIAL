@@ -62,7 +62,12 @@ const cuota = [{ description: 'PAGO CUOTA MANTENIMIENTO Y AGUA DE LOTE X001 CORR
 section('Recibo (RECI): sin IVA');
 {
     const b = D.buildDte(emitter, { docType: 'RECI', items: cuota, buyer: { kind: 'NIT', taxId: BUYER, name: 'JUAN PEREZ' } }, OPTS);
-    equal('tipo, fecha y moneda', b.dte.Header, { DocType: 'RECI', IssuedDateTime: OPTS.issuedAt, Currency: 'GTQ' });
+    // El recibo lleva el tipo de personeria si el emisor lo tiene: sin el, la SAT exige afiliacion al IVA ("[9004] FEL_RCP302")
+    equal('tipo, fecha, moneda y el tipo de personeria del emisor', b.dte.Header, { DocType: 'RECI', IssuedDateTime: OPTS.issuedAt, Currency: 'GTQ', AdditionalIssueDocInfo: [{ Name: 'TipoPersoneria', Data: null, Value: '724' }] });
+    for (const bad of ['', undefined, '72', 'abc', '12345']) {
+        const plain = D.buildDte({ ...emitter, tipoPersoneria: bad }, { docType: 'RECI', items: cuota, buyer: { kind: 'CF' } }, OPTS);
+        equal(`sin un tipo de personeria valido (${JSON.stringify(bad)}) el recibo se arma igual, sin ese dato`, plain.dte.Header, { DocType: 'RECI', IssuedDateTime: OPTS.issuedAt, Currency: 'GTQ' });
+    }
     equal('las lineas no llevan impuestos y el total no trae IVA', [b.dte.Items[0].Taxes, b.dte.Totals], [null, { GrandTotal: { InvoiceTotal: '460.000000' } }]);
     equal('la frase del emisor va como un par con el mismo numero', b.dte.Seller.AdditionlInfo, [{ Name: 'TipoFrase', Data: '1', Value: '4' }, { Name: 'Escenario', Data: '1', Value: '5' }]);
     equal('el emisor va sin ceros y con su establecimiento', [b.dte.Seller.TaxID, b.dte.Seller.BranchInfo.Code, b.dte.Seller.BranchInfo.AddressInfo.City], [SELLER, '2', '11001']);
@@ -85,6 +90,7 @@ section('Recibo por donacion (RDON)');
 section('Factura (FACT): IVA incluido');
 {
     const b = D.buildDte(emitter, { docType: 'FACT', items: [{ description: 'Servicio', qty: 2, price: 56 }, { description: 'Tarjeta', qty: 1, price: 11.2, type: 'Bien' }], buyer: { kind: 'CF' } }, OPTS);
+    equal('la factura no lleva el tipo de personeria aunque el emisor lo tenga', b.dte.Header.AdditionalIssueDocInfo, undefined);
     equal('base = total / 1.12 e IVA en cada linea', b.dte.Items.map((i) => [i.Taxes.Tax[0].TaxableAmount, i.Taxes.Tax[0].Amount, i.Totals.TotalItem]), [['100.000000', '12.000000', '112.000000'], ['10.000000', '1.200000', '11.200000']]);
     equal('total de IVA y total del documento', [b.dte.Totals.TotalTaxes.TotalTax[0].Amount, b.dte.Totals.GrandTotal.InvoiceTotal, b.total, b.tax], ['13.200000', '123.200000', 123.2, 13.2]);
     equal('un bien va en unidades', [b.dte.Items[1].Type, b.dte.Items[1].UnitOfMeasure], ['Bien', 'UNI']);

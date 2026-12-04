@@ -135,6 +135,20 @@ export async function launch(chromePath, extraArgs = []) {
             return used ? Math.round(used.value / 1048576) : null;
         };
         page.close = () => connection.send('Target.closeTarget', { targetId }).catch(() => {});
+        // Espera a que la pagina termine de guardar en Firestore (hasta 5 s). Cada pagina guarda su diagnostico de carga (_diag)
+        // al quedar lista y OIKOS sube lo suyo: si la prueba navega o cierra la sesion con una escritura a medias, el emulador
+        // de Firestore falla al evaluar sus reglas (ArrayIndexOutOfBounds en BufferingRequestListener) y deja sin respuesta las
+        // escrituras de la pagina siguiente y, con ellas, sus lecturas nuevas. Llamarla antes de salir de una pagina
+        page.settle = async () => {
+            try {
+                await page.evaluate(`(async () => {
+                    await new Promise((r) => setTimeout(r, 300));
+                    const fb = window.sisdelFirebase;
+                    if (fb && fb.db && fb.db.waitForPendingWrites) await Promise.race([fb.db.waitForPendingWrites(), new Promise((r) => setTimeout(r, 5000))]);
+                    return true;
+                })()`);
+            } catch (error) { /* una pagina sin contexto (en blanco, a medio cargar) no tiene nada pendiente */ }
+        };
         // Entra con un codigo de acceso de prueba y espera a la pagina de inicio del usuario
         page.login = async (baseUrl, code) => {
             await page.goto(`${baseUrl}/index.html`);
@@ -142,15 +156,8 @@ export async function launch(chromePath, extraArgs = []) {
             // Sin marcar "Recordar mi clave": el ingreso no pregunta ni guarda nada (esa casilla la prueba test-ingreso-navegador.mjs)
             await page.evaluate(`(() => { document.getElementById('accessCode').value = ${JSON.stringify(code)}; document.getElementById('btnSubmit').click(); })()`);
             await page.waitFor(`!location.pathname.endsWith('/index.html') && location.pathname !== '/' && document.readyState === 'complete'`, 'pagina de inicio tras el ingreso');
-            // La pagina de inicio guarda su diagnostico de carga (_diag) al quedar lista. Si la prueba navega a otra pagina con esa
-            // escritura a medias, el emulador de Firestore deja sin respuesta las escrituras de la pagina siguiente y, con ellas,
-            // sus lecturas nuevas (asi se trababa test-recibo-navegador.mjs en su segundo ingreso): se espera a que suba
-            await page.evaluate(`(async () => {
-                await new Promise((r) => setTimeout(r, 300));
-                const fb = window.sisdelFirebase;
-                if (fb && fb.db && fb.db.waitForPendingWrites) await Promise.race([fb.db.waitForPendingWrites(), new Promise((r) => setTimeout(r, 5000))]);
-                return true;
-            })()`);
+            // La pagina de inicio guarda su diagnostico de carga: se espera a que suba (asi se trababa test-recibo-navegador.mjs)
+            await page.settle();
         };
         return page;
     }

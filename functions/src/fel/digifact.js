@@ -2,10 +2,13 @@
 // Este archivo no importa firebase ni llama a internet: arma y valida los documentos (se prueba con scripts/test-fel.mjs).
 // Tipos de documento: FACT (factura con IVA incluido, regimen general), RECI (recibo, sin IVA) y RDON (recibo por donacion,
 // sin IVA; exige el tipo de personeria del emisor). Las frases de cada tipo las define el emisor (configuracion).
+// El RECI tambien lleva el tipo de personeria SI el emisor lo tiene (2026-12-04): la SAT exige que el emisor este afiliado al IVA
+// salvo, en el RECI y el RDON, para ciertas personerias (Reglas y validaciones, 2.5.2). Una asociacion sin afiliacion al IVA en
+// su RTU (La Perla) recibia "[9004] FEL_RCP302 El NIT no esta afiliado al IVA" en el recibo, que iba sin ese dato.
 
 const DOC_TYPES = {
     FACT: { label: 'Factura', taxes: true },
-    RECI: { label: 'Recibo', taxes: false },
+    RECI: { label: 'Recibo', taxes: false, personeria: 'optional' },
     RDON: { label: 'Recibo por donación', taxes: false, personeria: true }
 };
 const ENVS = ['test', 'prod'];
@@ -140,7 +143,9 @@ function buildDte(emitter, input, opts) {
     const docConfig = (emitter.docs || {})[docType] || {};
     const phrases = normalizePhrases(docConfig.frases);
     if (!phrases.length) fail(`El emisor no tiene frases configuradas para ${kind.label}.`, 'failed-precondition');
-    if (kind.personeria && !/^\d{3,4}$/.test(String(emitter.tipoPersoneria || ''))) {
+    // RDON lo exige; RECI lo lleva si el emisor lo tiene (personeria: 'optional'); FACT nunca
+    const personeria = /^\d{3,4}$/.test(String(emitter.tipoPersoneria || '')) ? String(emitter.tipoPersoneria) : '';
+    if (kind.personeria === true && !personeria) {
         fail('Para el recibo por donación falta el tipo de personería del emisor.', 'failed-precondition');
     }
     const items = normalizeItems(input.items);
@@ -168,7 +173,7 @@ function buildDte(emitter, input, opts) {
     });
 
     const header = { DocType: docType, IssuedDateTime: opts.issuedAt, Currency: 'GTQ' };
-    if (kind.personeria) header.AdditionalIssueDocInfo = [{ Name: 'TipoPersoneria', Data: null, Value: String(emitter.tipoPersoneria) }];
+    if (kind.personeria && personeria) header.AdditionalIssueDocInfo = [{ Name: 'TipoPersoneria', Data: null, Value: personeria }];
 
     const buyerNode = { TaxID: buyer.taxId, Name: buyer.name, AddressInfo: { Address: buyer.address, City: '01010', District: 'GUATEMALA', State: 'GUATEMALA', Country: 'GT' } };
     if (buyer.kind === 'CUI') buyerNode.TaxIDType = 'CUI';

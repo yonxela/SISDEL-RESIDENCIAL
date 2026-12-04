@@ -1107,5 +1107,79 @@
         return out;
     }
 
-    return { MAX_MONTHS, NO_FASE, monthBalance, cashMonths, periodSummary, paymentMap, moraList, ownersList, advancedList, marbetesList, visitsReport, VISIT_STATUS, dayLabel, hourLabel, localStamp, stampLabel, stayLabel, periodLabel, accountDebt, pendingRows, withDueDates, pendingByYear, plain, moneyValue, slug, exportModel, addMonths, monthLong, creditCoverage, isOpeningCredit };
+    // ─── Historial de pagos de un residente: su KARDEX (pedido del usuario el 2026-12-04: "un reporte historial de pagos, es decir
+    // un kardex de todos sus cargos y pagos en algun periodo, eso por residente") ───
+    // Cada movimiento del residente del periodo, del mas viejo al mas nuevo, con lo que suma (cargo) o resta (abono) y el SALDO que
+    // debe despues de cada uno (positivo = debe; negativo = saldo a favor). Empieza con el saldo anterior al periodo (lo de antes
+    // de `from`) y termina con el saldo al cierre: asi cuadra con el libro de su estado de cuenta. Cuenta lo mismo que ese libro:
+    // pagos (tambien el saldo a favor inicial y una actualizacion de saldo que baja lo que debe), cuotas y cargos (tambien la mora
+    // fija de una carga y una actualizacion que sube lo que debe) y un egreso a su nombre; un descuento de mora no es un movimiento
+    // del libro (baja la mora, que se calcula a la fecha) y no entra. Un movimiento ANULADO no suma: sale solo con includeDeleted,
+    // marcado, con su motivo y sin saldo.
+    // opts: { from, to (AAAA-MM-DD; en blanco = sin limite), dayKey (iso -> AAAA-MM-DD, el dia local de OIKOS), includeDeleted }
+    function paymentHistory(txs, residentId, opts) {
+        const options = opts || {};
+        const dayOf = dayKeyOf(options);
+        const from = validDay(options.from) ? options.from : '';
+        const to = validDay(options.to) ? options.to : '';
+        const id = String(residentId == null ? '' : residentId);
+        const mine = (txs || []).filter((t) => t && String(t.resiId == null ? '' : t.resiId) === id && id !== ''
+            && (t.type === 'income' || t.type === 'charge' || t.type === 'expense'));
+        const effect = (t) => (t.type === 'income' ? -cents(t.amount) : cents(t.amount));   // en centavos: + sube lo que debe
+        const kindOf = (t) => {
+            if (t.saldoAjuste === true) return t.type === 'income' ? 'ajuste_baja' : 'ajuste_sube';
+            if (t.type === 'income') return t.openingCredit === true ? 'saldo_inicial' : 'pago';
+            if (t.type === 'expense') return 'egreso';
+            if (t.moraFixed) return 'mora';
+            return t.kind === 'fee' || t.period ? 'cuota' : 'cargo';
+        };
+        let opening = 0;
+        const inRange = [];
+        mine.forEach((t) => {
+            const day = dayOf(t.date);
+            if (from && day < from) { if (!t.deleted) opening += effect(t); return; }
+            if (to && day > to) return;
+            if (t.deleted && !options.includeDeleted) return;
+            inRange.push({ t, day });
+        });
+        // Del mas viejo al mas nuevo; el mismo dia, en el orden en que se registraron
+        inRange.sort((a, b) => (a.day < b.day ? -1 : a.day > b.day ? 1 : 0)
+            || String(a.t.date || '').localeCompare(String(b.t.date || ''))
+            || String(a.t.created_at || '').localeCompare(String(b.t.created_at || '')));
+        let running = opening;
+        let charges = 0;
+        let payments = 0;
+        let annulled = 0;
+        const months = new Map();
+        const rows = inRange.map(({ t, day }) => {
+            const value = effect(t);
+            const dead = !!t.deleted;
+            if (dead) annulled++;
+            else {
+                running += value;
+                if (value >= 0) charges += value; else payments -= value;
+                const m = monthOf(day);
+                const sums = months.get(m) || { charges: 0, payments: 0 };
+                if (value >= 0) sums.charges += value; else sums.payments -= value;
+                months.set(m, sums);
+            }
+            return {
+                id: t.id, day, kind: kindOf(t), concept: String(t.concept || ''), receiptNum: String(t.receiptNum || ''), docNum: String(t.docNum || ''),
+                charge: value >= 0 ? fromCents(value) : 0, payment: value < 0 ? fromCents(-value) : 0,
+                balance: dead ? null : fromCents(running), deleted: dead, deletedReason: String(t.deleted_reason || '')
+            };
+        });
+        return {
+            residentId: id, from, to,
+            opening: fromCents(opening), rows,
+            totals: { charges: fromCents(charges), payments: fromCents(payments), closing: fromCents(running), count: rows.length - annulled, annulled },
+            months: Array.from(months.keys()).sort().map((key) => ({ key, label: periodLabel(key), charges: fromCents(months.get(key).charges), payments: fromCents(months.get(key).payments) }))
+        };
+    }
+    const HISTORY_KINDS = {
+        pago: 'Pago', saldo_inicial: 'Saldo a favor inicial', ajuste_baja: 'Actualización de saldo (baja)', ajuste_sube: 'Actualización de saldo (sube)',
+        cuota: 'Cuota', cargo: 'Cargo', mora: 'Mora', egreso: 'Egreso'
+    };
+
+    return { MAX_MONTHS, NO_FASE, monthBalance, cashMonths, periodSummary, paymentMap, moraList, ownersList, advancedList, marbetesList, visitsReport, VISIT_STATUS, dayLabel, hourLabel, localStamp, stampLabel, stayLabel, periodLabel, accountDebt, pendingRows, withDueDates, pendingByYear, plain, moneyValue, slug, exportModel, addMonths, monthLong, creditCoverage, isOpeningCredit, paymentHistory, HISTORY_KINDS };
 });

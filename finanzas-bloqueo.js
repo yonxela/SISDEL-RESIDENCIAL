@@ -49,8 +49,8 @@
     };
     const VIEW_ORDER = ['dashboard', 'residents', 'chats', 'accounting', 'banks', 'budget', 'reports', 'settings'];
 
-    const REPORT_TABS = { income: 'reportes_ingresos', morosos: 'reportes_morosos', 'expense-cat': 'reportes_gastos', budget: 'reportes_presupuesto', 'account-statement': 'reportes_libro', 'month-balance': 'reportes_resumen', 'mora-list': 'reportes_morosos', 'pay-map': 'reportes_morosos', adelantados: 'reportes_morosos', owners: 'reportes_morosos', marbetes: 'reportes_marbetes', visitas: 'reportes_visitas', 'mora-discounts': 'reportes_descuentos' };
-    const REPORT_TAB_ORDER = ['income', 'expense-cat', 'budget', 'month-balance', 'morosos', 'mora-list', 'pay-map', 'adelantados', 'owners', 'marbetes', 'visitas', 'mora-discounts', 'account-statement'];
+    const REPORT_TABS = { income: 'reportes_ingresos', morosos: 'reportes_morosos', 'expense-cat': 'reportes_gastos', budget: 'reportes_presupuesto', 'account-statement': 'reportes_libro', 'month-balance': 'reportes_resumen', 'mora-list': 'reportes_morosos', 'pay-map': 'reportes_morosos', adelantados: 'reportes_morosos', historial: 'reportes_morosos', owners: 'reportes_morosos', marbetes: 'reportes_marbetes', visitas: 'reportes_visitas', 'mora-discounts': 'reportes_descuentos' };
+    const REPORT_TAB_ORDER = ['income', 'expense-cat', 'budget', 'month-balance', 'morosos', 'mora-list', 'pay-map', 'adelantados', 'historial', 'owners', 'marbetes', 'visitas', 'mora-discounts', 'account-statement'];
 
     // Atributo onclick / onsubmit (cada sentencia) -> privilegios de los que basta UNO.
     const ACTIONS = [
@@ -95,11 +95,16 @@
         [/deleteTransaction\(/, ANNUL_KEYS],
         [/^openTxDetail\(/, ['contabilidad_ver', 'residentes_estado', 'reportes_libro', 'reportes_ingresos']],
         [/^(openVoucherOptions|printVoucher|downloadVoucher|viewReceiptImage|downloadReceiptImage)\(/, ['comprobantes']],
+        // Reimprimir el ultimo pago de un residente y mandar su comprobante por WhatsApp (2026-12-04): el privilegio de los comprobantes
+        [/^(reprintLastPayment|shareVoucherWhatsApp)\(/, ['comprobantes']],
+        // El historial de pagos (kardex) de un residente: el de los reportes de cobranza
+        [/^(openPaymentHistory|historyPeriod|historyFiltersChanged|historyResidentChanged)\(/, ['reportes_morosos']],
         [/^selectReport\('income'\)/, ['reportes_ingresos']],
         [/^selectReport\('morosos'\)/, ['reportes_morosos']],
         [/^selectReport\('mora-list'\)/, ['reportes_morosos']],
         [/^selectReport\('pay-map'\)/, ['reportes_morosos']],
         [/^selectReport\('adelantados'\)/, ['reportes_morosos']],
+        [/^selectReport\('historial'\)/, ['reportes_morosos']],
         [/^selectReport\('owners'\)/, ['reportes_morosos']],
         [/^selectReport\('expense-cat'\)/, ['reportes_gastos']],
         // Presupuesto anual y mensual (2026-11-30): ver el presupuesto, cambiarlo (las reglas piden presupuesto_editar) y su reporte
@@ -196,7 +201,7 @@
         // El codigo del boton de panico de un residente: su privilegio propio o el de mensajes (como siempre)
         [['residentes_panico', 'residentes_contactar'], ['#residents-table-body .dropdown button[onclick^="openPanicQr("]', '#modal-panico-qr']],
         // El menu de la izquierda de cada residente (Estado de cuenta y mensajes) no sale si no hay nada que mostrar en el
-        [['residentes_estado', 'residentes_contactar', 'whatsapp_chat'], ['#residents-table-body button.drop-btn[title="Estado de cuenta y mensajes"]']],
+        [['residentes_estado', 'residentes_contactar', 'whatsapp_chat', 'comprobantes', 'reportes_morosos'], ['#residents-table-body button.drop-btn[title="Estado de cuenta y mensajes"]']],
         [['residentes_contactar'], ['#view-residents button[onclick="openReminders()"]', '#residents-table-body .dropdown button[onclick^="contactWhatsApp("]', '#residents-table-body .dropdown button[onclick^="contactMyWhatsApp("]', '#residents-table-body .dropdown button[onclick^="openSendCode("]', '#modal-clave', '#modal-reminders', '#modal-contact', '#ml-send']],
         [['cuotas_mes'], ['#view-residents button[onclick="openFeeRun()"]', '#modal-fee-run']],
         [['cuotas_corregir'], ['.dup-fee-banner button[onclick="fixDuplicateFees()"]']],
@@ -208,12 +213,14 @@
         [ANNUL_KEYS, ['#tx-detail-footer button[onclick*="deleteTransaction("]', '#ec-table-body button[onclick*="deleteTransaction("]']],
         [['contabilidad_ver'], ['#view-accounting > div:has(#accounting-table-body)', '#filter-all', '#filter-income', '#filter-expense']],
         [['comprobantes'], [
-            '#tx-detail-footer button[onclick*="openVoucherOptions("]', '#modal-voucher-options', '#btn-voucher-print', '#btn-voucher-download',
+            '#tx-detail-footer button[onclick*="openVoucherOptions("]', '#modal-voucher-options', '#btn-voucher-print', '#btn-voucher-download', '#btn-voucher-whatsapp',
+            '#residents-table-body .dropdown button[onclick^="reprintLastPayment("]',
             '#modal-receipt-viewer button[onclick="downloadReceiptImage()"]', '#tx-detail-body img[onclick^="viewReceiptImage("]'
         ]],
         [['reportes_ingresos'], ['#rep-tab-income']],
         [['reportes_morosos'], [
-            '#rep-tab-morosos', '#rep-tab-mora-list', '#rep-tab-pay-map', '#rep-tab-adelantados', '#rep-tab-owners', '#view-residents button[onclick="openResidentStatusReport(\'aldia\')"]',
+            '#rep-tab-morosos', '#rep-tab-mora-list', '#rep-tab-pay-map', '#rep-tab-adelantados', '#rep-tab-historial', '#rep-historial-filters', '#rep-tab-owners',
+            '#residents-table-body .dropdown button[onclick^="openPaymentHistory("]', '#view-residents button[onclick="openResidentStatusReport(\'aldia\')"]',
             '#view-residents button[onclick="openResidentStatusReport(\'morosos\')"]', '#modal-res-status'
         ]],
         [['reportes_gastos'], ['#rep-tab-expense-cat']],

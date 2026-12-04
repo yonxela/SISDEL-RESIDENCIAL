@@ -634,6 +634,46 @@ console.log('\nVisitas autorizadas por residente');
         [true, false, true]);
 }
 
+// ───────── Historial de pagos por residente: su kardex (pedido del usuario el 2026-12-04) ─────────
+console.log('\nHistorial de pagos por residente (kardex)');
+{
+    const k = (over) => Object.assign({ resiId: 'v1', created_at: '2026-01-01T00:00:00Z' }, over);
+    const kx = [
+        k({ id: 'f-dic', type: 'charge', kind: 'fee', period: '2025-12', amount: 300, date: '2025-12-01T12:00:00Z', concept: 'Cuota dic' }),
+        k({ id: 'p-dic', type: 'income', amount: 200, date: '2025-12-20T12:00:00Z', concept: 'Abono', receiptNum: 'VE0001', docNum: 'B-77' }),
+        k({ id: 'f-ene', type: 'charge', kind: 'fee', period: '2026-01', amount: 300, date: '2026-01-01T12:00:00Z', concept: 'Cuota ene' }),
+        k({ id: 'p-ene', type: 'income', amount: 400, date: '2026-01-15T12:00:00Z', concept: 'Pago', receiptNum: 'VE0002', docNum: '555' }),
+        k({ id: 'x-ene', type: 'income', amount: 999, date: '2026-01-16T12:00:00Z', concept: 'Pago repetido', deleted: true, deleted_reason: 'doble' }),
+        k({ id: 'm-ene', type: 'charge', kind: 'extra', moraFixed: true, amount: 9, date: '2026-01-20T12:00:00Z', concept: 'Mora' }),
+        k({ id: 'd-ene', type: 'mora_discount', amount: 9, date: '2026-01-21T12:00:00Z' }),
+        k({ id: 'a-feb', type: 'income', saldoAjuste: true, amount: 50, date: '2026-02-02T12:00:00Z', concept: 'Actualización de saldo' }),
+        k({ id: 's-feb', type: 'charge', saldoAjuste: true, kind: 'extra', amount: 20, date: '2026-02-03T12:00:00Z', concept: 'Actualización de saldo' }),
+        k({ id: 'c-feb', type: 'charge', kind: 'extra', amount: 75, date: '2026-02-10T12:00:00Z', concept: 'Pago de marbetes' }),
+        k({ id: 'i-feb', type: 'income', openingCredit: true, amount: 10, date: '2026-02-11T12:00:00Z', concept: 'Saldo a favor inicial' }),
+        k({ id: 'f-mar', type: 'charge', kind: 'fee', period: '2026-03', amount: 300, date: '2026-03-01T12:00:00Z' }),
+        { id: 'otro', resiId: 'v2', type: 'income', amount: 1000, date: '2026-01-10T12:00:00Z' }
+    ];
+    const h = R.paymentHistory(kx, 'v1', { from: '2026-01-01', to: '2026-02-28' });
+    equal('empieza con el saldo anterior al periodo (lo que debia: 300 - 200)', h.opening, 100);
+    equal('del periodo y en orden: cuota, pago, mora fija, actualizaciones, cargo y saldo inicial (sin el anulado, el descuento de mora ni otro vecino)', h.rows.map((x) => x.id), ['f-ene', 'p-ene', 'm-ene', 'a-feb', 's-feb', 'c-feb', 'i-feb']);
+    equal('cada uno dice que es', h.rows.map((x) => x.kind), ['cuota', 'pago', 'mora', 'ajuste_baja', 'ajuste_sube', 'cargo', 'saldo_inicial']);
+    equal('el saldo despues de cada uno (lo que debe; negativo = a favor)', h.rows.map((x) => x.balance), [400, 0, 9, -41, -21, 54, 44]);
+    equal('cargos y abonos en su columna', h.rows.map((x) => [x.charge, x.payment]), [[300, 0], [0, 400], [9, 0], [0, 50], [20, 0], [75, 0], [0, 10]]);
+    equal('totales del periodo y saldo al cierre = anterior + cargos - abonos', h.totals, { charges: 404, payments: 460, closing: 44, count: 7, annulled: 0 });
+    equal('trae el documento del pago', [h.rows[1].receiptNum, h.rows[1].docNum], ['VE0002', '555']);
+    equal('por mes, para la grafica', h.months, [{ key: '2026-01', label: 'Ene 2026', charges: 309, payments: 400 }, { key: '2026-02', label: 'Feb 2026', charges: 95, payments: 60 }]);
+    const withDead = R.paymentHistory(kx, 'v1', { from: '2026-01-01', to: '2026-02-28', includeDeleted: true });
+    const dead = withDead.rows.find((x) => x.id === 'x-ene');
+    equal('con los anulados: salen marcados, con su motivo y sin saldo, y no cambian el saldo ni los totales', [dead.deleted, dead.deletedReason, dead.balance, withDead.totals.closing, withDead.totals.annulled, withDead.rows.find((x) => x.id === 'm-ene').balance], [true, 'doble', null, 44, 1, 9]);
+    const all = R.paymentHistory(kx, 'v1', {});
+    equal('sin periodo: todo, desde saldo 0, y el cierre es el saldo del libro', [all.opening, all.rows.length, all.totals.closing], [0, 10, 344]);
+    equal('un vecino sin movimientos: vacio y en cero', R.paymentHistory(kx, 'nadie', { from: '2026-01-01' }), { residentId: 'nadie', from: '2026-01-01', to: '', opening: 0, rows: [], totals: { charges: 0, payments: 0, closing: 0, count: 0, annulled: 0 }, months: [] });
+    // El dia es el dia LOCAL (OIKOS pasa localDayKey): un pago del 31/12 a las 8 de la noche de Guatemala es del 31/12, aunque en UTC ya sea 1/1
+    const late = [k({ id: 'tarde', type: 'income', amount: 10, date: '2026-01-01T02:00:00Z' })];
+    equal('el dia de cada movimiento es el que dice dayKey (el de Guatemala)', [R.paymentHistory(late, 'v1', { from: '2026-01-01', dayKey: gtDay }).opening, R.paymentHistory(late, 'v1', { from: '2026-01-01' }).opening], [-10, 0]);
+    equal('los nombres de cada tipo', [R.HISTORY_KINDS.pago, R.HISTORY_KINDS.cuota, R.HISTORY_KINDS.ajuste_sube], ['Pago', 'Cuota', 'Actualización de saldo (sube)']);
+}
+
 const sandbox = { self: {} };
 vm.createContext(sandbox);
 vm.runInContext(read('finanzas/sisdel-reportes.js'), sandbox);

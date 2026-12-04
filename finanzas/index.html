@@ -21,7 +21,7 @@
     <script src="./sisdel-mora.js?v=20261120a"></script>
     <!-- SISDEL: calculos de los reportes (ingresos, egresos y saldo por mes) y su paso a Excel y WhatsApp con el modulo de
          reportes de SISDEL (reportes-export.js, el mismo del panel Reportes) -->
-    <script src="./sisdel-reportes.js?v=20261203a"></script>
+    <script src="./sisdel-reportes.js?v=20261204a"></script>
     <!-- SISDEL: bancos (que le toca a cada cuenta, libro y saldos) -->
     <script src="./sisdel-bancos.js?v=20261202a"></script>
     <script src="./sisdel-presupuesto.js?v=20261130a"></script>
@@ -914,6 +914,7 @@
                                 <li><button type="button" onclick="selectReport('mora-list')" id="rep-tab-mora-list" class="rep-tab w-full flex items-center justify-between gap-3 px-3 py-2.5 rounded-lg text-left text-[15px] font-medium text-slate-800 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-400/10 hover:text-blue-600 dark:hover:text-blue-400 transition" title="Solo los vecinos con morosidad, de todo lo que deben o de un período: lote, nombre, teléfono, una columna por cada mes que deben (en rojo), las cuotas, la mora y el total; y el aviso a cada uno por el WhatsApp oficial o desde el suyo."><span>Listado de vecinos con morosidad</span><span class="text-lg leading-none text-slate-400 dark:text-slate-500">&rsaquo;</span></button></li>
                                 <li><button type="button" onclick="selectReport('pay-map')" id="rep-tab-pay-map" class="rep-tab w-full flex items-center justify-between gap-3 px-3 py-2.5 rounded-lg text-left text-[15px] font-medium text-slate-800 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-400/10 hover:text-blue-600 dark:hover:text-blue-400 transition" title="Cada residente con sus años y meses: en rojo lo que debe, en verde lo que pagó. Arriba los que más tiempo llevan en mora; abajo los que están al día."><span>Tabla general</span><span class="text-lg leading-none text-slate-400 dark:text-slate-500">&rsaquo;</span></button></li>
                                 <li><button type="button" onclick="selectReport('adelantados')" id="rep-tab-adelantados" class="rep-tab w-full flex items-center justify-between gap-3 px-3 py-2.5 rounded-lg text-left text-[15px] font-medium text-slate-800 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-400/10 hover:text-blue-600 dark:hover:text-blue-400 transition" title="Los vecinos que pagaron de más o por adelantado: nombre, teléfono, lote, su saldo a favor, hasta qué mes les alcanza y su último pago."><span>Vecinos con pagos adelantados</span><span class="text-lg leading-none text-slate-400 dark:text-slate-500">&rsaquo;</span></button></li>
+                                <li><button type="button" onclick="selectReport('historial')" id="rep-tab-historial" class="rep-tab w-full flex items-center justify-between gap-3 px-3 py-2.5 rounded-lg text-left text-[15px] font-medium text-slate-800 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-400/10 hover:text-blue-600 dark:hover:text-blue-400 transition" title="El kardex de un residente: cada cuota, cargo y pago de un período, con su documento y el saldo después de cada uno."><span>Historial de pagos por residente</span><span class="text-lg leading-none text-slate-400 dark:text-slate-500">&rsaquo;</span></button></li>
                                 <li><button type="button" onclick="selectReport('mora-discounts')" id="rep-tab-mora-discounts" class="rep-tab w-full flex items-center justify-between gap-3 px-3 py-2.5 rounded-lg text-left text-[15px] font-medium text-slate-800 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-400/10 hover:text-blue-600 dark:hover:text-blue-400 transition" title="Cada descuento de mora: fecha, residente, meses, mora descontada, saldo antes y después, motivo y quién lo hizo."><span>Descuentos de mora</span><span class="text-lg leading-none text-slate-400 dark:text-slate-500">&rsaquo;</span></button></li>
                             </ul>
                         </div>
@@ -1165,6 +1166,23 @@
                                         <option value="name">Nombre (alfabético)</option>
                                     </select>
                                 </div>
+                            </div>
+                            <!-- SISDEL: filtros del Historial de pagos por residente (pedido del usuario el 2026-12-04): el residente (se busca y se
+                                 elige en un solo campo), atajos del periodo (Desde y Hasta son los de arriba) y mostrar los anulados -->
+                            <div id="rep-historial-filters" class="flex flex-wrap items-end gap-3" style="display:none">
+                                <div class="min-w-[18rem] flex-1 max-w-md">
+                                    <label for="kx-resident-search" class="block text-[11px] font-semibold uppercase text-slate-500 dark:text-slate-400 mb-1">Residente</label>
+                                    <select id="kx-resident" onchange="historyResidentChanged()" class="px-3 py-2 bg-slate-50 dark:bg-slate-700 dark:text-white border border-slate-200 dark:border-slate-600 rounded-lg outline-none text-sm"></select>
+                                </div>
+                                <div>
+                                    <span class="block text-[11px] font-semibold uppercase text-slate-500 dark:text-slate-400 mb-1">Período</span>
+                                    <div class="flex flex-wrap gap-1.5" id="kx-presets">
+                                        <button type="button" onclick="historyPeriod('year')" data-kx="year" class="kx-preset px-3 py-2 rounded-lg text-sm font-semibold bg-slate-100 dark:bg-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-600 transition">Este año</button>
+                                        <button type="button" onclick="historyPeriod('12m')" data-kx="12m" class="kx-preset px-3 py-2 rounded-lg text-sm font-semibold bg-slate-100 dark:bg-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-600 transition">Últimos 12 meses</button>
+                                        <button type="button" onclick="historyPeriod('all')" data-kx="all" class="kx-preset px-3 py-2 rounded-lg text-sm font-semibold bg-slate-100 dark:bg-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-600 transition">Todo</button>
+                                    </div>
+                                </div>
+                                <label class="flex items-center gap-2 text-sm text-slate-600 dark:text-slate-300 pb-2 cursor-pointer"><input type="checkbox" id="kx-deleted" onchange="historyFiltersChanged()" class="w-4 h-4"> Mostrar anulados</label>
                             </div>
                             <!-- SISDEL: filtros de la Impresion de marbetes por fase (pedido del usuario el 2026-11-20): buscador inteligente (tambien
                                  por placa, marca o color), fase, a quienes mostrar (con o sin vehiculo) y el orden dentro de cada fase. "Imprimir
@@ -2532,6 +2550,11 @@
                     <i class="fas fa-download mr-2"></i>Descargar PDF
                 </button>
             </div>
+            <!-- SISDEL (2026-12-04): el comprobante de un pago de un residente tambien se le manda por WhatsApp (en el celular se comparte el
+                 PDF; en la computadora se descarga y se abre su chat con el mensaje, para adjuntarlo con el clip) -->
+            <button id="btn-voucher-whatsapp" onclick="shareVoucherWhatsApp()" class="hidden w-full mt-3 px-4 py-3 bg-[#25D366] hover:bg-[#1ebe5d] text-white rounded-lg font-bold transition shadow flex items-center justify-center">
+                <i class="fab fa-whatsapp mr-2 text-lg"></i>Enviar por WhatsApp al residente
+            </button>
             <!-- SISDEL: el estado de cuenta del residente de este pago (ya lo incluye): las mismas cuatro salidas del boton
                  "Estado de cuenta" del Ingreso (ecQuick*). Solo en pagos de un residente que existe (openVoucherOptions) -->
             <div id="voucher-ec" class="ec-quick hidden mt-5 pt-4 border-t border-slate-200 dark:border-slate-700">
@@ -2544,7 +2567,7 @@
                     <button type="button" onclick="ecQuickPDF('voucher')" class="px-1 py-2 rounded-lg text-xs font-bold whitespace-nowrap flex items-center justify-center gap-1 bg-rose-50 hover:bg-rose-100 text-rose-700 dark:bg-rose-900/30 dark:hover:bg-rose-900/50 dark:text-rose-300 border border-rose-200 dark:border-rose-800 transition"><i class="fas fa-file-pdf"></i>PDF</button>
                 </div>
             </div>
-            <button onclick="closeModal('modal-voucher-options')" class="w-full mt-3px-4 py-2.5 text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 text-sm font-medium transition">
+            <button onclick="closeModal('modal-voucher-options')" id="btn-voucher-close" class="w-full mt-3 px-4 py-2.5 text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 text-sm font-medium transition">
                 Cerrar sin comprobante
             </button>
         </div>
@@ -5985,6 +6008,8 @@
                         <div id="menu-fav-${r.id}" class="dropdown absolute right-[4.75rem] top-10 bg-white dark:bg-slate-800 shadow-xl border border-slate-100 dark:border-slate-700 rounded-lg w-60 z-10 text-left overflow-hidden whitespace-normal">
                             <div class="px-4 pt-2 pb-1 text-[10px] font-bold uppercase tracking-wide text-slate-400">Estado de cuenta y mensajes</div>
                             <button onclick="openEstadoCuenta('${r.id}')" class="w-full text-left px-4 py-2 text-sm hover:bg-slate-50 dark:hover:bg-slate-700 text-indigo-600 dark:text-indigo-400"><i class="fas fa-file-invoice-dollar w-5"></i> Estado de Cuenta</button>
+                            <button onclick="reprintLastPayment(this.dataset.id)" data-id="${esc(r.id)}" class="w-full text-left px-4 py-2 text-sm hover:bg-slate-50 dark:hover:bg-slate-700 text-emerald-700 dark:text-emerald-400"><i class="fas fa-receipt w-5"></i> Reimprimir último pago</button>
+                            <button onclick="openPaymentHistory(this.dataset.id)" data-id="${esc(r.id)}" class="w-full text-left px-4 py-2 text-sm hover:bg-slate-50 dark:hover:bg-slate-700 text-blue-700 dark:text-blue-400"><i class="fas fa-list-ol w-5"></i> Historial de pagos</button>
                             <button onclick="openSaldoAjuste(this.dataset.id)" data-id="${esc(r.id)}" class="w-full text-left px-4 py-2 text-sm hover:bg-violet-50 dark:hover:bg-slate-700 text-violet-700 dark:text-violet-300"><i class="fas fa-scale-balanced w-5"></i> Actualización de saldo</button>
                             <button onclick="contactWhatsApp(this.dataset.id)" data-id="${esc(r.id)}" class="w-full text-left px-4 py-2 text-sm hover:bg-slate-50 dark:hover:bg-slate-700"><i class="fab fa-whatsapp w-5 text-emerald-500"></i> Contactar</button>
                             <button onclick="contactMyWhatsApp(this.dataset.id)" data-id="${esc(r.id)}" class="w-full text-left px-4 py-2 text-sm hover:bg-slate-50 dark:hover:bg-slate-700 text-sky-700 dark:text-sky-400"><i class="fas fa-mobile-screen-button w-5"></i> Enviar desde mi WhatsApp</button>
@@ -9325,6 +9350,7 @@
             'pay-map': 'Tabla general',
             owners: 'Listado general de propietarios',
             adelantados: 'Vecinos con pagos adelantados',
+            historial: 'Historial de pagos por residente',
             marbetes: 'Impresión de marbetes por fase',
             visitas: 'Visitas autorizadas por residente',
             'mora-discounts': 'Descuentos de mora',
@@ -9394,7 +9420,7 @@
             // El filtro de fechas aplica a todos menos 'morosos'.
             const periodWrap = document.getElementById('rep-period-wrap');
             const periodWrapTo = document.getElementById('rep-period-wrap-to');
-            const showPeriod = key === 'income' || key === 'expense-cat' || key === 'account-statement' || key === 'month-balance' || key === 'mora-discounts' || key === 'visitas';
+            const showPeriod = key === 'income' || key === 'expense-cat' || key === 'account-statement' || key === 'month-balance' || key === 'mora-discounts' || key === 'visitas' || key === 'historial';
             if (periodWrap) periodWrap.style.display = showPeriod ? '' : 'none';
             if (periodWrapTo) periodWrapTo.style.display = showPeriod ? '' : 'none';
             // SISDEL: el Listado general de propietarios trae sus propios filtros (periodo por meses, fase, orden y a quienes mostrar)
@@ -9416,6 +9442,9 @@
             const advancedWrap = document.getElementById('rep-adelantados-filters');
             if (advancedWrap) advancedWrap.style.display = key === 'adelantados' ? '' : 'none';
             if (key === 'adelantados') advancedPrepareFilters();
+            const historyWrap = document.getElementById('rep-historial-filters');
+            if (historyWrap) historyWrap.style.display = key === 'historial' ? '' : 'none';
+            if (key === 'historial') historyPrepareFilters();
             const visitasWrap = document.getElementById('rep-visitas-filters');
             if (visitasWrap) visitasWrap.style.display = key === 'visitas' ? '' : 'none';
             if (key === 'visitas') visitsPrepareFilters();
@@ -9441,6 +9470,7 @@
             else if (currentReportKey === 'pay-map') currentReportData = buildPayMapReport();
             else if (currentReportKey === 'owners') currentReportData = buildOwnersReport();
             else if (currentReportKey === 'adelantados') currentReportData = buildAdvancedReport();
+            else if (currentReportKey === 'historial') currentReportData = buildHistoryReport();
             else if (currentReportKey === 'marbetes') currentReportData = buildMarbetesReport();
             else if (currentReportKey === 'visitas') currentReportData = buildVisitsReport();
             else if (currentReportKey === 'mora-discounts') currentReportData = buildMoraDiscountReport();
@@ -9575,7 +9605,7 @@
                     onclick = 'openTxDetail(\'' + String(m.txId).replace(/[^A-Za-z0-9_-]/g, '') + '\')';
                     hoverCls = 'hover:bg-amber-50 dark:hover:bg-amber-900/20 cursor-pointer transition';
                     chevronColor = 'text-amber-500';
-                    title = 'Ver el detalle del descuento';
+                    title = m.title || 'Ver el detalle del descuento';
                 } else if (m && m.kind === 'subtotal') {
                     // SISDEL: fila de total de un ano (reporte de ingresos, egresos y saldo por mes)
                     hoverCls = 'bg-slate-50 dark:bg-slate-700/40 font-bold text-slate-900 dark:text-white';
@@ -11321,6 +11351,137 @@
                 chartColors: 'rgba(16,185,129,0.7)',
                 chartColorsBorder: '#059669'
             };
+        }
+
+        // ─── SISDEL: Historial de pagos por residente, su KARDEX (pedido del usuario el 2026-12-04: "en reportes agregar un reporte
+        // historial de pagos, es decir un kardex de todos sus cargos y pagos en algun periodo, eso por residente") ───
+        // Se elige al residente (en un solo campo, con la busqueda de siempre) y el periodo (Desde y Hasta de arriba, con atajos):
+        // cada cuota, cargo y pago del periodo con su documento y el SALDO que debe despues de cada uno, desde el saldo anterior al
+        // periodo hasta el saldo al cierre (el mismo libro de su estado de cuenta "Con movimientos"). Tocar un movimiento abre su
+        // detalle (de ahi se reimprime su comprobante). La mora no es un movimiento: se calcula a la fecha y se dice aparte. El
+        // calculo es paymentHistory de finanzas/sisdel-reportes.js. `var`: el reporte puede pintarse antes de llegar aqui.
+        var historyResident;
+        var historyShowDeleted;
+        function historyPrepareFilters() {
+            const sel = document.getElementById('kx-resident');
+            if (!sel) return;
+            const esc = SisdelBusqueda.escapeHtml;
+            const residents = (Store.get('residents') || []).slice().sort((a, b) => String(a.unit || '').localeCompare(String(b.unit || ''), 'es', { numeric: true, sensitivity: 'base' }) || String(a.name || '').localeCompare(String(b.name || ''), 'es'));
+            sel.innerHTML = '<option value="">Elija un residente...</option>' + residents.map(r => '<option value="' + esc(r.id) + '">' + esc((r.unit ? r.unit + ' - ' : '') + (r.name || '') + (isResidentActive(r) ? '' : ' (finiquitado)')) + '</option>').join('');
+            sel.value = historyResident && residents.some(r => String(r.id) === String(historyResident)) ? String(historyResident) : '';
+            historyResident = sel.value || null;
+            initResidentPicker('kx-resident');
+            const del = document.getElementById('kx-deleted');
+            if (del) del.checked = !!historyShowDeleted;
+            paintHistoryPresets();
+        }
+        function historyResidentChanged() {
+            const sel = document.getElementById('kx-resident');
+            const next = sel && sel.value ? sel.value : null;
+            if (next === historyResident) return;
+            historyResident = next;
+            renderCurrentReport();
+        }
+        function historyFiltersChanged() {
+            const del = document.getElementById('kx-deleted');
+            historyShowDeleted = !!(del && del.checked);
+            renderCurrentReport();
+        }
+        // Atajos del periodo: este año, los ultimos 12 meses (desde el primer dia del mes de hace 11) o todo (sin Desde)
+        function historyPeriodRange(which) {
+            const today = localDayKey(new Date());
+            if (which === 'all') return { from: '', to: today };
+            if (which === '12m') { const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - 11); return { from: localDayKey(d).slice(0, 8) + '01', to: today }; }
+            return { from: today.slice(0, 4) + '-01-01', to: today };
+        }
+        function historyPeriod(which) {
+            const range = historyPeriodRange(which);
+            const fromEl = document.getElementById('rep-from'), toEl = document.getElementById('rep-to');
+            if (fromEl) fromEl.value = range.from;
+            if (toEl) toEl.value = range.to;
+            renderCurrentReport();
+        }
+        function paintHistoryPresets() {
+            const from = (document.getElementById('rep-from') || {}).value || '', to = (document.getElementById('rep-to') || {}).value || '';
+            document.querySelectorAll('#kx-presets .kx-preset').forEach(b => {
+                const r = historyPeriodRange(b.dataset.kx);
+                const on = r.from === from && r.to === to;
+                b.classList.toggle('bg-blue-600', on); b.classList.toggle('text-white', on);
+                b.classList.toggle('bg-slate-100', !on); b.classList.toggle('dark:bg-slate-700', !on);
+                b.setAttribute('aria-pressed', on ? 'true' : 'false');
+            });
+        }
+        // Desde el menu de un residente: abre el reporte con ese residente elegido
+        function openPaymentHistory(residentId) {
+            historyResident = String(residentId || '') || null;
+            navigate('reports');
+            selectReport('historial');
+        }
+        function buildHistoryReport() {
+            const esc = (v) => String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+            const R = SisdelReportesOikos;
+            const settings = Store.get('settings') || {};
+            setTimeout(paintHistoryPresets, 0);
+            const from = (document.getElementById('rep-from') || {}).value || '';
+            const to = (document.getElementById('rep-to') || {}).value || '';
+            const headers = ['Fecha', 'Documento', 'Concepto', 'Tipo', 'Cargo', 'Abono', 'Saldo'];
+            const base = { headers, leftCols: [1, 2, 3], nowrapCols: [0, 1, 4, 5, 6], numericCols: [4, 5, 6], hideSummary: true, kpisFromTotals: false };
+            const r = historyResident ? (Store.get('residents') || []).find(x => String(x.id) === String(historyResident)) : null;
+            if (!r) {
+                return Object.assign({}, base, {
+                    title: 'Historial de pagos por residente', summary: 'Elija un residente', rows: [],
+                    emptyText: 'Elija arriba un residente (escriba su nombre, lote o teléfono) para ver su historial de cuotas, cargos y pagos.'
+                });
+            }
+            const h = R.paymentHistory(Store.getRaw('transactions') || [], r.id, { from, to, dayKey: localDayKey, includeDeleted: !!historyShowDeleted });
+            const who = (r.unit ? r.unit + ' - ' : '') + (r.name || '');
+            const day = (d) => (d ? R.dayLabel(d) : '');
+            const periodText = from ? 'del ' + day(from) + ' al ' + day(to || localDayKey(new Date())) : 'desde el primer movimiento hasta el ' + day(to || localDayKey(new Date()));
+            const money = (v) => (v ? formatMoney(v) : '');
+            const t = h.totals;
+            const rows = [], meta = [];
+            if (from) {
+                rows.push(['', '', 'Saldo anterior al ' + day(from), '', '', '', formatMoney(h.opening)]);
+                meta.push({ kind: 'subtotal' });
+            }
+            h.rows.forEach(x => {
+                const docs = [x.receiptNum ? 'Ref. ' + x.receiptNum : '', x.docNum ? 'Doc. ' + x.docNum : ''].filter(Boolean).join(' · ');
+                const concept = esc(x.concept || R.HISTORY_KINDS[x.kind] || '') + (x.deleted ? ' — <b>ANULADO</b>' + (x.deletedReason ? ': ' + esc(x.deletedReason) : '') : '');
+                rows.push([day(x.day), esc(docs || '—'), concept, esc(R.HISTORY_KINDS[x.kind] || x.kind), money(x.charge), money(x.payment), x.deleted ? '—' : formatMoney(x.balance)]);
+                meta.push({ kind: 'tx', txId: x.id, title: 'Ver el detalle del movimiento (y reimprimir su comprobante)' });
+            });
+            const closingLabel = t.closing > 0.004 ? 'debe al cierre' : t.closing < -0.004 ? 'saldo a favor al cierre' : 'al día al cierre';
+            const owed = sisdelOwedOf(r);
+            const today = localDayKey(new Date());
+            const withMora = owed && owed.mora > 0.004;
+            return Object.assign({}, base, {
+                title: 'Historial de pagos · ' + who,
+                summary: who + ' · ' + periodText + ' · ' + t.count + (t.count === 1 ? ' movimiento' : ' movimientos'),
+                highlights: [].concat(from ? [{ tone: 'none', value: formatMoney(h.opening), label: 'saldo anterior al ' + day(from) }] : [], [
+                    { tone: 'owed', value: formatMoney(t.charges), label: 'cuotas y cargos del período' },
+                    { tone: 'paid', value: formatMoney(t.payments), label: 'pagos y abonos del período' },
+                    { tone: t.closing > 0.004 ? 'owed' : 'paid', value: formatMoney(Math.abs(t.closing)), label: closingLabel + ' (' + day(to || today) + ')' }
+                ], withMora && (!to || to >= today) ? [{ tone: 'mora', value: formatMoney(owed.total), label: 'lo que debe hoy, con la mora de ' + formatMoney(owed.mora) }] : []),
+                highlightsNote: (settings.name ? settings.name + ' · ' : '') + who + (r.contact ? ' · Tel. ' + r.contact : '') + ' · ' + periodText,
+                legend: [{ tone: 'total', text: 'Saldo: lo que debe después de cada movimiento (cargos suman, abonos restan); con signo menos, saldo a favor' }],
+                hint: 'Toque un movimiento para ver su detalle y reimprimir su comprobante',
+                notice: (withMora ? 'La mora no es un movimiento: se calcula a la fecha (hoy ' + formatMoney(owed.mora) + ') y no está en este historial; está en «lo que debe hoy». ' : '') + (t.annulled ? 'Los movimientos anulados se muestran tachados y no cuentan en el saldo.' : ''),
+                emptyText: from ? 'Este residente no tiene cuotas, cargos ni pagos ' + periodText + '.' : 'Este residente todavía no tiene cuotas, cargos ni pagos.',
+                rows, rowsMeta: meta,
+                totals: ['TOTAL DEL PERÍODO', '', t.count + (t.count === 1 ? ' movimiento' : ' movimientos') + (t.annulled ? ' (+' + t.annulled + ' anulado' + (t.annulled === 1 ? ')' : 's)') : ''), '', formatMoney(t.charges), formatMoney(t.payments), formatMoney(t.closing)],
+                compact: {
+                    headers: ['Fecha', 'Concepto', 'Cargo', 'Abono', 'Saldo'],
+                    rows: h.rows.filter(x => !x.deleted).map(x => [day(x.day), esc(x.concept || R.HISTORY_KINDS[x.kind] || ''), money(x.charge), money(x.payment), formatMoney(x.balance)]),
+                    totals: ['TOTAL', t.count + ' movimientos', formatMoney(t.charges), formatMoney(t.payments), formatMoney(t.closing)],
+                    numericCols: [2, 3, 4]
+                },
+                chartType: 'bar',
+                chartLabels: h.months.map(m => m.label),
+                chartDatasets: [
+                    { label: 'Cuotas y cargos', data: h.months.map(m => m.charges), color: 'rgba(244,63,94,0.7)', border: '#E11D48' },
+                    { label: 'Pagos y abonos', data: h.months.map(m => m.payments), color: 'rgba(16,185,129,0.7)', border: '#059669' }
+                ]
+            });
         }
 
         // ─── SISDEL: Impresion de marbetes por fase (pedido del usuario el 2026-11-20) ───
@@ -13357,14 +13518,19 @@
          * comprobante; tanto el botón de la lista de transacciones como el
          * post-registro de un ingreso/egreso pasan por aquí.
          */
-        function openVoucherOptions(id) {
+        // SISDEL: opts.reprint (Reimprimir ultimo pago, 2026-12-04): el titulo dice que es el ultimo pago y la ventana se cierra con "Cerrar"
+        function openVoucherOptions(id, opts) {
             const txs = Store.get('transactions'); const tx = txs.find(t => t.id === id);
             if (!tx) return;
             currentVoucherTxId = id;
             const isInc = tx.type === 'income';
             const code = tx.receiptNum || tx.id.slice(-6).toUpperCase();
-            document.getElementById('voucher-opts-title').textContent =
-                (isInc ? 'Comprobante de Ingreso' : 'Comprobante de Egreso') + ' · No. ' + code;
+            const reprint = !!(opts && opts.reprint);
+            document.getElementById('voucher-opts-title').textContent = reprint
+                ? 'Último pago · Comprobante No. ' + code + ' · ' + new Date(tx.date).toLocaleDateString('es-MX', { day: 'numeric', month: 'short', year: 'numeric' })
+                : (isInc ? 'Comprobante de Ingreso' : 'Comprobante de Egreso') + ' · No. ' + code;
+            const closeBtn = document.getElementById('btn-voucher-close');
+            if (closeBtn) closeBtn.textContent = reprint ? 'Cerrar' : 'Cerrar sin comprobante';
             document.getElementById('voucher-opts-subtitle').textContent =
                 tx.concept + ' · ' + formatMoney(tx.amount) + (isInc && parseFloat(tx.creditAfter) > 0.004 ? ' · deja un saldo a favor de ' + formatMoney(tx.creditAfter) : '');
             // SISDEL: el estado de cuenta del residente de este pago (ecQuick*), solo si es un pago de un residente que existe
@@ -13373,7 +13539,81 @@
             if (ecBox) ecBox.classList.toggle('hidden', !ecRes);
             const ecWho = document.getElementById('voucher-ec-who');
             if (ecWho) ecWho.textContent = ecRes ? ecRes.unit + ' - ' + ecRes.name : '';
+            // SISDEL: WhatsApp solo en el pago de un residente que existe (al residente)
+            const waBtn = document.getElementById('btn-voucher-whatsapp');
+            if (waBtn) waBtn.classList.toggle('hidden', !ecRes);
             openModal('modal-voucher-options');
+        }
+        // ========== SISDEL: REIMPRIMIR EL ULTIMO PAGO Y MANDAR EL COMPROBANTE POR WHATSAPP (pedido del usuario el 2026-12-04) ==========
+        // "En esos puntitos agregar reimprimir ultimo pago, con opcion de enviar por WhatsApp, descargar en PDF". El ultimo pago EN DINERO
+        // del residente (sin anular; no el saldo a favor inicial ni una actualizacion de saldo, que no son dinero ni tienen comprobante:
+        // isCashTx), el de fecha mas reciente; abre la misma ventana del comprobante (Imprimir, Descargar PDF, WhatsApp y su estado de cuenta)
+        function lastCashPaymentOf(residentId) {
+            let best = null;
+            (Store.get('transactions') || []).forEach(t => {
+                if (!t || t.deleted || t.type !== 'income' || String(t.resiId) !== String(residentId) || !isCashTx(t)) return;
+                const key = String(t.date || '') + '|' + String(t.created_at || '');
+                if (!best || key > best.key) best = { key, tx: t };
+            });
+            return best ? best.tx : null;
+        }
+        function reprintLastPayment(residentId) {
+            const r = (Store.get('residents') || []).find(x => String(x.id) === String(residentId));
+            const tx = lastCashPaymentOf(residentId);
+            if (!tx) { alert((r ? (r.unit ? r.unit + ' - ' : '') + r.name + ': ' : '') + 'todavía no tiene pagos registrados en el sistema, así que no hay comprobante que reimprimir.'); return; }
+            openVoucherOptions(tx.id, { reprint: true });
+        }
+        // El texto que acompana al comprobante en WhatsApp
+        function voucherWhatsAppText(tx, r) {
+            const s = Store.get('settings') || {};
+            const first = String((r && r.name) || '').trim().split(/\s+/)[0] || '';
+            const lines = [
+                'Hola' + (first ? ' ' + first : '') + ', le enviamos el comprobante de su pago' + (s.name ? ' a ' + s.name : '') + ':',
+                '',
+                'No. de referencia: ' + (tx.receiptNum || String(tx.id).slice(-6).toUpperCase()),
+                tx.docNum ? 'Documento: ' + tx.docNum : null,
+                'Fecha: ' + new Date(tx.date).toLocaleDateString('es-MX', { day: 'numeric', month: 'long', year: 'numeric' }),
+                tx.concept ? 'Concepto: ' + tx.concept : null,
+                'Monto: ' + formatMoney(tx.amount),
+                parseFloat(tx.creditAfter) > 0.004 ? 'Saldo a favor después de este pago: ' + formatMoney(tx.creditAfter) : null,
+                '',
+                'Adjunto el comprobante en PDF. Gracias por su pago.'
+            ];
+            return lines.filter(l => l !== null).join('\n').trim();
+        }
+        // Un enlace de WhatsApp no lleva archivos: en el CELULAR se comparte el PDF (el telefono ofrece WhatsApp y lo adjunta); en la
+        // COMPUTADORA se descarga el PDF y se abre el chat del residente desde SU WhatsApp con el texto, para adjuntarlo con el clip
+        async function shareVoucherWhatsApp() {
+            const tx = (Store.get('transactions') || []).find(t => t.id === currentVoucherTxId);
+            if (!tx) return;
+            const r = (Store.get('residents') || []).find(x => String(x.id) === String(tx.resiId));
+            if (!r) return;
+            const built = _buildVoucherPdf(tx.id);
+            if (!built) return;
+            const text = voucherWhatsAppText(tx, r);
+            const blob = built.doc.output('blob');
+            let file = null;
+            try { file = new File([blob], built.fileName, { type: 'application/pdf' }); } catch (e) { file = null; }
+            if (file && navigator.canShare && navigator.share) {
+                let canShare = false;
+                try { canShare = navigator.canShare({ files: [file] }); } catch (e) { canShare = false; }
+                if (canShare) {
+                    try {
+                        await navigator.share({ files: [file], title: 'Comprobante ' + (tx.receiptNum || ''), text: text });
+                        showToast('Comprobante compartido. Si eligió WhatsApp, el PDF va adjunto.');
+                        return;
+                    } catch (e) {
+                        if (e && e.name === 'AbortError') return;   // la persona cerro el menu de compartir
+                    }
+                }
+            }
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url; a.download = built.fileName;
+            document.body.appendChild(a); a.click(); a.remove();
+            setTimeout(() => URL.revokeObjectURL(url), 1500);
+            if (openMyWhatsApp(r.contact, text)) showToast('Se descargó el comprobante y se abrió WhatsApp con el mensaje para ' + (r.name || 'el residente') + ': adjunte el PDF (el clip) y pulse Enviar.');
+            else showToast('Se descargó el comprobante (' + built.fileName + '): envíelo por WhatsApp.');
         }
 
         /**

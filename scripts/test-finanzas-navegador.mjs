@@ -1087,6 +1087,99 @@ async function run() {
             await oikos(`showReportCatalog()`);
         }
 
+        // ───────── Reimprimir el ultimo pago y el Historial de pagos por residente (pedido del usuario el 2026-12-04) ─────────
+        console.log('\nResidentes: reimprimir el ultimo pago (Imprimir, PDF y WhatsApp)');
+        {
+            const re = await oikos(`(() => {
+                window.__kx = { alerts: [], opened: [], real: { alert: window.alert, open: window.open } };
+                window.alert = (m) => window.__kx.alerts.push(String(m));
+                window.open = (u) => { window.__kx.opened.push(String(u)); return null; };
+                navigate('residents');
+                const btns = [...document.querySelectorAll('#menu-fav-u-maria button')].map((b) => b.textContent.trim());
+                const last = lastCashPaymentOf('u-maria');
+                reprintLastPayment('u-maria');
+                const modal = document.getElementById('modal-voucher-options');
+                return { btns, lastId: last && last.id, current: currentVoucherTxId, open: !modal.classList.contains('hidden-section'),
+                    title: document.getElementById('voucher-opts-title').textContent, close: document.getElementById('btn-voucher-close').textContent.trim(),
+                    wa: !document.getElementById('btn-voucher-whatsapp').classList.contains('hidden'),
+                    newest: Store.get('transactions').filter((t) => t && !t.deleted && t.type === 'income' && t.resiId === 'u-maria' && isCashTx(t)).map((t) => t.date).sort().pop() };
+            })()`);
+            record('el menu de estado de cuenta trae Reimprimir ultimo pago e Historial de pagos', re.btns.includes('Reimprimir último pago') && re.btns.includes('Historial de pagos'), JSON.stringify(re.btns));
+            record('reimprimir abre la ventana del comprobante con su ultimo pago en dinero (el mas reciente) y el boton de WhatsApp', re.open && re.current === re.lastId && /^Último pago · Comprobante No\. /.test(re.title) && re.close === 'Cerrar' && re.wa, JSON.stringify(re));
+            const pdf = await oikos(`(() => { const b = _buildVoucherPdf(currentVoucherTxId); return b ? { name: b.fileName, size: b.doc.output('arraybuffer').byteLength } : null; })()`);
+            record('el PDF del comprobante se arma', !!pdf && /\.pdf$/.test(pdf.name) && pdf.size > 1000, JSON.stringify(pdf));
+            // WhatsApp en la computadora: descarga el PDF y abre el chat del residente con el texto
+            const wa = await oikos(`(async () => {
+                const realShare = navigator.share; try { navigator.share = undefined; } catch (e) {}
+                const downloads = []; const realClick = HTMLAnchorElement.prototype.click;
+                HTMLAnchorElement.prototype.click = function () { downloads.push(this.download); };
+                try { await shareVoucherWhatsApp(); } finally { HTMLAnchorElement.prototype.click = realClick; try { navigator.share = realShare; } catch (e) {} }
+                const url = window.__kx.opened[window.__kx.opened.length - 1] || '';
+                const text = decodeURIComponent((url.split('text=')[1] || '').split('+').join(' '));
+                const tx = Store.get('transactions').find((t) => t.id === currentVoucherTxId);
+                return { downloads, url: /wa\.me|whatsapp\.com/.test(url), hasRef: text.includes(tx.receiptNum || '---'), hasAmount: text.includes(formatMoney(tx.amount)), hello: /^Hola /.test(text) };
+            })()`);
+            record('WhatsApp en la computadora: descarga el PDF y abre el chat con el texto (referencia y monto)', wa.downloads.length === 1 && /\.pdf$/.test(wa.downloads[0]) && wa.url && wa.hasRef && wa.hasAmount && wa.hello, JSON.stringify(wa));
+            const none = await oikos(`(() => {
+                closeModal('modal-voucher-options');
+                const r = Store.get('residents').find((x) => !Store.get('transactions').some((t) => t && !t.deleted && t.type === 'income' && String(t.resiId) === String(x.id) && isCashTx(t)));
+                if (!r) return null;
+                window.__kx.alerts.length = 0;
+                reprintLastPayment(r.id);
+                return { alert: window.__kx.alerts[0] || '', open: !document.getElementById('modal-voucher-options').classList.contains('hidden-section') };
+            })()`);
+            record('un residente sin pagos: lo dice y no abre nada', none === null || (/todavía no tiene pagos registrados/.test(none.alert) && !none.open), JSON.stringify(none));
+            await oikos(`(() => { closeModal('modal-voucher-options'); window.alert = window.__kx.real.alert; window.open = window.__kx.real.open; })()`);
+        }
+
+        console.log('\nReporte: historial de pagos por residente (kardex)');
+        {
+            const kx = await oikos(`(() => {
+                openPaymentHistory('u-maria');
+                const d = currentReportData;
+                return { title: document.getElementById('rep-current').textContent, headers: d.headers, period: document.getElementById('rep-period-wrap').style.display !== 'none',
+                    filters: document.getElementById('rep-historial-filters').style.display !== 'none', type: document.getElementById('rep-type-wrap').style.display === 'none',
+                    chosen: document.getElementById('kx-resident').value, field: (document.getElementById('kx-resident-search') || {}).value || '', n: d.rows.length };
+            })()`);
+            equal('desde el menu del residente abre el reporte con ese residente elegido, sus filtros y el periodo',
+                [kx.title, kx.headers, kx.period, kx.filters, kx.type, kx.chosen], ['Historial de pagos por residente', ['Fecha', 'Documento', 'Concepto', 'Tipo', 'Cargo', 'Abono', 'Saldo'], true, true, true, 'u-maria']);
+            record('el campo del residente lo muestra', /Mar/i.test(kx.field), kx.field);
+            // Todo: el saldo al cierre es el saldo del libro de su estado de cuenta (con signo contrario: aqui positivo = debe)
+            const all = await oikos(`(() => {
+                historyPeriod('all');
+                const d = currentReportData;
+                const maria = Store.get('residents').find((x) => x.id === 'u-maria');
+                const live = Store.get('transactions').filter((t) => t && !t.deleted && String(t.resiId) === 'u-maria' && (t.type === 'income' || t.type === 'charge' || t.type === 'expense'));
+                const book = live.reduce((acc, t) => acc + (t.type === 'income' ? 1 : -1) * (parseFloat(t.amount) || 0), 0);
+                const last = d.rows[d.rows.length - 1].map(stripCellHtml);
+                return { n: d.rows.length, live: live.length, closing: stripCellHtml(d.totals[6]), expected: formatMoney(Math.round(-book * 100) / 100), lastBal: last[6],
+                    meta: d.rowsMeta[0], from: document.getElementById('rep-from').value, presetOn: document.querySelector('#kx-presets [data-kx="all"]').getAttribute('aria-pressed') };
+            })()`);
+            equal('Todo: un renglon por movimiento vivo y el saldo al cierre es el del libro (positivo = debe)', [all.n, all.closing, all.lastBal, all.from], [all.live, all.expected, all.expected, '']);
+            equal('cada movimiento abre su detalle', [all.meta.kind, typeof all.meta.txId], ['tx', 'string']);
+            await new Promise((r) => setTimeout(r, 50));
+            equal('el atajo elegido queda marcado', await oikos(`document.querySelector('#kx-presets [data-kx="all"]').getAttribute('aria-pressed')`), 'true');
+            const year = await oikos(`(() => {
+                historyPeriod('year');
+                const d = currentReportData;
+                const first = d.rows[0].map(stripCellHtml);
+                return { first, meta0: d.rowsMeta[0], from: document.getElementById('rep-from').value, closing: stripCellHtml(d.totals[6]) };
+            })()`);
+            record('con periodo, la primera fila es el saldo anterior y el cierre no cambia si el periodo llega a hoy', /^Saldo anterior al /.test(year.first[2]) && year.meta0.kind === 'subtotal' && year.closing === all.expected && year.from.endsWith('-01-01'), JSON.stringify(year));
+            const outs = await oikos(`(() => {
+                const wa = SisdelReportExport.whatsappText(currentReportModel(false));
+                const x = currentReportModel(true);
+                return { wa: wa.includes('Historial de pagos'), file: x.fileName, rows: x.tables[0].rows.length };
+            })()`);
+            record('WhatsApp y Excel llevan el historial', outs.wa && /historial-de-pagos/i.test(outs.file) && outs.rows >= 1, JSON.stringify(outs));
+            const empty = await oikos(`(() => {
+                const sel = document.getElementById('kx-resident'); sel.value = ''; sel.dispatchEvent(new Event('change', { bubbles: true }));
+                return [currentReportData.rows.length, /Elija arriba un residente/.test(currentReportData.emptyText)];
+            })()`);
+            equal('sin residente: vacio y pide elegirlo', empty, [0, true]);
+            await oikos(`showReportCatalog()`);
+        }
+
         console.log('\nClave del residente bajo el nombre (solo con el privilegio de ver codigos)');
         const anaCode = (await db.collection('codigos').where('userId', '==', 'u-ana').get()).docs[0].id;
         await oikos(`(() => { navigate('residents'); const s = document.getElementById('res-search'); if (s) { s.value = ''; resSearchChanged(); } resTypeChanged(''); renderResidents(); })()`);
@@ -2366,7 +2459,7 @@ async function run() {
         })()`);
         equal('cada residente trae tres puntos, el lapiz y tres puntos', pmOut.botones, ['Estado de cuenta y mensajes', 'Editar', 'Más opciones']);
         equal('izquierda: estado de cuenta y mensajes (con Enviar clave de acceso: el administrador ve las claves); derecha: lo demas, con Generar codigo boton de panico', [pmOut.izq, pmOut.der],
-            [['Estado de Cuenta', 'Actualización de saldo', 'Contactar', 'Enviar desde mi WhatsApp', 'Enviar clave de acceso', 'Chat de WhatsApp'], ['Cargar cuotas por mes', 'Generar marbete', 'Gestionar visita', 'Generar código botón de pánico', 'Finiquitar relación', 'Eliminar']]);
+            [['Estado de Cuenta', 'Reimprimir último pago', 'Historial de pagos', 'Actualización de saldo', 'Contactar', 'Enviar desde mi WhatsApp', 'Enviar clave de acceso', 'Chat de WhatsApp'], ['Cargar cuotas por mes', 'Generar marbete', 'Gestionar visita', 'Generar código botón de pánico', 'Finiquitar relación', 'Eliminar']]);
         equal('el boton de la izquierda abre solo su menu', pmOut.soloIzq, [true, false]);
         equal('el codigo del boton de panico: la tarjeta del vecino con su QR y el enlace con su condominio y su id (sin codigo de acceso)',
             [pmOut.modal.abierta, pmOut.modal.url, pmOut.modal.qr, /BOTÓN DE PÁNICO/.test(pmOut.modal.tarjeta), /Ana García/.test(pmOut.modal.tarjeta), pmOut.modal.botones], [true, `${BASE}/panico.html?c=${CONDO}&v=u-ana`, 1, true, true, [false, false, false, false]]);

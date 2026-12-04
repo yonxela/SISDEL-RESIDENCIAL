@@ -237,7 +237,7 @@ yes('y NADA mas de Finanzas: ni mensajes, estado de cuenta, editar, crear, cuota
 yes('ni crear visitas, editar ni borrar visitas o vehiculos, ni el historial de la camara, ni claves, ni privilegios de otros', ['visitas.crear', 'visitas.editar', 'visitas.eliminar', 'vehiculos.editar', 'vehiculos.eliminar', 'garita.historial_borrar', 'usuarios.codigos', 'usuarios.privilegios', 'usuarios.crear', 'usuarios.editar', 'usuarios.eliminar', 'finanzas.residentes_contactar', 'finanzas.whatsapp_chat'].every((k) => !psOn[k]));
 yes('entra a Finanzas (su pagina de inicio) y no a otras paginas', P.landing('operador', P.toOverrides('operador', P.templateKeys(PS, 'operador'))) === 'finanzas.html' && P.pagesFor('operador', P.toOverrides('operador', P.templateKeys(PS, 'operador'))).map((x) => x.page).join() === 'finanzas.html');
 yes('agregar la placa de un vehiculo: el formulario va en la ventana del marbete (sin abrir la ficha ni editar residentes), con el mismo create, aviso de placa de otro vecino y solo con el privilegio de registrar vehiculos', (() => { const o = read('finanzas/index.html'); const b = read('finanzas-bloqueo.js'); return /<div id="mbm-add" class="hidden/.test(o) && /async function marbeteAddVehicle\(event\)/.test(o) && /bridge\.create\(String\(r\.id\), \{ plate: plate/.test(o) && /bridge\.findPlate\(plate\)/.test(o) && /resVehCan\('create'\)/.test(o.slice(o.indexOf('async function marbeteAddVehicle'))) && /addBox\.classList\.toggle\('hidden', !\(bridge && loaded && resVehCan\('create'\)\)\)/.test(o) && /\[\/\^marbeteAddVehicle\\\(\/, \['reportes_marbetes'\]\]/.test(b); })());
-yes('el menu de la izquierda de cada residente se esconde si no hay nada que mostrar en el (sin estado de cuenta, mensajes ni chat)', /\[\['residentes_estado', 'residentes_contactar', 'whatsapp_chat'\], \['#residents-table-body button\.drop-btn\[title="Estado de cuenta y mensajes"\]'\]\]/.test(read('finanzas-bloqueo.js')));
+yes('el menu de la izquierda de cada residente se esconde si no hay nada que mostrar en el (sin estado de cuenta, mensajes ni chat)', /\[\['residentes_estado', 'residentes_contactar', 'whatsapp_chat', 'comprobantes', 'reportes_morosos'\], \['#residents-table-body button\.drop-btn\[title="Estado de cuenta y mensajes"\]'\]\]/.test(read('finanzas-bloqueo.js')));
 // Quien imprime marbetes tambien registra placas y gestiona visitas de un vecino (pedido del usuario el 2026-11-24, operadora de Delco II)
 yes('el reporte de marbetes pide ver vehiculos y tambien registrar vehiculos y crear visitas (sin editar ni borrar)', (() => { const r = P.itemOf('finanzas.reportes_marbetes').requires; return ['finanzas.ver', 'vehiculos.ver', 'vehiculos.crear', 'visitas.crear'].every((k) => r.includes(k)) && !r.some((k) => /editar|eliminar|historial_borrar/.test(k)); })());
 yes('al marcar el reporte de marbetes a un operador quedan marcados ver, registrar vehiculos y crear visitas, y NADA mas del paraguas de administrar visitas y vehiculos', (() => {
@@ -722,10 +722,10 @@ yes('admin.html carga la pantalla de privilegios', /privilegios-ui\.js/.test(rea
     // Cada clave que usa el modulo existe en el catalogo
     const used = [...rp.matchAll(/can\('([a-z_]+\.[a-z_]+)'\)/g)].map((m) => m[1]);
     yes('reportes-ui.js solo usa privilegios del catalogo', used.length > 10 && used.every((k) => P.itemOf(k)));
-    yes('las claves de los reportes de OIKOS (FIN_REPORTS) son privilegios de Finanzas', [...rp.matchAll(/key: '(finanzas\.reportes_[a-z]+)'/g)].every((m) => P.itemOf(m[1])) && (rp.match(/key: 'finanzas\.reportes_/g) || []).length === 14);
+    yes('las claves de los reportes de OIKOS (FIN_REPORTS) son privilegios de Finanzas', [...rp.matchAll(/key: '(finanzas\.reportes_[a-z]+)'/g)].every((m) => P.itemOf(m[1])) && (rp.match(/key: 'finanzas\.reportes_/g) || []).length === 15);
     // Los accesos directos llegan a pantallas que existen en OIKOS
     const ids = [...rp.matchAll(/\{ id: '([a-z-]+)', key: 'finanzas\.reportes_/g)].map((m) => m[1]);
-    equal('los catorce reportes de OIKOS tienen acceso directo (en el orden de sus categorias)', ids, ['income', 'expense-cat', 'budget', 'month-balance', 'account-statement', 'resumen', 'morosos', 'mora-list', 'pay-map', 'adelantados', 'mora-discounts', 'owners', 'marbetes', 'visitas']);
+    equal('los quince reportes de OIKOS tienen acceso directo (en el orden de sus categorias)', ids, ['income', 'expense-cat', 'budget', 'month-balance', 'account-statement', 'resumen', 'morosos', 'mora-list', 'pay-map', 'adelantados', 'historial', 'mora-discounts', 'owners', 'marbetes', 'visitas']);
     yes('cada acceso directo corresponde a una pestana de reportes de OIKOS (o al reporte financiero)', ids.filter((i) => i !== 'resumen').every((i) => oikos.includes(`id="rep-tab-${i}"`) && oikos.includes(`selectReport('${i}')`)) && /function openReportModal\(/.test(oikos));
     // La lista de Reportes de OIKOS trae los mismos cinco que el panel Reportes de SISDEL, en el mismo orden
     const oikosCatalog = oikos.slice(oikos.indexOf('id="rep-catalog"'), oikos.indexOf('id="rep-detail"'));
@@ -772,7 +772,7 @@ yes('admin.html carga la pantalla de privilegios', /privilegios-ui\.js/.test(rea
     yes('el ingreso dice a que meses llega el saldo a favor que deja el pago (o el que ya tiene), dentro de la caja del saldo', /id="inc-bal-cover"/.test(oikos) && oikos.indexOf('id="inc-bal-cover"') > oikos.indexOf('id="inc-balance-box"') && oikos.indexOf('id="inc-bal-cover"') < oikos.indexOf('id="inc-tabs"') && /creditLeft = left > 0\.004 \? left : 0;/.test(oikos) && /creditCoverText\(creditCoverageOf\(r, creditLeft\)\)/.test(oikos));
     yes('el pago que deja saldo a favor lo anota (creditAfter, creditNote) y el comprobante, sus opciones y el detalle del movimiento lo dicen', /if \(creditInfo\) \{ tx\.creditAfter = creditInfo\.after; if \(creditInfo\.note\) tx\.creditNote = creditInfo\.note; \}/.test(oikos) && /doc\.text\('Saldo a favor después de este pago:'/.test(oikos) && /deja un saldo a favor de ' \+ formatMoney\(tx\.creditAfter\)/.test(oikos) && /Dejó un saldo a favor de \$\{esc\(formatMoney\(tx\.creditAfter\)\)\}/.test(oikos));
     yes('la lista de Residentes dice hasta que mes cubre un saldo a favor y el estado de cuenta (pantalla, PDF, impresion, Excel y WhatsApp) a que meses llega', /a favor · \$\{esc\(creditCov\.until\)\}/.test(oikos) && /id="ec-credit-cover"/.test(oikos) && (oikos.match(/ecCreditCover\(r\)/g) || []).length >= 4 && /label: 'Aplicación del saldo a favor'/.test(oikos) && /\$\{creditHtml\}/.test(oikos) && !/if \(d\.credit > 0\) kpis\.push/.test(oikos));
-    yes('OIKOS carga la version nueva de sisdel-reportes.js (con creditCoverage, cashMonths y la Tabla general en una linea por vecino)', /sisdel-reportes\.js\?v=20261203a/.test(oikos));
+    yes('OIKOS carga la version nueva de sisdel-reportes.js (con creditCoverage, cashMonths y la Tabla general en una linea por vecino)', /sisdel-reportes\.js\?v=20261204a/.test(oikos));
     // Las tres graficas del tablero (pedido del usuario, 2026-11-18): Ingresos, Gastos y Saldo del mes de 3 meses, con flechas
     // Plazo de pago de 35 dias (pedido del dueno el 2026-11-19, para todos los condominios): la cuota de un mes se paga durante
     // ese mes y hasta el dia 5 del siguiente; hasta entonces no es mora ni sale en los morosos, y en la Tabla general va en blanco
@@ -926,7 +926,7 @@ yes('admin.html carga la pantalla de privilegios', /privilegios-ui\.js/.test(rea
     yes('el aviso a los vecinos del listado se oculta y se bloquea sin "Mensajes masivos a los residentes"',
         /\|moraListSend\)\\\(\/, \['residentes_contactar'\]\]/.test(read('finanzas-bloqueo.js')) && /'#modal-contact', '#ml-send'\]\]/.test(read('finanzas-bloqueo.js')));
     yes('la logica del listado vive en sisdel-reportes.js y se exporta', /function moraList\(map, opts\)/.test(read('finanzas/sisdel-reportes.js')) && /paymentMap, moraList, ownersList/.test(read('finanzas/sisdel-reportes.js')));
-    yes('todas las graficas de los reportes son de barras', !/chartType: '(?!bar')/.test(oikos) && (oikos.match(/chartType: 'bar'/g) || []).length === 13);
+    yes('todas las graficas de los reportes son de barras', !/chartType: '(?!bar')/.test(oikos) && (oikos.match(/chartType: 'bar'/g) || []).length === 14);
     // Impresion de marbetes por fase (pedido del usuario el 2026-11-20)
     // Pago de marbetes (pedido del usuario el 2026-12-01): un concepto fijo del Cargo Especial y del Ingreso
     yes('el Cargo Especial y el Ingreso ofrecen "Pago de marbetes" (escapado, sin repetirse y sin guardarse en la lista de conceptos usados)',
@@ -934,6 +934,30 @@ yes('admin.html carga la pantalla de privilegios', /privilegios-ui\.js/.test(rea
         && /<option value="fee">' \+ ds \+ '<\/option>' \+ incomeConceptOptions\(cus\) \+ '<option value="custom">Personalizar\.\.\.<\/option>'/.test(oikos)
         && /if \(conceptSel !== 'fee' && !isFixedIncomeConcept\(concept\)\)/.test(oikos) && /SisdelBusqueda\.escapeHtml\(c\)/.test(oikos)
         && !/cus\.map\(c => /.test(oikos));
+    // Reimprimir el ultimo pago y el Historial de pagos por residente (pedido del usuario el 2026-12-04)
+    {
+        const blq = read('finanzas-bloqueo.js');
+        yes('menu del residente: Reimprimir ultimo pago e Historial de pagos (con su id en data-id), en el menu de estado de cuenta y mensajes',
+            /<button onclick="reprintLastPayment\(this\.dataset\.id\)" data-id="\$\{esc\(r\.id\)\}"[^>]*><i class="fas fa-receipt w-5"><\/i> Reimprimir último pago<\/button>/.test(oikos)
+            && /<button onclick="openPaymentHistory\(this\.dataset\.id\)" data-id="\$\{esc\(r\.id\)\}"[^>]*><i class="fas fa-list-ol w-5"><\/i> Historial de pagos<\/button>/.test(oikos)
+            && oikos.indexOf('reprintLastPayment(this.dataset.id)') > oikos.indexOf('id="menu-fav-${r.id}"') && oikos.indexOf('reprintLastPayment(this.dataset.id)') < oikos.indexOf('id="menu-${r.id}"'));
+        yes('reimprimir: el ultimo pago en dinero sin anular (no el saldo a favor inicial ni una actualizacion de saldo) abre la ventana del comprobante como reimpresion; sin pagos, lo dice',
+            /if \(!t \|\| t\.deleted \|\| t\.type !== 'income' \|\| String\(t\.resiId\) !== String\(residentId\) \|\| !isCashTx\(t\)\) return;/.test(oikos)
+            && /openVoucherOptions\(tx\.id, \{ reprint: true \}\);/.test(oikos) && /todavía no tiene pagos registrados en el sistema/.test(oikos) && /closeBtn\.textContent = reprint \? 'Cerrar' : 'Cerrar sin comprobante';/.test(oikos));
+        yes('el comprobante se manda por WhatsApp (solo el de un residente): en el celular comparte el PDF y en la computadora lo descarga y abre su chat',
+            /id="btn-voucher-whatsapp" onclick="shareVoucherWhatsApp\(\)"/.test(oikos) && /waBtn\.classList\.toggle\('hidden', !ecRes\);/.test(oikos)
+            && /async function shareVoucherWhatsApp\(\)/.test(oikos) && /navigator\.share\(\{ files: \[file\], title: 'Comprobante '/.test(oikos) && /openMyWhatsApp\(r\.contact, text\)/.test(oikos));
+        yes('el reporte Historial de pagos por residente esta en Cobranza despues de los pagos adelantados, con su nombre, filtros, periodo y construccion',
+            oikos.indexOf('id="rep-tab-adelantados"') < oikos.indexOf('id="rep-tab-historial"') && oikos.indexOf('id="rep-tab-historial"') < oikos.indexOf('id="rep-tab-mora-discounts"')
+            && /historial: 'Historial de pagos por residente'/.test(oikos) && ['kx-resident', 'kx-presets', 'kx-deleted', 'rep-historial-filters'].every((id) => oikos.includes(`id="${id}"`))
+            && /if \(key === 'historial'\) historyPrepareFilters\(\);/.test(oikos) && /else if \(currentReportKey === 'historial'\) currentReportData = buildHistoryReport\(\);/.test(oikos)
+            && /initResidentPicker\('kx-resident'\);/.test(oikos) && /R\.paymentHistory\(Store\.getRaw\('transactions'\) \|\| \[\], r\.id, \{ from, to, dayKey: localDayKey, includeDeleted: !!historyShowDeleted \}\)/.test(oikos));
+        yes('el historial trae las columnas del kardex y cada movimiento abre su detalle', /const headers = \['Fecha', 'Documento', 'Concepto', 'Tipo', 'Cargo', 'Abono', 'Saldo'\];/.test(oikos) && /meta\.push\(\{ kind: 'tx', txId: x\.id, title: 'Ver el detalle del movimiento/.test(oikos) && /title = m\.title \|\| 'Ver el detalle del descuento';/.test(oikos));
+        yes('privilegios: reimprimir y WhatsApp del comprobante con comprobantes; el historial con el de los reportes de cobranza (tambien desde el menu)',
+            /\[\/\^\(reprintLastPayment\|shareVoucherWhatsApp\)\\\(\/, \['comprobantes'\]\]/.test(blq) && /\[\/\^selectReport\\\('historial'\\\)\/, \['reportes_morosos'\]\]/.test(blq)
+            && /historial: 'reportes_morosos'/.test(blq) && blq.includes(`'#btn-voucher-whatsapp'`) && blq.includes(`'#rep-tab-historial'`) && blq.includes(`'#residents-table-body .dropdown button[onclick^="openPaymentHistory("]'`)
+            && /\{ id: 'historial', key: 'finanzas\.reportes_morosos', title: 'Historial de pagos por residente'/.test(rp));
+    }
     // Vecinos con pagos adelantados (pedido del usuario el 2026-12-01: nombre, telefono, lote y saldo a favor)
     {
         const adv = oikos.slice(oikos.indexOf('function buildAdvancedReport()'), oikos.indexOf('// ─── SISDEL: Impresion de marbetes por fase'));
@@ -941,7 +965,7 @@ yes('admin.html carga la pantalla de privilegios', /privilegios-ui\.js/.test(rea
             oikos.indexOf('id="rep-tab-pay-map"') < oikos.indexOf('id="rep-tab-adelantados"') && oikos.indexOf('id="rep-tab-adelantados"') < oikos.indexOf('id="rep-tab-mora-discounts"')
             && /adelantados: 'Vecinos con pagos adelantados'/.test(oikos) && ['ad-search', 'ad-fase', 'ad-show', 'ad-order'].every((id) => oikos.includes(`id="${id}"`))
             && /if \(key === 'adelantados'\) advancedPrepareFilters\(\);/.test(oikos) && /else if \(currentReportKey === 'adelantados'\) currentReportData = buildAdvancedReport\(\);/.test(oikos)
-            && /\|pay-map\|adelantados\|owners\|/.test(read('finanzas.html')));
+            && /\|pay-map\|adelantados\|historial\|owners\|/.test(read('finanzas.html')));
         yes('las columnas que pidio el usuario (nombre, telefono, lote y saldo a favor) y lo que se agrego: hasta donde alcanza y el ultimo pago',
             /headers: \['Nombre', 'Teléfono', 'Lote \/ Casa', 'Saldo a favor', 'Alcanza para', 'Último pago'\]/.test(adv) && /numericCols: \[3\]/.test(adv) && /emphasisCols: \[0\]/.test(adv));
         yes('el saldo a favor es el de la lista de Residentes (con la mora), le alcanza segun la cuota de su lote y el ultimo pago es dinero (isCashTx)',
@@ -1110,13 +1134,13 @@ yes('admin.html carga la pantalla de privilegios', /privilegios-ui\.js/.test(rea
     equal('quitar reportes.panico_qr oculta la seccion de seguridad (QR de panico)', sectionsFor('admin', { 'reportes.panico_qr': false }), ['garita', 'morosos', 'finanzas', 'rondas']);
     // Catalogo en acordeon: categorias con los reportes que cada usuario puede abrir
     const catalogOf = (role, overrides) => { const can = (k) => P.has(role, overrides, k); return reports.catalogFor(can).map((c) => `${c.id}:${c.items.length}`); };
-    equal('el administrador ve cinco categorias, con 8, 1, 14, 1 y 1 reportes', catalogOf('admin', {}), ['garita:8', 'morosos:1', 'finanzas:14', 'rondas:1', 'seguridad:1']);
+    equal('el administrador ve cinco categorias, con 8, 1, 15, 1 y 1 reportes', catalogOf('admin', {}), ['garita:8', 'morosos:1', 'finanzas:15', 'rondas:1', 'seguridad:1']);
     equal('la plantilla de consulta ve solo la categoria de garita, con sus 8 reportes', catalogOf('operador', P.toOverrides('operador', P.templateKeys(P.templateById('sys-consulta')))), ['garita:8']);
-    equal('quitar un reporte de OIKOS quita solo ese del catalogo', catalogOf('admin', { 'finanzas.reportes_libro': false }), ['garita:8', 'morosos:1', 'finanzas:13', 'rondas:1', 'seguridad:1']);
-    equal('sin el reporte financiero se quitan el y el de ingresos y egresos por mes', catalogOf('admin', { 'finanzas.reportes_resumen': false }), ['garita:8', 'morosos:1', 'finanzas:12', 'rondas:1', 'seguridad:1']);
+    equal('quitar un reporte de OIKOS quita solo ese del catalogo', catalogOf('admin', { 'finanzas.reportes_libro': false }), ['garita:8', 'morosos:1', 'finanzas:14', 'rondas:1', 'seguridad:1']);
+    equal('sin el reporte financiero se quitan el y el de ingresos y egresos por mes', catalogOf('admin', { 'finanzas.reportes_resumen': false }), ['garita:8', 'morosos:1', 'finanzas:13', 'rondas:1', 'seguridad:1']);
     equal('sin el de morosos se quitan el, el mapa de pagos y el listado de propietarios', catalogOf('admin', { 'finanzas.reportes_morosos': false }), ['garita:8', 'morosos:1', 'finanzas:9', 'rondas:1', 'seguridad:1']);
-    equal('sin el privilegio de marbetes el panel Reportes no ofrece ese reporte', catalogOf('admin', { 'finanzas.reportes_marbetes': false }), ['garita:8', 'morosos:1', 'finanzas:13', 'rondas:1', 'seguridad:1']);
-    equal('sin el privilegio de visitas el panel Reportes no ofrece ese reporte', catalogOf('admin', { 'finanzas.reportes_visitas': false }), ['garita:8', 'morosos:1', 'finanzas:13', 'rondas:1', 'seguridad:1']);
+    equal('sin el privilegio de marbetes el panel Reportes no ofrece ese reporte', catalogOf('admin', { 'finanzas.reportes_marbetes': false }), ['garita:8', 'morosos:1', 'finanzas:14', 'rondas:1', 'seguridad:1']);
+    equal('sin el privilegio de visitas el panel Reportes no ofrece ese reporte', catalogOf('admin', { 'finanzas.reportes_visitas': false }), ['garita:8', 'morosos:1', 'finanzas:14', 'rondas:1', 'seguridad:1']);
     equal('sin reportes.ver el catalogo esta vacio', catalogOf('admin', { 'reportes.ver': false }), []);
     equal('un guardia, un vecino y el auditor no tienen catalogo del administrador', [catalogOf('policia', {}), catalogOf('vecino', {}), catalogOf('auditor', {})], [[], [], []]);
     const allDefs = reports.catalogFor(() => true).flatMap((c) => c.items);
@@ -1692,7 +1716,7 @@ console.log('\nRecordatorios por WhatsApp a todos (servidor)');
     const cats = [...catalog.matchAll(/data-cat="([a-z]+)">[\s\S]*?<\/ul>/g)].map((m) => [m[1], [...m[0].matchAll(/id="rep-(?:tab|seg)-([a-z-]+)"/g)].map((x) => x[1])]);
     equal('cuatro categorias con sus reportes: ingresos y gastos, cobranza y morosidad, residentes y vehiculos y seguridad', cats, [
         ['dinero', ['income', 'expense-cat', 'budget', 'month-balance', 'account-statement', 'resumen']],
-        ['cobranza', ['morosos', 'mora-list', 'pay-map', 'adelantados', 'mora-discounts']],
+        ['cobranza', ['morosos', 'mora-list', 'pay-map', 'adelantados', 'historial', 'mora-discounts']],
         ['residentes', ['owners', 'marbetes', 'visitas']],
         ['seguridad', ['panico-qr']]
     ]);
@@ -1776,7 +1800,7 @@ console.log('\nVisitas autorizadas por residente');
     yes('en la lista de OIKOS despues de la impresion de marbetes, con su nombre, sus filtros y su construccion',
         oik.indexOf('id="rep-tab-marbetes"') < oik.indexOf('id="rep-tab-visitas"') && /visitas: 'Visitas autorizadas por residente'/.test(oik)
         && ['vs-search', 'vs-show', 'vs-order', 'vs-recent'].every((id) => oik.includes(`id="${id}"`)) && /if \(key === 'visitas'\) visitsPrepareFilters\(\);/.test(oik)
-        && /else if \(currentReportKey === 'visitas'\) currentReportData = buildVisitsReport\(\);/.test(oik) && /key === 'mora-discounts' \|\| key === 'visitas';/.test(oik));
+        && /else if \(currentReportKey === 'visitas'\) currentReportData = buildVisitsReport\(\);/.test(oik) && /key === 'mora-discounts' \|\| key === 'visitas' \|\| key === 'historial';/.test(oik));
     yes('las columnas pedidas (fecha, hora, nombre, placa, tiempo autorizado y salida) mas el vecino, el ingreso y el estado',
         /headers: \['Lote \/ Casa', 'Residente', 'Fecha', 'Hora', 'Visitante', 'Placa', 'Tiempo autorizado', 'Ingresó', 'Salió', 'Estado'\]/.test(oik));
     yes('busca por visitante y placa (y vecino o lote) con la busqueda inteligente; el orden y las fechas se recuerdan en el equipo',

@@ -13,10 +13,7 @@ const DOC_TYPES = {
     RDON: { label: 'Recibo por donación', taxes: false, personeria: true }
 };
 const ENVS = ['test', 'prod'];
-// 'SIN' no es un valor de la SAT: es la marca de SISDEL para un emisor que NO esta afiliado al IVA y emite recibos por su tipo
-// de personeria (FEL_RCP423 del catalogo oficial: "la casilla AfiliacionIVA se encuentra vacia"). El documento lleva la casilla vacia.
-const NO_IVA = 'SIN';
-const AFFILIATIONS = ['GEN', 'EXE', 'PEQ', NO_IVA];
+const AFFILIATIONS = ['GEN', 'EXE', 'PEQ'];
 const IVA_RATE = 0.12;
 // La SAT no admite consumidor final desde este monto: el documento debe llevar NIT o DPI
 const CF_LIMIT = 2500;
@@ -152,10 +149,6 @@ function buildDte(emitter, input, opts) {
     if (kind.personeria === true && !personeria) {
         fail('Para el recibo por donación falta el tipo de personería del emisor.', 'failed-precondition');
     }
-    // Sin afiliacion al IVA solo se emiten recibos, y por el tipo de personeria
-    const noIva = emitter.afiliacionIVA === NO_IVA;
-    if (noIva && kind.taxes) fail('Un emisor sin afiliación al IVA no emite facturas: solo recibos.', 'failed-precondition');
-    if (noIva && !personeria) fail('Un emisor sin afiliación al IVA necesita su tipo de personería para emitir recibos.', 'failed-precondition');
     const items = normalizeItems(input.items);
     const total = grandTotal(items);
     if (total > MAX_TOTAL) fail('El total del documento es demasiado alto.');
@@ -194,7 +187,7 @@ function buildDte(emitter, input, opts) {
         Header: header,
         Seller: {
             TaxID: pad12(emitter.taxId).replace(/^0+/, ''),
-            TaxIDAdditionalInfo: [{ Name: 'AfiliacionIVA', Data: null, Value: noIva ? '' : (AFFILIATIONS.includes(emitter.afiliacionIVA) ? emitter.afiliacionIVA : 'GEN') }],
+            TaxIDAdditionalInfo: [{ Name: 'AfiliacionIVA', Data: null, Value: AFFILIATIONS.includes(emitter.afiliacionIVA) ? emitter.afiliacionIVA : 'GEN' }],
             Name: text(emitter.sellerName, 200) || 'EMISOR',
             // Cada frase es un par TipoFrase / Escenario unido por el mismo numero en Data
             AdditionlInfo: phrases.flatMap((p, i) => [
@@ -243,7 +236,7 @@ function canceled(result) {
 const providerMessage = (result, fallback) => text([result && (result.message || result.Mensaje), result && result.description].filter(Boolean).join(': '), 600) || fallback;
 
 module.exports = {
-    DOC_TYPES, ENVS, AFFILIATIONS, NO_IVA, CF_LIMIT, MAX_ITEMS, FelError, fail,
+    DOC_TYPES, ENVS, AFFILIATIONS, CF_LIMIT, MAX_ITEMS, FelError, fail,
     baseUrl, pad12, cleanNit, validNit, cleanCui, validCui, round2, text, amountInWords, guatemalaDateTime,
     normalizeItems, normalizeBuyer, normalizePhrases, grandTotal, buildDte, certified, canceled, providerMessage
 };

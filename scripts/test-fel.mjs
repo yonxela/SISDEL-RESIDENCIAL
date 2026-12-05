@@ -97,21 +97,6 @@ section('Factura (FACT): IVA incluido');
     equal('consumidor final', [b.dte.Buyer.TaxID, b.dte.Buyer.Name], ['CF', 'CONSUMIDOR FINAL']);
 }
 
-section('Emisor sin afiliacion al IVA (recibos por su tipo de personeria)');
-{
-    // FEL_RCP423 del catalogo oficial de la SAT: RECI y RDON con la casilla AfiliacionIVA vacia y un tipo de personeria de su lista
-    const sinIva = { ...emitter, afiliacionIVA: 'SIN' };
-    const afil = (em, docType) => D.buildDte(em, { docType, items: cuota, buyer: { kind: 'CF' } }, OPTS).dte;
-    const r = afil(sinIva, 'RECI');
-    equal('el recibo lleva la casilla de afiliacion vacia', r.Seller.TaxIDAdditionalInfo, [{ Name: 'AfiliacionIVA', Data: null, Value: '' }]);
-    equal('y el tipo de personeria del emisor', r.Header.AdditionalIssueDocInfo, [{ Name: 'TipoPersoneria', Data: null, Value: '724' }]);
-    const don = afil(sinIva, 'RDON');
-    equal('el recibo por donacion, igual', [don.Seller.TaxIDAdditionalInfo[0].Value, don.Header.AdditionalIssueDocInfo[0].Value], ['', '724']);
-    equal('no emite facturas', errorSync(() => afil(sinIva, 'FACT')), 'failed-precondition');
-    equal('sin tipo de personeria no emite recibos', errorSync(() => afil({ ...sinIva, tipoPersoneria: '' }, 'RECI')), 'failed-precondition');
-    equal('las demas afiliaciones siguen igual (una desconocida vale GEN)', ['GEN', 'EXE', 'PEQ', 'XXX', undefined].map((a) => afil({ ...emitter, afiliacionIVA: a }, 'RECI').Seller.TaxIDAdditionalInfo[0].Value), ['GEN', 'EXE', 'PEQ', 'GEN', 'GEN']);
-}
-
 section('Validaciones');
 {
     const build = (input) => errorSync(() => D.buildDte(emitter, { docType: 'RECI', items: cuota, buyer: { kind: 'CF' }, ...input }, OPTS));
@@ -201,10 +186,6 @@ equal('sin ningun documento activo', await errorOf(() => fel.saveConfig('c1', co
 equal('un documento activo sin frases no cuenta como activo', await errorOf(() => fel.saveConfig('c1', config({ docs: { RECI: { enabled: true, frases: [] } } }), MASTER)), 'invalid-argument');
 equal('donacion sin personeria', await errorOf(() => fel.saveConfig('c1', config({ tipoPersoneria: '' }), MASTER)), 'invalid-argument');
 equal('sin direccion del establecimiento', await errorOf(() => fel.saveConfig('c1', config({ branch: { code: 1 } }), MASTER)), 'invalid-argument');
-equal('sin afiliacion al IVA: exige el tipo de personeria', await errorOf(() => fel.saveConfig('c1', config({ afiliacionIVA: 'SIN', tipoPersoneria: '', docs: { RECI: { enabled: true, frases: [{ tipo: 4, escenario: 5 }] } } }), MASTER)), 'invalid-argument');
-equal('sin afiliacion al IVA: no admite la Factura activa', await errorOf(() => fel.saveConfig('c1', config({ afiliacionIVA: 'SIN', docs: { RECI: { enabled: true, frases: [{ tipo: 4, escenario: 5 }] }, FACT: { enabled: true, frases: [{ tipo: 1, escenario: 2 }] } } }), MASTER)), 'invalid-argument');
-equal('sin afiliacion al IVA con recibos y personeria: se guarda', [await fel.saveConfig('c1', config({ afiliacionIVA: 'SIN' }), MASTER), store.get('condominios/c1/fel_config/emisor').afiliacionIVA], [{ ok: true }, 'SIN']);
-equal('y se puede volver a exento', [await fel.saveConfig('c1', config({ afiliacionIVA: 'EXE' }), MASTER), store.get('condominios/c1/fel_config/emisor').afiliacionIVA], [{ ok: true }, 'EXE']);
 reset();
 equal('la primera vez la contraseña es obligatoria', await errorOf(() => fel.saveConfig('c1', config({ password: '' }), MASTER)), 'invalid-argument');
 await fel.saveConfig('c1', config(), MASTER);

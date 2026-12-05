@@ -63,9 +63,6 @@ function createFel({ db, fetchImpl, FieldValue, now = () => Date.now(), allowSim
         });
         if (!Object.values(docs).some((d) => d.enabled)) fail('Active al menos un tipo de documento con sus frases.');
         if (docs.RDON.enabled && !tipoPersoneria) fail('El recibo por donación exige el tipo de personería del emisor.');
-        // Sin afiliacion al IVA el emisor solo emite recibos, por su tipo de personeria
-        if (afiliacionIVA === D.NO_IVA && !tipoPersoneria) fail('Sin afiliación al IVA hace falta el tipo de personería del emisor.');
-        if (afiliacionIVA === D.NO_IVA && docs.FACT.enabled) fail('Un emisor sin afiliación al IVA no emite facturas: desactive la Factura.');
 
         const quota = Math.max(0, Math.min(1000000, Math.trunc(Number(data.quota != null ? data.quota : previousPublic.quota)) || 0));
         const active = data.active != null ? data.active === true : previousPublic.active !== false;

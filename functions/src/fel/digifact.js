@@ -2,12 +2,14 @@
 // Este archivo no importa firebase ni llama a internet: arma y valida los documentos (se prueba con scripts/test-fel.mjs).
 // Tipos de documento: FACT (factura con IVA incluido, regimen general), RECI (recibo, sin IVA) y RDON (recibo por donacion,
 // sin IVA; exige el tipo de personeria del emisor). Las frases de cada tipo las define el emisor (configuracion).
-// El RECI NO lleva el tipo de personeria: se probo mandarlo el 2026-12-04 (por el rechazo "[9004] FEL_RCP302 El NIT no esta
-// afiliado al IVA" de un emisor sin IVA en su RTU) y la SAT lo rechazo igual; se dejo como el recibo que si certifico.
+// El RECI tambien lleva el tipo de personeria SI el emisor lo tiene (2026-12-04), como los Recibos que certifica la propia SAT
+// en su Agencia Virtual (TipoPersoneria="719" con AfiliacionIVA="EXE"). El catalogo oficial de mensajes de la SAT
+// (github.com/notificacioneselectfel/Catalogo-FEL, FEL_RCP423) dice que el RDON y el RECI no exigen afiliacion al IVA cuando el
+// tipo de personeria es uno de su lista (719 entre ellos); FEL_RCP422 y FEL_RCP460 dejan emitir el RECI por personeria.
 
 const DOC_TYPES = {
     FACT: { label: 'Factura', taxes: true },
-    RECI: { label: 'Recibo', taxes: false },
+    RECI: { label: 'Recibo', taxes: false, personeria: 'optional' },
     RDON: { label: 'Recibo por donación', taxes: false, personeria: true }
 };
 const ENVS = ['test', 'prod'];
@@ -142,7 +144,7 @@ function buildDte(emitter, input, opts) {
     const docConfig = (emitter.docs || {})[docType] || {};
     const phrases = normalizePhrases(docConfig.frases);
     if (!phrases.length) fail(`El emisor no tiene frases configuradas para ${kind.label}.`, 'failed-precondition');
-    // Solo el RDON lleva el tipo de personeria (y lo exige)
+    // RDON lo exige; RECI lo lleva si el emisor lo tiene (personeria: 'optional'); FACT nunca
     const personeria = /^\d{3,4}$/.test(String(emitter.tipoPersoneria || '')) ? String(emitter.tipoPersoneria) : '';
     if (kind.personeria === true && !personeria) {
         fail('Para el recibo por donación falta el tipo de personería del emisor.', 'failed-precondition');

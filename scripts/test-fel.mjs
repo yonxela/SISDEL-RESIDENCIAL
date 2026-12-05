@@ -62,8 +62,12 @@ const cuota = [{ description: 'PAGO CUOTA MANTENIMIENTO Y AGUA DE LOTE X001 CORR
 section('Recibo (RECI): sin IVA');
 {
     const b = D.buildDte(emitter, { docType: 'RECI', items: cuota, buyer: { kind: 'NIT', taxId: BUYER, name: 'JUAN PEREZ' } }, OPTS);
-    // Sin el tipo de personeria aunque el emisor lo tenga: asi certifico el recibo de produccion (mandarlo no evito el rechazo 9004)
-    equal('tipo, fecha y moneda (el recibo no lleva el tipo de personeria)', b.dte.Header, { DocType: 'RECI', IssuedDateTime: OPTS.issuedAt, Currency: 'GTQ' });
+    // El recibo lleva el tipo de personeria si el emisor lo tiene: sin el, la SAT exige afiliacion al IVA ("[9004] FEL_RCP302")
+    equal('tipo, fecha, moneda y el tipo de personeria del emisor', b.dte.Header, { DocType: 'RECI', IssuedDateTime: OPTS.issuedAt, Currency: 'GTQ', AdditionalIssueDocInfo: [{ Name: 'TipoPersoneria', Data: null, Value: '724' }] });
+    for (const bad of ['', undefined, '72', 'abc', '12345']) {
+        const plain = D.buildDte({ ...emitter, tipoPersoneria: bad }, { docType: 'RECI', items: cuota, buyer: { kind: 'CF' } }, OPTS);
+        equal(`sin un tipo de personeria valido (${JSON.stringify(bad)}) el recibo se arma igual, sin ese dato`, plain.dte.Header, { DocType: 'RECI', IssuedDateTime: OPTS.issuedAt, Currency: 'GTQ' });
+    }
     equal('las lineas no llevan impuestos y el total no trae IVA', [b.dte.Items[0].Taxes, b.dte.Totals], [null, { GrandTotal: { InvoiceTotal: '460.000000' } }]);
     equal('la frase del emisor va como un par con el mismo numero', b.dte.Seller.AdditionlInfo, [{ Name: 'TipoFrase', Data: '1', Value: '4' }, { Name: 'Escenario', Data: '1', Value: '5' }]);
     equal('el emisor va sin ceros y con su establecimiento', [b.dte.Seller.TaxID, b.dte.Seller.BranchInfo.Code, b.dte.Seller.BranchInfo.AddressInfo.City], [SELLER, '2', '11001']);

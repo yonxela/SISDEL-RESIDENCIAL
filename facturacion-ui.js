@@ -616,7 +616,7 @@ const SisdelFacturacion = (() => {
                         <summary>Información completa</summary>
                         <div class="fel-grid" style="margin-top:1rem;">
                             <div class="form-group"><label for="cfgAfil">Afiliación al IVA</label>
-                                <select class="form-input" id="cfgAfil">${[['GEN', 'General'], ['EXE', 'Exento'], ['PEQ', 'Pequeño contribuyente']].map(([v, l]) => `<option value="${v}"${(c.afiliacionIVA || 'GEN') === v ? ' selected' : ''}>${l}</option>`).join('')}</select></div>
+                                <select class="form-input" id="cfgAfil">${[['GEN', 'General'], ['EXE', 'Exento'], ['PEQ', 'Pequeño contribuyente'], ['SIN', 'Sin afiliación al IVA (recibos por su personería)']].map(([v, l]) => `<option value="${v}"${(c.afiliacionIVA || 'GEN') === v ? ' selected' : ''}>${l}</option>`).join('')}</select></div>
                             <div class="form-group"><label for="cfgPers">Tipo de personería (código SAT)</label><input class="form-input" id="cfgPers" value="${esc(c.tipoPersoneria || '')}" maxlength="4" placeholder="P. ej. 724 asociación de vecinos"></div>
                             <div class="form-group"><label for="cfgBrCode">Código de establecimiento</label><input class="form-input" id="cfgBrCode" type="number" min="1" value="${esc(b.code || '1')}"></div>
                             <div class="form-group"><label for="cfgBrName">Nombre comercial</label><input class="form-input" id="cfgBrName" value="${esc(b.name || '')}" maxlength="200"></div>

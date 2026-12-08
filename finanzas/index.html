@@ -10465,6 +10465,10 @@
             let totalIn = 0;
             let totalOut = 0;
             const rows = [];
+            // SISDEL: el lote o casa del residente de cada pago (pedido del usuario el 2026-12-08: "que diga de que lote es");
+            // los gastos y los pagos sin residente lo dejan en blanco
+            const unitById = new Map((Store.get('residents') || []).map(function (r) { return [String(r.id), r.unit || '']; }));
+            const unitCell = function (t) { return t.type === 'income' && t.resiId ? bankEsc(unitById.get(String(t.resiId)) || '') : ''; };
             const chartLabels = [];
             const chartValues = [];
             // Helper: celda "No. Doc" como botón clickeable. Al hacer click
@@ -10484,6 +10488,7 @@
                     fmtDate(from),
                     '—',
                     '—',
+                    '',
                     'Saldo inicial del período',
                     '',
                     '',
@@ -10499,7 +10504,8 @@
                     fmtDate(t.date),
                     fmtTime(t.date),
                     refCell(t),
-                    t.concept || '(sin concepto)',
+                    unitCell(t),
+                    bankEsc(t.concept) || '(sin concepto)',
                     isIn ? formatMoney(amt) : '',
                     !isIn ? formatMoney(amt) : '',
                     formatMoney(balance),
@@ -10523,10 +10529,11 @@
                 hint: 'Toque el No. de Documento para ver el detalle',
                 notice: txs.length ? '' : sisdelNoCashNotice('pagos ni gastos', from, to),
                 emptyText: 'No hay pagos ni gastos registrados en este período.',
-                headers: ['Fecha', 'Hora', 'No. Documento', 'Concepto', 'Ingresos', 'Egresos', 'Saldo'],
+                headers: ['Fecha', 'Hora', 'No. Documento', 'Lote / Casa', 'Concepto', 'Ingresos', 'Egresos', 'Saldo'],
                 rows: rows,
                 totals: [
                     'TOTAL',
+                    '',
                     '',
                     '',
                     '',
@@ -10534,7 +10541,8 @@
                     formatMoney(totalOut),
                     formatMoney(balance),
                 ],
-                numericCols: [4, 5, 6],
+                numericCols: [5, 6, 7],
+                nowrapCols: [3],
                 chartType: 'bar',
                 chartLabels: monthLabels,
                 chartValues: chartValues,

@@ -142,6 +142,7 @@ async function run() {
         equal('la fila abre el detalle del movimiento y el boton dice "Ver todos los movimientos"', [lastMoves.detail, lastMoves.button], [true, 'Ver todos los movimientos']);
         // La lista completa esta en Reportes > Estado de cuenta general, con su boton de detalle
         equal('el Estado de cuenta general (Reportes) lo muestra y abre su detalle', await oikos(`(() => { navigate('accounting'); const noList = !document.getElementById('accounting-table-body'); openMovementsReport(); const btn = [...document.querySelectorAll('#view-reports button[onclick^="openTxDetail("]')].find((b) => b.getAttribute('onclick').includes(${JSON.stringify(payment.id)})); return [noList, currentView, !!btn]; })()`), [true, 'reports', true]);
+        equal('y dice el lote o casa del residente de cada pago', await oikos(`(() => { const d = currentReportData; const row = d.rows.find((r) => String(r[2]).includes(${JSON.stringify(payment.id)})); const unit = (Store.get('residents') || []).find((r) => r.id === (Store.get('transactions') || []).find((t) => t.id === ${JSON.stringify(payment.id)}).resiId).unit; return [d.headers[3], !!unit && stripCellHtml(row[3]) === String(unit), d.numericCols.join(',')]; })()`), ['Lote / Casa', true, '5,6,7']);
 
         console.log('\nAnular, deshacer y rehacer');
         await oikos(`deleteTransaction(${JSON.stringify(payment.id)})`);

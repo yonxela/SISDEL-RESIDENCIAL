@@ -61,6 +61,8 @@ async function run() {
     if (!(await emulatorTriggersRespond(db, 10000))) throw new Error('los disparadores de functions no responden: reinicie los emuladores');
     // Cuota configurada, para poder cobrar la cuota del mes
     await condoRef.collection('finanzas_config').doc('oikos_settings').set({ currency: 'GTQ', lang: 'es', name: 'Villa Ferrer', fee: 500, chargeDay: 1, graceDays: 5, feeMode: 'manual', updated_at: new Date(Date.now() - 60000).toISOString() });
+    // Cuota del mes es optIn desde el 2026-12-08 (ni el administrador la trae): el Master se la marca al administrador de prueba
+    await condoRef.collection('usuarios').doc('u-fernando').set({ privilegios: { 'finanzas.cuotas_mes': true } }, { merge: true });
 
     const { newPage, close } = await launch(args.chrome);
     try {

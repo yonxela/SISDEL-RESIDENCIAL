@@ -139,7 +139,7 @@ service cloud.firestore {
     function pFinanzasResidentesCrear(c) { return pFinanzasUsar(c) && childOk(c, 'finanzas.residentes_crear'); }
     function pFinanzasResidentesEditar(c) { return pFinanzasUsar(c) && childOk(c, 'finanzas.residentes_editar'); }
     function pFinanzasResidentesContactar(c) { return pFinanzasUsar(c) && childOk(c, 'finanzas.residentes_contactar'); }
-    function pFinanzasCuotasMes(c) { return pFinanzasUsar(c) && childOk(c, 'finanzas.cuotas_mes'); }
+    function pFinanzasCuotasMes(c) { return pFinanzasUsar(c) && childOn(c, 'finanzas.cuotas_mes'); }
     function pFinanzasPagosRegistrar(c) { return pFinanzasUsar(c) && childOk(c, 'finanzas.pagos_registrar'); }
     function pFinanzasEgresosRegistrar(c) { return pFinanzasUsar(c) && childOk(c, 'finanzas.egresos_registrar'); }
     function pFinanzasBancosCuentas(c) { return pFinanzasUsar(c) && childAuto(c, 'finanzas.bancos_cuentas', ['admin']); }

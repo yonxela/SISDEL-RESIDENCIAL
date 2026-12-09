@@ -394,6 +394,9 @@ async function run() {
         return batch.commit();
     });
     equal('el vecino creado desde finanzas puede entrar', (await httpsCallable(nobody.functions, 'login')({ code: 'VF777' })).data.role, 'vecino');
+    // Cuota del mes (pedido del usuario el 2026-12-08): optIn, tambien para el administrador; el Master se la marca
+    await denied('Cuota del mes: sin marcarsela, ni el administrador aplica la cuota del mes (cuota automatica)', () => setDoc(finRef('finanzas_movimientos', finTx.id)(admin), finTx));
+    await allowed('el Master le marca la Cuota del mes al administrador', () => updateDoc(doc(master.db, `condominios/${A}/usuarios/u-fernando`), { privilegios: { 'finanzas.cuotas_mes': true } }));
     await allowed('admin registra un cargo', () => setDoc(finRef('finanzas_movimientos', finTx.id)(admin), finTx));
     await allowed('admin registra un pago con comprobante', () => setDoc(finRef('finanzas_movimientos', '1730000000099')(admin), { id: '1730000000099', type: 'income', amount: 500, concept: 'Cuota', resiId: finRes.id, receiptNum: 'AG-0001', receiptImg: 'data:image/jpeg;base64,AAAA', date: new Date().toISOString(), updated_at: new Date().toISOString() }));
     await allowed('admin anula un movimiento', () => setDoc(finRef('finanzas_movimientos', finTx.id)(admin), { ...finTx, deleted: true, updated_at: new Date().toISOString() }));
@@ -1013,7 +1016,9 @@ async function run() {
     await allowed('el contador lee las finanzas', () => getDocs(rcol(cont, 'finanzas_residentes')));
     // El mes que viene: la del mes en curso ya la genero el servidor (modo automatico) y escribirla seria editarla
     const contPeriod = periodMonthsAgo(-1);
-    await allowed('el contador escribe en las finanzas', () => setDoc(rref(cont, 'finanzas_movimientos', `fee_u-ana_${contPeriod}`), { ...finTx, id: `fee_u-ana_${contPeriod}`, period: contPeriod, concept: 'Cuota de prueba del contador' }));
+    // Desde el 2026-12-08 la Cuota del mes es optIn: la plantilla Contador no la trae (hay que marcarsela)
+    await denied('el contador no aplica la Cuota del mes sin que se la marquen', () => setDoc(rref(cont, 'finanzas_movimientos', `fee_u-ana_${contPeriod}`), { ...finTx, id: `fee_u-ana_${contPeriod}`, period: contPeriod, concept: 'Cuota de prueba del contador' }));
+    await allowed('el contador escribe en las finanzas (registra un pago)', () => { const now = new Date().toISOString(); return setDoc(rref(cont, 'finanzas_movimientos', 'cont-in-1'), { id: 'cont-in-1', type: 'income', amount: 100, concept: 'Pago de prueba del contador', resiId: 'u-ana', date: now, created_at: now, updated_at: now }); });
     await allowed('el contador edita la configuracion financiera', () => setDoc(rref(cont, 'finanzas_config', 'oikos_settings'), { id: 'oikos_settings', currency: 'GTQ' }, { merge: true }));
     // Bancos solo para quien se le habilite (2026-12-02): el contador tiene todo Finanzas pero Bancos no, hasta que se le marque
     await denied('el contador no abre cuentas de banco sin que se le marque Bancos', () => setDoc(rref(cont, 'finanzas_bancos', 'banco-cont'), bankAcc('banco-cont', { created_by: cont.auth.currentUser.uid })));
@@ -1107,7 +1112,8 @@ async function run() {
     await allowed('el administrador si edita sus datos', () => updateDoc(uref(admin, 'u-fernando'), { phone: '5555-1234' }));
     await allowed('el administrador asigna privilegios a otro', () => setPriv(admin, 'u-adm2', { ...adm2Limits, 'garita.camara': false }));
     await allowed('el administrador quita los privilegios a la medida (vuelve a los del rol)', () => updateDoc(uref(admin, 'u-adm2'), { privilegios: deleteField() }));
-    await allowed('con los privilegios del rol, el co-administrador escribe finanzas', () => setDoc(rref(adm2, 'finanzas_movimientos', 'tx-adm2'), { ...finTx, id: 'tx-adm2' }));
+    await allowed('con los privilegios del rol, el co-administrador escribe finanzas', () => setDoc(rref(adm2, 'finanzas_movimientos', 'tx-adm2'), { ...finTx, id: 'tx-adm2', kind: 'extra', auto: false, period: null, concept: 'Cargo de prueba' }));
+    await denied('pero la Cuota del mes no la trae su rol (optIn desde el 2026-12-08)', () => setDoc(rref(adm2, 'finanzas_movimientos', 'tx-adm2-fee'), { ...finTx, id: 'tx-adm2-fee' }));
     await denied('los privilegios deben ser un mapa', () => setPriv(admin, 'u-adm2', 'todo'));
     await denied('los privilegios no pueden ser un arreglo', () => setPriv(admin, 'u-adm2', ['finanzas.usar']));
     await denied('los privilegios tienen un tope de tamano', () => setPriv(admin, 'u-adm2', Object.fromEntries(Array.from({ length: 301 }, (_, i) => [`x${i}`, true]))));
@@ -1604,11 +1610,11 @@ async function run() {
     await denied('gerente: ni anula un pago', () => updateDoc(mref(resAllFin, 'ger-in'), annul()));
     await denied('gerente: ni anula un egreso', () => updateDoc(mref(resAllFin, 'ger-eg'), annul()));
     await denied('gerente: ni registra un pago con otra fecha', () => setDoc(mref(resAllFin, 'rtf-atras'), mv('rtf-atras', { type: 'income', date: daysAgo(2) })));
-    await allowed('gerente: pero registra pagos y egresos y aplica la cuota del mes', async () => {
+    await allowed('gerente: pero registra pagos y egresos', async () => {
         await setDoc(mref(resAllFin, 'rtf-in'), mv('rtf-in', { type: 'income' }));
         await setDoc(mref(resAllFin, 'rtf-eg'), mv('rtf-eg', { type: 'expense', resiId: null }));
-        await setDoc(mref(resAllFin, 'fee_u-ana_2032-01'), mv('fee_u-ana_2032-01', { type: 'charge', kind: 'fee', period: '2032-01', manual: true, auto: false }));
     });
+    await denied('gerente: y la Cuota del mes tampoco, hasta que se la marquen (optIn desde el 2026-12-08)', () => setDoc(mref(resAllFin, 'fee_u-ana_2032-01'), mv('fee_u-ana_2032-01', { type: 'charge', kind: 'fee', period: '2032-01', manual: true, auto: false })));
     const gerente = await opWith('u-ger', 'PGER1', 'Gerente', ['finanzas.cargos_crear', 'finanzas.cargos_anular', 'finanzas.pagos_anular', 'finanzas.egresos_anular']);
     await allowed('gerente: con "Modificar saldos" marcado crea un cargo', () => setDoc(mref(gerente, 'ger-ch2'), mv('ger-ch2', { type: 'charge', kind: 'extra' })));
     await allowed('gerente: y anula un cargo, un pago y un egreso', async () => {

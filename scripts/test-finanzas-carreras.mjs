@@ -229,6 +229,78 @@ console.log('\nRegistro minimo de un vecino nuevo y una carga que crea su ficha 
     a.close();
 }
 
+// ── 2026-12-09: ningun pago ni gasto se pierde en silencio ──
+// En Delco II (recibo 187) y en La Perla (recibo 74) un pago registrado pasada la medianoche, con el formulario abierto
+// desde antes, salio con la fecha de ayer; quien lo registro no tenia "cambiar la fecha de un pago" y el pago se quito de
+// la lista al subir, con un aviso que se iba solo. El recibo ya tenia numero y el residente su comprobante.
+const privileges = (...keys) => (key) => keys.includes(key);
+const yesterdayNoon = () => { const d = new Date(); d.setDate(d.getDate() - 1); d.setHours(12, 0, 0, 0); return d.toISOString(); };
+
+console.log('\nUn pago con la fecha de ayer, de quien no puede cambiar la fecha, NO se descarta');
+{
+    const server = createServer(); seed(server, 3);
+    const a = await open(server, { can: privileges('finanzas.pagos_registrar') });
+    const asked = yesterdayNoon();
+    add(a, { ...payment('medianoche'), date: asked, receiptNum: 'ER0187', docNum: 'B-77' });
+    await sleep(400); await a.sync.waitIdle();
+    const doc = txDoc(server, 'medianoche') || {};
+    equal('llega a la nube con la fecha de su registro y lo que se habia pedido anotado', [doc.type, doc.amount, doc.date === doc.created_at, doc.dateAsked, doc.receiptNum], ['income', 250, true, asked, 'ER0187']);
+    const mine = (a.store.read('transactions') || []).find((t) => t.id === 'medianoche') || {};
+    equal('sigue en la lista de este equipo, con la fecha corregida', [live(a).includes('medianoche'), mine.date === mine.created_at], [true, true]);
+    equal('no se aviso de nada descartado; se aviso de la fecha corregida', [a.events.blocked.length, a.events.fixed.length, a.events.fixed[0] && a.events.fixed[0].items[0].id], [0, 1, 'medianoche']);
+    equal('y nada queda pendiente', [pending(a), lastStatus(a), a.sync.hasUnsynced(), a.sync.unsyncedMovements()], [NOTHING, 'ok', false, []]);
+    a.close();
+    const b = await reopen(server, a);
+    equal('al volver a abrir el pago sigue ahi', [live(b).includes('medianoche'), txDoc(server, 'medianoche').deleted === true], [true, false]);
+    b.close();
+}
+
+console.log('\nQuien puede cambiar la fecha la conserva');
+{
+    const server = createServer(); seed(server, 3);
+    const a = await open(server, { can: privileges('finanzas.pagos_registrar', 'finanzas.pagos_fecha') });
+    const asked = yesterdayNoon();
+    add(a, { ...payment('gerente'), date: asked });
+    await sleep(400); await a.sync.waitIdle();
+    equal('el pago queda con la fecha que eligio', [(txDoc(server, 'gerente') || {}).date, 'dateAsked' in (txDoc(server, 'gerente') || {}), a.events.fixed.length], [asked, false, 0]);
+    a.close();
+}
+
+console.log('\nUn gasto que el usuario no puede registrar se avisa con su detalle (no solo "se descarto un cambio")');
+{
+    const server = createServer(); seed(server, 3);
+    const a = await open(server, { can: privileges('finanzas.pagos_registrar') });
+    add(a, { id: 'gasto1', type: 'expense', amount: 90, concept: 'Luz', receiptNum: 'EG0009', date: new Date().toISOString() });
+    await sleep(400); await a.sync.waitIdle();
+    const told = a.events.blocked[0] || { items: [] };
+    equal('no llega a la nube y la lista vuelve a ser la de la nube', [!!txDoc(server, 'gasto1'), live(a).includes('gasto1'), pending(a)], [false, false, NOTHING]);
+    equal('el aviso dice que era, de cuanto y que privilegio falto', [told.money, told.silent, told.count, told.items.map((i) => [i.id, i.type, i.amount, i.receiptNum, i.missing])], [true, false, 1, [['gasto1', 'expense', 90, 'EG0009', [['finanzas.egresos_registrar']]]]]);
+    add(a, { id: 'cuota-auto', type: 'charge', kind: 'fee', auto: true, amount: 300, resiId: 'v1', period: '2026-12', concept: 'Cuota', date: new Date().toISOString() });
+    await sleep(400); await a.sync.waitIdle();
+    equal('una cuota automatica que no puede cobrar sigue descartandose sin aviso de dinero', [a.events.blocked[1] && a.events.blocked[1].silent, a.events.blocked[1] && a.events.blocked[1].money], [true, false]);
+    a.close();
+}
+
+console.log('\nUn movimiento que la nube rechaza no deja sin guardar a los demas');
+{
+    const server = createServer(); seed(server, 3);
+    const a = await open(server);
+    server.failCommit = (writes) => (writes.some((w) => w.path.endsWith('/malo')) ? 'permission-denied' : null);
+    oikosSet(a, 'transactions', oikosGet(a, 'transactions').concat([payment('bueno'), payment('malo'), payment('bueno2')]));
+    await sleep(400); await a.sync.waitIdle(1000);
+    equal('los que la nube acepta quedan guardados', [!!txDoc(server, 'bueno'), !!txDoc(server, 'bueno2'), !!txDoc(server, 'malo')], [true, true, false]);
+    equal('el rechazado sigue en este equipo, pendiente, y se avisa con su detalle', [live(a).includes('malo'), pending(a).copia, lastStatus(a), a.events.denied.length, a.events.denied[0] && a.events.denied[0].money, a.events.denied[0] && a.events.denied[0].items.map((i) => [i.id, i.type, i.amount])], [true, ['transactions:malo'], 'denied', 1, true, [['malo', 'income', 250]]]);
+    equal('y se sabe que hay algo sin subir (la pagina no se cierra sin avisar)', [a.sync.hasUnsynced(), a.sync.unsyncedMovements().map((i) => i.id)], [true, ['malo']]);
+    add(a, payment('despues'));
+    await sleep(400); await a.sync.waitIdle(1000);
+    equal('lo que se registra despues tambien se guarda, y el mismo rechazo no se avisa dos veces', [!!txDoc(server, 'despues'), !!txDoc(server, 'malo'), a.events.denied.length], [true, false, 1]);
+    server.failCommit = null;
+    add(a, payment('ultimo'));
+    await sleep(400); await a.sync.waitIdle(1000);
+    equal('cuando la nube lo acepta, el pendiente sube solo y ya no queda nada sin subir', [!!txDoc(server, 'malo'), !!txDoc(server, 'ultimo'), pending(a), a.sync.hasUnsynced(), lastStatus(a)], [true, true, NOTHING, false, 'ok']);
+    a.close();
+}
+
 console.log(`\nResultado: ${passed} correctas, ${failures.length} fallas`);
 if (failures.length) failures.forEach((f) => console.log('  - ' + f));
 process.exit(failures.length ? 1 : 0);

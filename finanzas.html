@@ -42,6 +42,20 @@
         }
         .fin-banner.show { display: flex; }
 
+        /* SISDEL (2026-12-09): un pago o un gasto que NO se guardo se dice en una ventana que hay que cerrar a mano (antes era un
+           aviso que se iba solo y el pago se perdia sin que nadie lo notara). Encima de todo, tambien del reporte de QR. */
+        #finLost { z-index: 4000; }
+        #finLost[hidden] { display: none; }
+        .fin-lost { max-width: 560px; padding: 1.5rem 1.6rem 1.4rem; border: 2px solid var(--danger); }
+        .fin-lost .modal-header h2 { margin: 0; font-size: 1.15rem; line-height: 1.3; font-weight: 800; color: var(--danger); }
+        .fin-lost p { margin: 0.75rem 0 0; font-size: 0.95rem; line-height: 1.45; }
+        .fin-lost ul { margin: 0.75rem 0 0; padding: 0; list-style: none; display: grid; gap: 0.5rem; }
+        .fin-lost li { padding: 0.65rem 0.8rem; border-radius: var(--radius-md, 10px); background: var(--bg-item); border-left: 4px solid var(--danger); font-size: 0.92rem; line-height: 1.4; }
+        .fin-lost li strong { display: block; font-size: 1rem; }
+        .fin-lost li span { display: block; color: var(--text-secondary); }
+        .fin-lost .fin-lost-what { font-weight: 700; }
+        .fin-lost .fin-lost-actions { display: flex; justify-content: flex-end; margin-top: 1.1rem; }
+
         .fin-frame { flex: 1; min-height: 0; position: relative; background: #0f172a; }
         /* Reporte "QR de panico por vecino" abierto desde Finanzas > Reportes (el mismo de Administracion > Reportes): encima de OIKOS */
         .pq-report { position: fixed; inset: 0; z-index: 70; overflow-y: auto; background: var(--bg-app, #0f172a); }
@@ -132,6 +146,20 @@
         <button class="btn btn-primary btn-sm" id="btnReload">Actualizar</button>
     </div>
 
+    <!-- Un pago, un gasto u otro movimiento que no se guardo: ventana que se cierra a mano (ver showLost) -->
+    <div class="modal-overlay" id="finLost" hidden role="alertdialog" aria-modal="true" aria-labelledby="finLostTitle">
+        <div class="modal fin-lost">
+            <div class="modal-header">
+                <h2 id="finLostTitle"></h2>
+                <button type="button" class="btn btn-ghost btn-icon modal-close" id="finLostClose" title="Cerrar" aria-label="Cerrar">&times;</button>
+            </div>
+            <p id="finLostLead"></p>
+            <ul id="finLostList"></ul>
+            <p class="fin-lost-what" id="finLostWhat"></p>
+            <div class="fin-lost-actions"><button type="button" class="btn btn-primary" id="finLostOk">Entendido</button></div>
+        </div>
+    </div>
+
     <!-- QR de panico por vecino (reportes.panico_qr): quien trabaja en Finanzas sin entrar a Administracion lo abre desde
          Finanzas > Reportes > Seguridad. Es el mismo reporte de Administracion > Reportes (reportes-ui.js) -->
     <section class="pq-report" id="pqReport" hidden aria-label="QR de pánico por vecino">
@@ -209,8 +237,8 @@
     <script src="sisdel-core.js?v=20261208a"></script>
     <script src="vecino-config.js?v=20261202a"></script>
     <script src="finanzas-datos.js?v=20261112a"></script>
-    <script src="finanzas-sync.js?v=20261204b"></script>
-    <script src="finanzas-bloqueo.js?v=20261204b"></script>
+    <script src="finanzas-sync.js?v=20261209c"></script>
+    <script src="finanzas-bloqueo.js?v=20261209c"></script>
     <script src="finanzas-bancos.js?v=20261202a"></script>
     <script src="finanzas/sisdel-presupuesto.js?v=20261130a"></script>
     <script src="finanzas-presupuesto.js?v=20261130a"></script>
@@ -825,6 +853,87 @@
             const banner = document.getElementById('remoteBanner');
             // Aviso de lo que se descarto por falta de privilegio (como maximo uno cada 8 s)
             let lastBlockedToast = 0;
+
+            // ── Un movimiento que NO se guardo (2026-12-09) ──
+            // Antes un pago que el usuario no podia registrar se quitaba de la lista con un aviso que se iba solo: en Delco II
+            // y en La Perla se perdio asi un pago que ya tenia numero de recibo. Ahora se dice en una ventana que hay que
+            // cerrar a mano, queda anotado en este equipo y en la nube (_diag, que lee el programador) y nunca en silencio.
+            const lostBox = document.getElementById('finLost');
+            const lostQueue = [];
+            const LOST_KEY = 'sisdel_fin_no_guardados_' + condoId;
+            const money = (amount) => {
+                const cur = String(((sync && sync.store.read('settings')) || {}).currency || 'GTQ');
+                const n = Number(amount);
+                return (cur === 'GTQ' ? 'Q' : cur + ' ') + (Number.isFinite(n) ? n.toLocaleString('es-GT', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '0.00');
+            };
+            const residentText = (id) => {
+                if (!id) return '';
+                const r = ((sync && sync.store.read('residents')) || []).find((x) => x && String(x.id) === String(id));
+                return r ? [r.unit, r.name].filter(Boolean).join(' - ') : 'Residente que ya no está en la lista';
+            };
+            const privLabel = (key) => { const item = SisdelPrivilegios.itemOf(key); return item && item.label ? item.label : key; };
+            function lostWhat(it) {
+                const kind = it.saldoAjuste ? 'Actualización de saldo' : it.type === 'income' ? 'Pago' : it.type === 'expense' ? 'Gasto'
+                    : it.type === 'mora_discount' ? 'Descuento de mora' : it.type === 'charge' ? (it.subtype === 'fee' ? 'Cuota' : 'Cargo') : 'Movimiento';
+                return (it.annul ? 'Anulación de ' + kind.toLowerCase() : kind) + ' de ' + money(it.amount);
+            }
+            function lostWhy(it) {
+                if (it.missing && it.missing.length) {
+                    const names = it.missing.map((clause) => clause.map((k) => '«' + privLabel(k) + '»').join(' o '));
+                    return 'Su usuario no tiene el privilegio ' + names.join(' ni ') + '.';
+                }
+                return it.forbidden ? 'Ese cambio no está permitido.' : '';
+            }
+            function paintLost() {
+                const entry = lostQueue[0];
+                if (!entry) { lostBox.hidden = true; return; }
+                document.getElementById('finLostTitle').textContent = entry.title;
+                document.getElementById('finLostLead').textContent = entry.lead;
+                const list = document.getElementById('finLostList');
+                list.textContent = '';
+                entry.items.forEach((it) => {
+                    const li = document.createElement('li');
+                    const head = document.createElement('strong');
+                    head.textContent = lostWhat(it);
+                    li.appendChild(head);
+                    const lines = [
+                        it.resiId ? residentText(it.resiId) : '',
+                        [it.receiptNum ? 'Ref. ' + it.receiptNum : '', it.docNum ? 'Doc. ' + it.docNum : '', String(it.concept || '').slice(0, 90)].filter(Boolean).join(' · '),
+                        entry.why ? lostWhy(it) : ''
+                    ];
+                    lines.filter(Boolean).forEach((text) => { const line = document.createElement('span'); line.textContent = text; li.appendChild(line); });
+                    list.appendChild(li);
+                });
+                document.getElementById('finLostWhat').textContent = entry.what;
+                lostBox.hidden = false;
+                try { document.getElementById('finLostOk').focus(); } catch { /* sin foco */ }
+            }
+            function closeLost() { lostQueue.shift(); paintLost(); }
+            document.getElementById('finLostOk').addEventListener('click', closeLost);
+            document.getElementById('finLostClose').addEventListener('click', closeLost);
+            // El rastro: en este equipo (los ultimos 50) y en la nube (_diag). Nunca la foto de la boleta.
+            function logLost(cause, items) {
+                const at = new Date().toISOString();
+                try {
+                    const prev = JSON.parse(localStorage.getItem(LOST_KEY) || '[]');
+                    const next = (Array.isArray(prev) ? prev : []).concat(items.map((it) => ({ ...it, cause, at, by: (window.sisdelWho || {}).id || '' }))).slice(-50);
+                    localStorage.setItem(LOST_KEY, JSON.stringify(next));
+                } catch { /* sin espacio */ }
+                try {
+                    const fb = window.sisdelFirebase;
+                    const user = fb && fb.auth.currentUser;
+                    items.slice(0, 10).forEach((it) => {
+                        fb.db.collection('_diag').add({
+                            page: 'finanzas-no-guardado', at, uid: user ? user.uid : null, role: session.role || null, condominioId: condoId,
+                            ms: { cause, type: it.type || null, subtype: it.subtype || null, amount: typeof it.amount === 'number' ? it.amount : null, isNew: !!it.isNew, annul: !!it.annul, forbidden: !!it.forbidden, saldoAjuste: !!it.saldoAjuste },
+                            net: { id: it.id || null, resiId: it.resiId || null, receiptNum: it.receiptNum || null, docNum: String(it.docNum || '').slice(0, 40) || null, date: it.date || null, created_at: it.created_at || null, missing: (it.missing || []).map((c) => c.join('|')).join(' + ').slice(0, 200) },
+                            ua: String(navigator.userAgent).slice(0, 200)
+                        }).catch(() => {});
+                    });
+                } catch { /* el rastro nunca frena la pagina */ }
+            }
+            function showLost(entry) { lostQueue.push(entry); if (lostQueue.length === 1) paintLost(); }
+            const isMoney = (it) => it && (it.type === 'income' || it.type === 'expense' || it.type === 'mora_discount' || it.saldoAjuste === true);
             // finanzas.html?recargar=1 rehace la copia de este equipo desde la nube (soporte)
             const reload = new URLSearchParams(window.location.search).get('recargar') === '1';
             const sync = SisdelFinanzas.start(condoId, {
@@ -838,10 +947,41 @@
                 },
                 // Un cambio que el usuario no puede hacer no se sube: la copia local vuelve a ser la de la nube
                 can: (key) => SISDEL.can(key),
-                onBlocked: ({ count, silent }) => {
-                    if (silent || Date.now() - lastBlockedToast < 8000) return;
+                onBlocked: ({ count, silent, items }) => {
+                    if (silent) return;
+                    // Dinero (un pago, un gasto, un descuento de mora, una actualizacion de saldo): se dice en una ventana que
+                    // hay que cerrar a mano y queda el rastro; lo demas, el aviso de siempre
+                    const lost = (items || []).filter(isMoney);
+                    if (lost.length) {
+                        logLost('sin-privilegio', lost);
+                        showLost({
+                            title: lost.length === 1 ? 'ATENCIÓN: este movimiento NO quedó registrado' : `ATENCIÓN: ${lost.length} movimientos NO quedaron registrados`,
+                            lead: 'El sistema no lo guardó y ya no aparece en la lista ni en el estado de cuenta del residente:',
+                            items: lost, why: true,
+                            what: 'No entregue el comprobante. Vuelva a registrarlo; si este aviso se repite, llame al administrador antes de seguir.'
+                        });
+                        return;
+                    }
+                    if (Date.now() - lastBlockedToast < 8000) return;
                     lastBlockedToast = Date.now();
                     SISDEL.showToast(`Se descartó ${count === 1 ? 'un cambio' : count + ' cambios'}: su usuario no tiene el privilegio para hacerlo.`, 'warning');
+                },
+                // Un pago que solo tenia mal la fecha no se descarta: queda con la fecha y la hora de su registro
+                onFixed: ({ items }) => {
+                    logLost('fecha-corregida', items || []);
+                    SISDEL.showToast('El pago quedó registrado con la fecha y la hora de hoy: su usuario no puede cambiar la fecha de un pago.', 'info');
+                },
+                // La nube rechazo un movimiento (reglas o sesion vencida): sigue guardado en este equipo y se dice claro
+                onDenied: ({ items }) => {
+                    const lost = (items || []).filter(isMoney);
+                    if (!lost.length) return;
+                    logLost('rechazado-por-la-nube', lost);
+                    showLost({
+                        title: lost.length === 1 ? 'ATENCIÓN: este movimiento NO se guardó en la nube' : `ATENCIÓN: ${lost.length} movimientos NO se guardaron en la nube`,
+                        lead: 'Está guardado solo en este equipo. Los demás usuarios y el estado de cuenta del residente todavía no lo tienen:',
+                        items: lost, why: false,
+                        what: 'No borre los datos del navegador ni use otro equipo. Cierre la sesión, vuelva a entrar en ESTE equipo y abra Finanzas: se guardará solo. Si este aviso se repite, llame al administrador.'
+                    });
                 },
                 // Un residente agregado en OIKOS es un vecino nuevo de SISDEL, con su codigo de acceso
                 newAccessCode: () => SISDEL.generateAccessCode(),
@@ -924,7 +1064,8 @@
             });
 
             window.addEventListener('beforeunload', (event) => {
-                if (sync.hasPending()) { event.preventDefault(); event.returnValue = ''; }
+                // Tambien lo que quedo sin subir (un rechazo de la nube, sin conexion): cerrar la pagina no debe pasar sin aviso
+                if (sync.hasPending() || sync.hasUnsynced()) { event.preventDefault(); event.returnValue = ''; }
             });
             // Si el navegador restaura la pagina desde su cache al volver atras, se recarga completa
             window.addEventListener('pageshow', (event) => { if (event.persisted) window.location.reload(); });

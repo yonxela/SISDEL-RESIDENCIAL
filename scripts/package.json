@@ -11,7 +11,7 @@
     "camera-key": "node set-camera-key.mjs",
     "test:finanzas": "node test-busqueda.mjs && node test-finanzas-sync.mjs && node test-finanzas-datos.mjs && node test-finanzas-carreras.mjs && node test-finanzas-bloqueo.mjs && node test-finanzas-reportes.mjs && node test-finanzas-bancos.mjs && node test-finanzas-presupuesto.mjs && node test-finanzas-cuotas.mjs && node test-finanzas-pago.mjs && node test-finanzas-recibo.mjs && node test-finanzas-mora.mjs && node test-finanzas-mora-diaria.mjs && node test-lib-xlsx.mjs && node test-carga-perla.mjs && node test-saldos-reales.mjs && node test-cartera-saldos.mjs",
     "test:finanzas-nube": "node test-finanzas-nube.mjs",
-    "test:navegador": "node test-finanzas-navegador.mjs && node test-recibo-navegador.mjs && node test-garita-accesos.mjs && node test-garita-lector.mjs && node test-programa-seguridad.mjs && node test-presupuesto-navegador.mjs && node test-panico-guardado.mjs && node test-panico-historial-navegador.mjs && node test-ingreso-navegador.mjs && node test-pases-limites.mjs",
+    "test:navegador": "node test-finanzas-navegador.mjs && node test-recibo-navegador.mjs && node test-garita-accesos.mjs && node test-garita-lector.mjs && node test-programa-seguridad.mjs && node test-presupuesto-navegador.mjs && node test-panico-guardado.mjs && node test-panico-historial-navegador.mjs && node test-ingreso-navegador.mjs && node test-pases-limites.mjs && node test-pagos-seguros.mjs",
     "seed:grande": "node seed-carga-grande.mjs",
     "medir": "node medir-carga-grande.mjs",
     "bitacora": "node ver-bitacora.mjs",

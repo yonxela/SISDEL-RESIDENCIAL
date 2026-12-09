@@ -2168,7 +2168,7 @@
                      queda con la fecha y la hora en que se registra). Hoy = la hora exacta; otro dia = ese dia a mediodia -->
                 <div id="inc-date-wrap">
                     <label for="inc-date" class="block text-xs font-bold text-slate-400 uppercase mb-1"><i class="fas fa-calendar-day mr-1"></i>Fecha del pago</label>
-                    <input type="date" id="inc-date" oninput="checkIncomeDate()" class="w-full px-4 py-2 bg-slate-50 dark:bg-slate-700 dark:text-white border border-slate-200 dark:border-slate-600 rounded-lg outline-none">
+                    <input type="date" id="inc-date" oninput="this.dataset.touched = '1'; checkIncomeDate()" class="w-full px-4 py-2 bg-slate-50 dark:bg-slate-700 dark:text-white border border-slate-200 dark:border-slate-600 rounded-lg outline-none">
                     <p id="inc-date-msg" class="hidden mt-1 text-xs font-semibold text-amber-700 dark:text-amber-300"></p>
                 </div>
                 <div class="border-t border-slate-200 dark:border-slate-700 pt-4 mt-2">
@@ -9228,6 +9228,7 @@
                 if (idx > -1) { res[idx].balance += amt; Store.set('residents', res); }
             }
             txs.push(tx); Store.set('transactions', txs);
+            if (type === 'income') window.sisdelIncSaved = true;   // el Ingreso se cierra porque el pago YA se registro (ver closeModal)
             if (type === 'income') { const regBtn = document.getElementById('btn-inc-reg'); if (regBtn) regBtn.disabled = true; }
             closeModal(`modal-${type}`); renderAccounting();
             showToast('Registrado - Ref: ' + tx.receiptNum + (creditInfo ? ' · queda un saldo a favor de ' + formatMoney(creditInfo.after) + ' para las próximas cuotas' : ''));
@@ -15018,9 +15019,17 @@
         // mediodia (asi el dia no cambia con la zona horaria); false = no vale (posterior a hoy o mal escrita)
         function incomePayDate() {
             const el = document.getElementById('inc-date');
-            const day = el ? String(el.value || '').trim() : '';
+            // SISDEL (2026-12-09): la fecha solo cuenta si este usuario la VE (finanzas.pagos_fecha). El campo se llena al abrir el
+            // formulario: quien lo abria antes de la medianoche y registraba despues quedaba, sin saberlo, con la fecha de ayer; sin
+            // el privilegio ese pago se descartaba al subir (asi se perdieron un pago en Delco II y otro en La Perla). Sin el campo
+            // a la vista el pago lleva SIEMPRE la hora exacta en que se registra.
+            const wrap = document.getElementById('inc-date-wrap');
+            if (!el || (wrap && window.getComputedStyle(wrap).display === 'none')) return null;
+            const day = String(el.value || '').trim();
             const today = localDayKey(new Date());
             if (!day || day === today) return null;
+            // El formulario se abrio otro dia (paso la medianoche con el abierto) y nadie toco la fecha: el pago es de hoy
+            if (el.dataset.touched !== '1' && el.dataset.opened && day === el.dataset.opened) return null;
             const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(day);
             if (!m) { alert('Escriba una fecha válida para el pago.'); return false; }
             if (day > today) { alert('La fecha del pago no puede ser posterior a hoy.'); return false; }
@@ -15031,6 +15040,7 @@
             const el = document.getElementById('inc-date'), msg = document.getElementById('inc-date-msg');
             if (!el || !msg) return;
             const day = String(el.value || ''), today = localDayKey(new Date());
+            if (el.max !== today) el.max = today;   // el formulario quedo abierto y paso la medianoche: hoy ya es otro dia
             const text = day && day > today ? 'La fecha no puede ser posterior a hoy.'
                 : day && day < today ? 'El pago quedará con fecha ' + new Date(day + 'T12:00:00').toLocaleDateString('es-MX', { day: 'numeric', month: 'long', year: 'numeric' }) + ': la mora se calcula a esa fecha (si es antes del cargo de mora de ese mes, no lo lleva).' : '';
             msg.textContent = text;
@@ -15769,7 +15779,8 @@
                 const incNotes = document.getElementById('inc-notes'); if (incNotes) incNotes.value = '';
                 incAlloc = { rid: null, rows: [], own: [], manual: false, driving: false }; setIncTab('pago');   // SISDEL: sin detalle anotado, en la pestana Pago
                 const incDate = document.getElementById('inc-date');   // SISDEL: la fecha del pago empieza en hoy y no pasa de hoy
-                if (incDate) { incDate.value = localDayKey(new Date()); incDate.max = localDayKey(new Date()); checkIncomeDate(); }
+                if (incDate) { incDate.value = localDayKey(new Date()); incDate.max = localDayKey(new Date()); incDate.dataset.opened = incDate.value; incDate.dataset.touched = ''; checkIncomeDate(); }
+                window.sisdelIncSaved = false;   // SISDEL: todavia no se registro nada en este formulario (ver closeModal)
                 disc = { rid: null, selected: new Set(), mode: 'months', done: '' };   // SISDEL: sin descuento de mora a medias
                 ['disc-amount', 'disc-reason'].forEach(fid => { const el = document.getElementById(fid); if (el) el.value = ''; });
                 renderIncomeBalance(); checkIncomeDoc();   // SISDEL: sin saldo ni aviso de boleta, y el boton Registrar encendido
@@ -15829,13 +15840,21 @@
             if (id === 'modal-budget-edit') { if (!budCanClose()) return; budEdit = null; }
             if (id === 'modal-inc-doc') { paintIncDocSummary(); incDocCrop = null; paintIncDocCrop(); }   // SISDEL: verificado, o el aviso de que falta verificar; un recorte a medias se descarta
             if (id === 'modal-fel' && !felClosing()) return;   // SISDEL: el documento de la SAT no se cierra a medio certificar
+            // SISDEL (2026-12-09): subir la boleta NO registra el pago. Si el Ingreso se cierra con una boleta subida y sin
+            // pulsar Registrar, se dice claro (en Delco II una boleta subida se dio por registrada y el pago nunca existio)
+            if (id === 'modal-income' && !window.sisdelIncSaved && receiptSrc && receiptSrc.inc && !document.getElementById(id).classList.contains('hidden-section')) {
+                showToast('ATENCIÓN: el pago NO se registró. Se cerró el formulario sin pulsar Registrar.', 9000);
+            }
             document.getElementById(id).classList.add('opacity-0');
             setTimeout(() => { document.getElementById(id).classList.add('hidden-section'); const f = document.getElementById(id).querySelector('form'); if (f) f.reset(); }, 300);
         }
 
-        function showToast(m) {
+        // SISDEL: ms = cuanto dura a la vista (3 s; un aviso importante dura mas). Un aviso nuevo no lo esconde el reloj del anterior.
+        function showToast(m, ms) {
             const t = document.getElementById('toast'); document.getElementById('toast-msg').innerText = m;
-            t.classList.remove('translate-y-20', 'opacity-0'); setTimeout(() => t.classList.add('translate-y-20', 'opacity-0'), 3000);
+            t.classList.remove('translate-y-20', 'opacity-0');
+            clearTimeout(window.sisdelToastTimer);
+            window.sisdelToastTimer = setTimeout(() => t.classList.add('translate-y-20', 'opacity-0'), ms > 0 ? ms : 3000);
         }
 
         // ========== RECEIPT IMAGE HELPERS ==========
@@ -16007,9 +16026,10 @@
             el('inc-amount').value = incDocInfo.amount.toFixed(2);
             const num = el('inc-receipt-num'); num.value = st.ref; num.dataset.touched = '1';
             if (canDate) { incDate.value = st.date; checkIncomeDate(); }
+            if (canDate) incDate.dataset.touched = '1';   // la fecha del comprobante es una fecha elegida (ver incomePayDate)
             renderIncomeBalance(); checkIncomeDoc(true);
             closeIncDocVerify();
-            showToast('Datos del comprobante confirmados.');
+            showToast('Datos del comprobante confirmados. Falta pulsar Registrar para guardar el pago.', 6000);
         }
         // Bajo "Subir Documento": lo confirmado, o el aviso de que el comprobante sigue sin verificar
         function paintIncDocSummary() {

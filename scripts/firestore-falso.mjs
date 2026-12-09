@@ -209,7 +209,7 @@ export function deviceCache(storage, state) {
 export async function open(server, options = {}) {
     const deviceId = options.deviceId || 'eq' + (++n);
     const { db, fs } = createDb(server, deviceId);
-    const events = { status: [], remote: [], blocked: [] };
+    const events = { status: [], remote: [], blocked: [], fixed: [], denied: [] };
     const storage = options.storage || memoryStorage();
     const cache = options.cache || deviceCache(storage);
     const device = { deviceId, events, cache, storage };
@@ -218,6 +218,7 @@ export async function open(server, options = {}) {
         device.sync = SisdelFinanzas.start(CONDO, {
             cache: device.cache, storage: device.storage, reload: options.reload, can: options.can, pageSize: options.pageSize || 40,
             onStatus: (s) => events.status.push(s), onRemoteChange: (k) => events.remote.push(k), onBlocked: (b) => events.blocked.push(b),
+            onFixed: (f) => events.fixed.push(f), onDenied: (d) => events.denied.push(d),
             newAccessCode: () => 'ZZ' + Math.floor(Math.random() * 1e6)
         });
     } finally {

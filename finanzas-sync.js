@@ -456,6 +456,40 @@ const SisdelFinanzas = (() => {
         return [[]];
     }
 
+    // Un pago NUEVO al que solo le falta el privilegio de cambiar la fecha (finanzas.pagos_fecha) NO se descarta: lo unico que
+    // ese usuario no puede hacer es fecharlo otro dia, asi que se registra con la fecha de su registro (created_at). Lo que se
+    // habia pedido queda en dateAsked. Devuelve el pago corregido, o null si no es ese caso (2026-12-09: asi se perdieron un
+    // pago en Delco II y otro en La Perla, registrados pasada la medianoche con el formulario abierto desde antes).
+    function salvagePayment(item, can) {
+        if (!item || item.type !== 'income' || item.saldoAjuste === true || !item.created_at) return null;
+        if (!paymentDateMoved(item)) return null;
+        const fixed = { ...item, date: item.created_at };
+        if (item.date !== undefined) fixed.dateAsked = item.date;
+        return satisfied(movementNeeds(fixed, null), can) ? fixed : null;
+    }
+
+    // Lo que se le dice a la pagina de un cambio que no se guardo (sin la foto): que era y que privilegio falto.
+    // missing: de cada condicion que no se cumple, las claves de las que bastaba una; forbidden: nadie puede hacerlo asi.
+    function describeItem(kind, item, prev, needs, can) {
+        const out = { kind, id: item && item.id !== undefined && item.id !== null ? docIdOf(item) : null, isNew: !prev, missing: [], forbidden: false };
+        (needs || []).forEach((clause) => {
+            if (!clause.length) { out.forbidden = true; return; }
+            if (can && !clause.some((key) => can(key))) out.missing.push(clause.slice());
+        });
+        if (kind === 'residents') { out.name = String((item && item.name) || ''); out.unit = String((item && item.unit) || ''); return out; }
+        if (kind !== 'transactions' || !item) return out;
+        ['type', 'amount', 'resiId', 'receiptNum', 'docNum', 'concept', 'date', 'created_at', 'period'].forEach((k) => { if (item[k] !== undefined) out[k] = item[k]; });
+        if (item.kind !== undefined) out.subtype = item.kind;
+        if (item.saldoAjuste === true) out.saldoAjuste = true;
+        if (item.auto === true) out.auto = true;
+        out.annul = !!prev && item.deleted === true && prev.deleted !== true;
+        return out;
+    }
+    // ¿Es dinero (o baja lo que debe un residente)? Un pago, un gasto, un descuento de mora o una actualizacion de saldo
+    function isMoneyMovement(item) {
+        return !!item && (item.type === 'income' || item.type === 'expense' || item.type === 'mora_discount' || item.saldoAjuste === true);
+    }
+
     function settingsNeeds(next, prev) {
         if (!prev) return [];
         const needs = [];
@@ -490,6 +524,13 @@ const SisdelFinanzas = (() => {
         const can = typeof handlers.can === 'function' ? handlers.can : null;
         // onBlocked({ kind, count, silent }): se descartaron cambios que el usuario no puede hacer
         const onBlocked = handlers.onBlocked || (() => {});
+        // onFixed({ kind, items }): un pago que se iba a descartar solo por su fecha se registro con la fecha de su registro
+        const onFixed = handlers.onFixed || (() => {});
+        // onDenied({ kind, items }): la nube rechazo estos cambios (reglas o sesion vencida); siguen guardados en este equipo
+        const onDenied = handlers.onDenied || (() => {});
+        const tell = (fn, payload) => { try { fn(payload); } catch (error) { console.error('Sistema Financiero: aviso', error); } };
+        // Rechazos de la nube ya avisados en esta pagina (el mismo cambio no se avisa dos veces)
+        const deniedTold = new Set();
         // Marcas pequenas de este equipo (pendiente, vecinos conocidos); las pruebas pasan una propia por equipo
         const localStorage = (() => { try { return handlers.storage || window.localStorage; } catch { return null; } })();
         // Movimientos por pagina (las pruebas usan paginas chicas para probar la paginacion con pocos datos)
@@ -728,16 +769,44 @@ const SisdelFinanzas = (() => {
             store.replace(kind, next, true);
         }
 
+        // Lo ultimo que sabemos de la nube de este registro y lo que exige escribirlo (para decir que privilegio falto)
+        function describe(kind, item) {
+            // Describir nunca debe frenar la subida: ante cualquier dato raro queda lo minimo
+            try {
+                if (kind === 'settings') return describeItem(kind, item, synced.settings, settingsNeeds(item, synced.settings), can);
+                const prev = hasId(item) ? (synced[kind].get(docIdOf(item)) || null) : null;
+                const needs = kind === 'transactions' ? movementNeeds(item, prev) : residentNeeds(item, prev, hasId(item) && cloud.users.has(docIdOf(item)));
+                return describeItem(kind, item, prev, needs, can);
+            } catch (error) {
+                console.error('Sistema Financiero: no se pudo describir el cambio', error);
+                return { kind, id: hasId(item) ? docIdOf(item) : null, isNew: false, missing: [], forbidden: false, type: item && item.type, amount: item && item.amount };
+            }
+        }
+
         function gate(kind, items) {
             if (!can) return items;
             const allowed = [];
             const rejected = [];
-            items.forEach((item) => (allowedItem(kind, item) ? allowed : rejected).push(item));
+            const fixed = [];
+            items.forEach((item) => {
+                if (allowedItem(kind, item)) { allowed.push(item); return; }
+                // Un pago nuevo al que solo le falta "cambiar la fecha" no se descarta: se registra con la fecha de su registro
+                const saved = kind === 'transactions' && hasId(item) && !synced.transactions.has(docIdOf(item)) ? salvagePayment(item, can) : null;
+                if (saved) { fixed.push(saved); allowed.push(saved); } else rejected.push(item);
+            });
+            if (fixed.length) {
+                const byId = new Map(fixed.map((item) => [docIdOf(item), item]));
+                store.replace(kind, (store.read(kind) || []).map((x) => (hasId(x) && byId.has(docIdOf(x)) ? byId.get(docIdOf(x)) : x)), true);
+                rememberPending(kind, fixed);
+                tell(onFixed, { kind, items: fixed.map((item) => describe(kind, item)) });
+            }
             if (rejected.length) {
+                // Se describe ANTES de devolver la lista a la de la nube (despues ya no se sabe que privilegio falto)
+                const details = rejected.map((item) => describe(kind, item));
                 revertRejected(kind, rejected);
                 // Las cuotas automaticas que OIKOS genera al abrir (si el usuario no puede cobrarlas) no son una accion suya
                 const silent = rejected.every((item) => item && item.type === 'charge' && item.auto === true);
-                onBlocked({ kind, count: rejected.length, silent });
+                tell(onBlocked, { kind, count: rejected.length, silent, items: details, money: kind === 'transactions' && rejected.some(isMoneyMovement) });
             }
             return allowed;
         }
@@ -767,16 +836,37 @@ const SisdelFinanzas = (() => {
                 settlePending(kind, items);
             } catch (error) {
                 console.error('Sistema Financiero: no se pudo guardar', error);
-                const denied = String(error && error.code || '').includes('permission-denied');
-                failures[kind] = denied ? 'denied' : 'error';
+                const isDenied = (e) => String(e && e.code || '').includes('permission-denied');
+                let denied = isDenied(error);
+                let failed = items;
+                // Varios movimientos viajan juntos y la nube los acepta o los rechaza todos: uno que las reglas no aceptan
+                // dejaba sin guardar a los demas (y a todo lo que se registrara despues en este equipo). Se suben de a uno:
+                // lo que la nube acepta queda guardado y solo lo rechazado queda pendiente.
+                if (denied && kind === 'transactions' && items.length > 1) {
+                    failed = [];
+                    const saved = [];
+                    let other = false;
+                    for (const item of items) {
+                        try { await writeTransactions([item], prevById); saved.push(item); }
+                        catch (e) { failed.push(item); if (!isDenied(e)) other = true; }
+                    }
+                    settlePending(kind, saved);
+                    denied = !other;
+                }
+                failures[kind] = !failed.length ? null : denied ? 'denied' : 'error';
                 // Se vuelve a lo que sabiamos antes de enviar: el siguiente intento lo sube de nuevo como el mismo cambio
                 // (no como un alta). Sin permisos no se reintenta (sesion vencida o usuario desactivado).
-                items.forEach((item) => {
+                const told = [];
+                failed.forEach((item) => {
                     if (kind === 'settings') { synced.settings = prevSettings; return; }
+                    const key = kind + ':' + docIdOf(item) + ':' + (item.updated_at || '');
+                    if (denied && !deniedTold.has(key)) { deniedTold.add(key); told.push(describe(kind, item)); }
                     const prev = prevById.get(docIdOf(item));
                     if (prev) synced[kind].set(docIdOf(item), prev); else synced[kind].delete(docIdOf(item));
                 });
-                if (!disposed && !denied) setTimeout(() => schedule(kind, 0), RETRY_MS);
+                // La nube rechazo un movimiento: no se pierde (sigue en este equipo) y se dice claro, no con un aviso que se va solo
+                if (told.length) tell(onDenied, { kind, items: told, money: kind === 'transactions' && failed.some(isMoneyMovement) });
+                if (!disposed && failed.length && !denied) setTimeout(() => schedule(kind, 0), RETRY_MS);
             } finally {
                 flying.forEach((id) => inFlightIds[kind].delete(id));
                 inFlight--;
@@ -1217,7 +1307,12 @@ const SisdelFinanzas = (() => {
         window.addEventListener('online', updateStatus);
         window.addEventListener('offline', updateStatus);
 
-        return { ready: hydrate(), hasPending, waitIdle, dispose, store, pendingIsSafe };
+        // Movimientos de este equipo que la nube todavia no confirmo (para avisar y para no dejar cerrar sin decirlo)
+        function unsyncedMovements() {
+            return [...pendingLocal.transactions.values()].map((item) => describe('transactions', item));
+        }
+
+        return { ready: hydrate(), hasPending, hasUnsynced, unsyncedMovements, waitIdle, dispose, store, pendingIsSafe };
     }
 
     return {
@@ -1227,7 +1322,7 @@ const SisdelFinanzas = (() => {
             toContact, toResident, splitResident, mergeList, diffList, INITIAL_SETTINGS,
             changedKeys, extraOf, satisfied, residentNeeds, movementNeeds, settingsNeeds, paymentDateMoved, pick, changedFields, dropResurrected,
             overlayList, stampValue, laterStamp, stampMinus, saneStamp, mirrorPlan, PAGE_SIZE, MIRROR_MAX_AGE_MS, RESUME_MAX_AGE_MS,
-            revivedFields, changedData, withoutServerStamp
+            revivedFields, changedData, withoutServerStamp, salvagePayment, describeItem, isMoneyMovement
         }
     };
 })();

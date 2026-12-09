@@ -2111,6 +2111,39 @@ console.log('\nPresupuesto anual y mensual');
     })());
 }
 
+// ── Ningun pago ni gasto se pierde en silencio (2026-12-09) ──
+// En Delco II (recibo 187) y en La Perla (recibo 74) se perdio un pago registrado pasada la medianoche con el formulario
+// abierto desde antes: salia con la fecha de ayer, quien lo registro no podia cambiar la fecha y el pago se quitaba de la
+// lista con un aviso que se iba solo, ya con su numero de recibo.
+console.log('\nNingun pago ni gasto se pierde en silencio');
+{
+    const oikos = read('finanzas/index.html'), sync = read('finanzas-sync.js'), fin = read('finanzas.html');
+    const fnSource = (name) => { const start = oikos.indexOf(`function ${name}(`); let depth = 0, k = oikos.indexOf('{', start); for (; k < oikos.length; k++) { if (oikos[k] === '{') depth++; else if (oikos[k] === '}' && --depth === 0) break; } return oikos.slice(start, k + 1); };
+    // incomePayDate tal como esta en la pagina, con un formulario de mentira: el campo de la fecha y si este usuario lo ve
+    const payDate = (field, shown, today = '2026-12-04') => {
+        const alerts = [];
+        const doc = { getElementById: (id) => (id === 'inc-date' ? field : id === 'inc-date-wrap' ? { shown } : null) };
+        const win = { getComputedStyle: (el) => ({ display: el.shown ? 'block' : 'none' }) };
+        const fn = new Function('document', 'window', 'localDayKey', 'alert', `${fnSource('incomePayDate')}\nreturn incomePayDate();`);
+        return [fn(doc, win, () => today, (m) => alerts.push(m)), alerts.length];
+    };
+    const noon = (day) => { const [y, m, d] = day.split('-').map(Number); return new Date(y, m - 1, d, 12, 0, 0).toISOString(); };
+    const field = (value, opened, touched) => ({ value, dataset: { opened, touched: touched ? '1' : '' } });
+    equal('quien NO ve la fecha del pago registra siempre con la hora exacta, aunque el formulario se abriera ayer', [payDate(field('2026-12-03', '2026-12-03', false), false), payDate(field('2026-11-20', '2026-12-04', true), false), payDate(field('', '', false), false)], [[null, 0], [null, 0], [null, 0]]);
+    equal('quien la ve y no la toco: si paso la medianoche con el formulario abierto, el pago es de hoy', payDate(field('2026-12-03', '2026-12-03', false), true), [null, 0]);
+    equal('quien la ve y eligio otro dia (a mano o con la fecha del comprobante) lo conserva, a mediodia', [payDate(field('2026-12-03', '2026-12-03', true), true), payDate(field('2026-11-28', '2026-12-04', false), true)], [[noon('2026-12-03'), 0], [noon('2026-11-28'), 0]]);
+    equal('hoy es la hora exacta; una fecha posterior a hoy no vale y se avisa', [payDate(field('2026-12-04', '2026-12-04', false), true), payDate(field('2026-12-06', '2026-12-04', true), true)], [[null, 0], [false, 1]]);
+    yes('el formulario anota el dia en que se abrio y si alguien toco la fecha (a mano o al confirmar el comprobante)', /incDate\.dataset\.opened = incDate\.value; incDate\.dataset\.touched = '';/.test(oikos) && /id="inc-date" oninput="this\.dataset\.touched = '1'; checkIncomeDate\(\)"/.test(oikos) && /if \(canDate\) incDate\.dataset\.touched = '1';/.test(oikos) && /if \(el\.max !== today\) el\.max = today;/.test(oikos));
+    yes('subir la boleta no es registrar: el aviso al confirmar lo dice y cerrar el Ingreso con una boleta sin registrar tambien', /Datos del comprobante confirmados\. Falta pulsar Registrar para guardar el pago\./.test(oikos) && /id === 'modal-income' && !window\.sisdelIncSaved && receiptSrc && receiptSrc\.inc/.test(oikos) && /el pago NO se registró\. Se cerró el formulario sin pulsar Registrar\./.test(oikos) && /if \(type === 'income'\) window\.sisdelIncSaved = true;/.test(oikos) && /window\.sisdelIncSaved = false;/.test(oikos));
+    yes('la sincronizacion rescata el pago que solo tenia mal la fecha, antes de descartar nada', /const saved = kind === 'transactions' && hasId\(item\) && !synced\.transactions\.has\(docIdOf\(item\)\) \? salvagePayment\(item, can\) : null;/.test(sync) && /tell\(onFixed, \{ kind, items: fixed\.map/.test(sync) && sync.indexOf('salvagePayment(item, can) : null;') < sync.indexOf('revertRejected(kind, rejected);\n                // Las cuotas automaticas'));
+    yes('lo que se descarta se describe antes de devolver la lista a la de la nube, y se dice si era dinero', /const details = rejected\.map\(\(item\) => describe\(kind, item\)\);\s+revertRejected\(kind, rejected\);/.test(sync) && /tell\(onBlocked, \{ kind, count: rejected\.length, silent, items: details, money: /.test(sync));
+    yes('un rechazo de la nube no frena a los demas movimientos del envio y se avisa una sola vez', /if \(denied && kind === 'transactions' && items\.length > 1\) \{/.test(sync) && /await writeTransactions\(\[item\], prevById\); saved\.push\(item\);/.test(sync) && /if \(told\.length\) tell\(onDenied, /.test(sync) && /deniedTold\.add\(key\)/.test(sync));
+    yes('finanzas.html: un pago o un gasto que no se guardo sale en una ventana que se cierra a mano (X modal-close en su modal-header), con textContent', /<div class="modal-overlay" id="finLost" hidden role="alertdialog"/.test(fin) && /<div class="modal-header">\s*<h2 id="finLostTitle"><\/h2>\s*<button type="button" class="btn btn-ghost btn-icon modal-close" id="finLostClose"/.test(fin) && /#finLost\[hidden\] \{ display: none; \}/.test(fin) && /head\.textContent = lostWhat\(it\);/.test(fin) && !/finLost[A-Za-z]*'\)\.innerHTML/.test(fin));
+    yes('finanzas.html: avisa lo descartado (con el privilegio que falto), la fecha corregida y el rechazo de la nube; deja rastro en el equipo y en _diag, sin la foto', /onBlocked: \(\{ count, silent, items \}\) => \{/.test(fin) && /NO quedó registrado/.test(fin) && /onFixed: \(\{ items \}\) => \{/.test(fin) && /onDenied: \(\{ items \}\) => \{/.test(fin) && /NO se guardó en la nube/.test(fin) && /page: 'finanzas-no-guardado'/.test(fin) && /sisdel_fin_no_guardados_/.test(fin) && /SisdelPrivilegios\.itemOf\(key\)/.test(fin) && !/receiptImg/.test(fin.slice(fin.indexOf('function logLost'), fin.indexOf('function showLost'))));
+    yes('cerrar la pagina avisa tambien cuando quedo algo sin subir (no solo mientras se esta subiendo)', /if \(sync\.hasPending\(\) \|\| sync\.hasUnsynced\(\)\) \{ event\.preventDefault\(\); event\.returnValue = ''; \}/.test(fin) && /return \{ ready: hydrate\(\), hasPending, hasUnsynced, unsyncedMovements, waitIdle, dispose, store, pendingIsSafe \};/.test(sync));
+    yes('_diag admite lo que anota el rastro (las mismas claves de siempre: sin reglas nuevas)', /request\.resource\.data\.keys\(\)\.hasOnly\(\['page', 'at', 'uid', 'role', 'condominioId', 'ms', 'net', 'ua'\]\)/.test(read('firestore.rules')) && /page: 'finanzas-no-guardado', at, uid: user \? user\.uid : null, role: session\.role \|\| null, condominioId: condoId,\s+ms: \{[^}]*\},\s+net: \{[^}]*\},\s+ua: /.test(fin));
+}
+
 console.log(`\nResultado: ${passed} correctas, ${failures.length} fallas`);
 if (failures.length) failures.forEach((f) => console.log(`  - ${f}`));
 process.exit(failures.length ? 1 : 0);

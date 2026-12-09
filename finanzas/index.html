@@ -17325,6 +17325,19 @@
                 <span class="px-2.5 py-1 rounded-md text-xs font-bold whitespace-nowrap ${tipoBadge}">${tipoLabel}</span>
             </div>`;
 
+            // SISDEL (pedido del usuario el 2026-12-08: "no dice el nombre registrado de ese lote aqui"): de que residente es el
+            // movimiento, con su lote o casa y su nombre, para revisar que el pago quedo a quien corresponde. Los gastos no llevan residente
+            if (tx.resiId && !isExp) {
+                const owner = (Store.get('residents') || []).find(r => String(r.id) === String(tx.resiId));
+                const ownerText = owner
+                    ? `<span class="font-bold">${esc(owner.unit || 'Sin lote')}</span> · ${esc(owner.name || '')}${owner.fase ? ` <span class="text-xs text-slate-400">(${esc(faseLabel(owner.fase))})</span>` : ''}`
+                    : '<span class="italic text-slate-500">Residente que ya no está en la lista</span>';
+                html += `<div class="tx-resident pt-1">
+                    <p class="text-xs uppercase text-slate-400 font-semibold mb-0.5"><i class="fas fa-user mr-1"></i>Residente</p>
+                    <p class="text-sm text-slate-700 dark:text-slate-200 break-words">${ownerText}${owner && !isResidentActive(owner) ? ' <span class="text-xs text-rose-500">(relación finiquitada)</span>' : ''}</p>
+                </div>`;
+            }
+
             // Metadatos en grid 2×2: fecha + hora + monto + no. de documento.
             html += `<div class="grid grid-cols-2 gap-4 pt-1">
                 <div>

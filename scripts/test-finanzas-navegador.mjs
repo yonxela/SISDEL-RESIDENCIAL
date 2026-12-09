@@ -143,6 +143,19 @@ async function run() {
         // La lista completa esta en Reportes > Estado de cuenta general, con su boton de detalle
         equal('el Estado de cuenta general (Reportes) lo muestra y abre su detalle', await oikos(`(() => { navigate('accounting'); const noList = !document.getElementById('accounting-table-body'); openMovementsReport(); const btn = [...document.querySelectorAll('#view-reports button[onclick^="openTxDetail("]')].find((b) => b.getAttribute('onclick').includes(${JSON.stringify(payment.id)})); return [noList, currentView, !!btn]; })()`), [true, 'reports', true]);
         equal('y dice el lote o casa del residente de cada pago', await oikos(`(() => { const d = currentReportData; const row = d.rows.find((r) => String(r[2]).includes(${JSON.stringify(payment.id)})); const unit = (Store.get('residents') || []).find((r) => r.id === (Store.get('transactions') || []).find((t) => t.id === ${JSON.stringify(payment.id)}).resiId).unit; return [d.headers[3], !!unit && stripCellHtml(row[3]) === String(unit), d.numericCols.join(',')]; })()`), ['Lote / Casa', true, '5,6,7']);
+        // El detalle del movimiento dice de que residente es (pedido del usuario el 2026-12-08: "no dice el nombre registrado de ese lote")
+        equal('el detalle de un pago dice el lote o casa y el nombre del residente; el de un gasto no', await oikos(`(() => {
+            const tx = Store.get('transactions').find((t) => t.id === ${JSON.stringify(payment.id)});
+            const r = Store.get('residents').find((x) => x.id === tx.resiId);
+            openTxDetail(tx.id);
+            const el = document.querySelector('#tx-detail-body .tx-resident');
+            const text = el ? el.textContent.replace(/\\s+/g, ' ') : '';
+            const exp = Store.get('transactions').find((t) => t.type === 'expense');
+            let expHas = null;
+            if (exp) { openTxDetail(exp.id); expHas = !!document.querySelector('#tx-detail-body .tx-resident'); }
+            closeModal('modal-tx-detail');
+            return [text.includes(r.unit) && text.includes(r.name), expHas === null ? false : expHas];
+        })()`), [true, false]);
 
         console.log('\nAnular, deshacer y rehacer');
         await oikos(`deleteTransaction(${JSON.stringify(payment.id)})`);

@@ -1645,18 +1645,31 @@ console.log('\nRecordatorios por WhatsApp a todos (servidor)');
         const bridge = read('finanzas-fel.js');
         const felSrc = oikos.slice(oikos.indexOf('var felState = null;'), oikos.indexOf('function felPaintDone(body)'));
         const pdfVersion = (html) => (/<script src="factura-pdf\.js\?v=([0-9a-z]+)"><\/script>/.exec(html) || [])[1];
-        yes('Documento de la SAT desde el pago: finanzas.html arranca el puente SOLO con "Emitir facturas y recibos" (o el Master) y carga el mismo PDF que Facturar',
-            /window\.sisdelFel = null;\s*if \(\(session\.role === 'master' \|\| SISDEL\.can\('facturas\.emitir'\)\) && typeof SisdelFinanzasFel !== 'undefined'\)/.test(finHtml)
+        yes('Documento de la SAT desde el pago: finanzas.html arranca el puente con "Ver facturas y recibos" (o el Master), emitir solo con "Emitir" (canIssue), y carga el mismo PDF que Facturar',
+            /window\.sisdelFel = null;\s*if \(\(session\.role === 'master' \|\| SISDEL\.can\('facturas\.ver'\)\) && typeof SisdelFinanzasFel !== 'undefined'\)/.test(finHtml)
+            && /canIssue: session\.role === 'master' \|\| SISDEL\.can\('facturas\.emitir'\)/.test(finHtml) && /const canIssue = opts\.canIssue !== false;/.test(bridge) && /canIssue: \(\) => canIssue,/.test(bridge)
             && !!pdfVersion(finHtml) && pdfVersion(finHtml) === pdfVersion(read('facturar.html')) && /<script src="finanzas-fel\.js\?v=/.test(finHtml));
         yes('Documento de la SAT desde el pago: el puente no trae credenciales ni arma el documento; certifica el servidor (felIssue) y el Master dice de que condominio',
             /issue: \(input\) => call\('felIssue', input\)/.test(bridge) && /lookupNit: \(nit\) => call\('felLookupNit', \{ nit \}\)/.test(bridge) && /isMaster \? \{ condominioId: condoId \} : \{\}/.test(bridge)
             && !/password|username|token/i.test(bridge) && !/\.(set|update|add|delete)\(/.test(bridge.replace(/listeners\.(add|delete)\(/g, '')) && (() => { try { new Function(bridge); return true; } catch (e) { return false; } })());
+        // Reimprimir el ultimo recibo SAT (pedido del usuario el 2026-12-09)
+        yes('Reimprimir el ultimo recibo SAT: la ventana del comprobante trae Imprimir, PDF y WhatsApp del recibo certificado (voucherFelAction) y, al reimprimir sin recibo, el ultimo del residente',
+            ['btn-voucher-fel-print', 'btn-voucher-fel-pdf', 'btn-voucher-fel-wa', 'voucher-fel-actions', 'voucher-fel-last', 'voucher-fel-msg'].every((id) => oikos.includes(`id="${id}"`))
+            && ['print', 'download', 'whatsapp'].every((a) => oikos.includes(`onclick="voucherFelAction('${a}')"`))
+            && /voucherReprint = reprint;/.test(oikos) && /async function felLastDocOf\(residentId\)/.test(oikos) && /const ok = \(docs \|\| \[\]\)\.filter\(d => d && d\.status === 'certified'\);/.test(oikos)
+            && /function felTxOfDoc\(docId, residentId\)/.test(oikos) && /async function felRunDocAction\(doc, resident, act, say, base64\)/.test(oikos)
+            && /try \{ await felRunDocAction\(doc, st\.resident, act, felDoneMessage, st\.pdfBase64\); \}/.test(oikos)
+            && /docType: d\.docType \|\| '', number: d\.number \|\| ''/.test(bridge) && /finanzas-fel\.js\?v=20261209a/.test(finHtml));
+        yes('Reimprimir el ultimo recibo SAT: ver y reimprimir solo piden el puente (Ver facturas); sin "Emitir" no se ofrece emitir y la ventana no muestra el formulario',
+            /function felReadable\(\) \{ return !!\(felApi\(\) && typeof SisdelRecibo !== 'undefined'\); \}/.test(oikos) && /const show = felReadable\(\) && felEligible\(tx\);/.test(oikos)
+            && /emitBtn\.classList\.toggle\('hidden', !felUsable\(\)\);/.test(oikos) && /if \(!felReadable\(\) \|\| !felCash\(tx\)\) return;/.test(oikos)
+            && /if \(!felUsable\(\)\) \{ st\.view = 'error'; st\.message = 'Este pago todavía no tiene recibo SAT y su usuario no puede emitirlo/.test(oikos));
         yes('Documento de la SAT desde el pago: Recibo por defecto, desde Q2,500 pide el NIT, el total es el del pago, un pago = un documento y nada se emite sin pulsar Emitir y aceptar',
             /st\.docType = types\.indexOf\('RECI'\) >= 0 \? 'RECI' : types\[0\];/.test(felSrc)
             && /if \(st\.buyer\.kind === 'CF' && \(parseFloat\(st\.tx\.amount\) \|\| 0\) >= SisdelRecibo\.CF_LIMIT\) st\.buyer\.kind = 'NIT';/.test(felSrc)
             && /tiene que ser el del pago/.test(felSrc) && /requestId: SisdelRecibo\.requestId\(st\.txId, st\.found \? st\.found\.attempt : 1\)/.test(felSrc)
             && /if \(!confirm\(ask\)\) return;\s*const input = \{/.test(felSrc) && (oikos.match(/felSubmit\(/g) || []).length === 2 && /onclick="felSubmit\(\)"/.test(felSrc)
-            && /function felUsable\(\) \{ const api = felApi\(\); return !!\(api && typeof SisdelRecibo !== 'undefined' && api\.usable\(\)\); \}/.test(felSrc)
+            && /function felUsable\(\) \{ const api = felApi\(\); return !!\(api && typeof SisdelRecibo !== 'undefined' && api\.usable\(\) && \(typeof api\.canIssue !== 'function' \|\| api\.canIssue\(\)\)\); \}/.test(felSrc)
             && /<div id="modal-fel"/.test(oikos) && /<script src="\.\/sisdel-recibo\.js\?v=/.test(oikos));
         // La vista previa como una hoja (pedido del usuario el 2026-12-04: "debe parecerse mas a una factura ya realizada")
         yes('Documento de la SAT: la vista previa es una hoja blanca (tambien en oscuro) en una ventana ancha, y lo demas de la ventana sigue angosto',

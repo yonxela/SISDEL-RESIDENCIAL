@@ -2699,10 +2699,21 @@
                 <i class="fab fa-whatsapp text-base text-[#25D366]"></i>Enviar por WhatsApp al residente
             </button>
             <!-- SISDEL (2026-12-04): el documento de la SAT de este pago (FEL con Digifact): emitirlo o, si ya existe, verlo. Solo en un
-                 pago en dinero, con la conexion cargada y el privilegio de emitir (felUsable); lo pinta paintVoucherFel -->
+                 pago en dinero; lo pinta paintVoucherFel. Desde el 2026-12-09 (pedido del usuario: "agregar opcion reimprimir ultimo
+                 recibo SAT, que se pueda descargar en PDF, enviar por WhatsApp o imprimir el ultimo documento que se genero certificado
+                 por SAT") el recibo certificado trae ahi mismo Imprimir, Descargar PDF y WhatsApp (#voucher-fel-actions) y, si el pago
+                 todavia no tiene recibo, al reimprimir el ultimo pago se ofrece el ULTIMO recibo SAT del residente (#voucher-fel-last).
+                 Ver y reimprimir pide "Ver facturas y recibos"; emitir, ademas "Emitir" -->
             <div id="voucher-fel" class="hidden mt-5 pt-4 border-t border-slate-200 dark:border-slate-700">
-                <p class="text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-0.5">Documento de la SAT</p>
+                <p class="text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-0.5">Recibo SAT (certificado por la SAT)</p>
                 <p class="text-xs text-slate-500 dark:text-slate-400 mb-2" id="voucher-fel-status"></p>
+                <p class="hidden text-xs font-semibold text-slate-700 dark:text-slate-200 mb-2" id="voucher-fel-last"></p>
+                <div id="voucher-fel-actions" class="hidden grid grid-cols-3 gap-2 mb-2">
+                    <button type="button" id="btn-voucher-fel-print" onclick="voucherFelAction('print')" class="px-2 py-2.5 rounded-lg text-sm font-semibold flex items-center justify-center gap-1.5 transition bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 dark:bg-slate-800 dark:hover:bg-slate-700 dark:text-slate-100 dark:border-slate-600"><i class="fas fa-print text-slate-400"></i>Imprimir</button>
+                    <button type="button" id="btn-voucher-fel-pdf" onclick="voucherFelAction('download')" class="px-2 py-2.5 rounded-lg text-sm font-semibold flex items-center justify-center gap-1.5 transition bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 dark:bg-slate-800 dark:hover:bg-slate-700 dark:text-slate-100 dark:border-slate-600"><i class="fas fa-download text-slate-400"></i>PDF</button>
+                    <button type="button" id="btn-voucher-fel-wa" onclick="voucherFelAction('whatsapp')" class="px-2 py-2.5 rounded-lg text-sm font-semibold flex items-center justify-center gap-1.5 transition bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 dark:bg-slate-800 dark:hover:bg-slate-700 dark:text-slate-100 dark:border-slate-600"><i class="fab fa-whatsapp text-base text-[#25D366]"></i>WhatsApp</button>
+                </div>
+                <p class="hidden text-xs mb-2" id="voucher-fel-msg"></p>
                 <button type="button" id="btn-voucher-fel" onclick="openVoucherFel()" class="w-full px-4 py-2.5 rounded-lg text-sm font-semibold flex items-center justify-center gap-2 transition bg-slate-900 hover:bg-slate-700 text-white dark:bg-slate-100 dark:hover:bg-white dark:text-slate-900"><i class="fas fa-file-invoice"></i><span id="btn-voucher-fel-text">Emitir recibo SAT</span></button>
             </div>
             <!-- SISDEL: el estado de cuenta del residente de este pago (ya lo incluye): las mismas cuatro salidas del boton
@@ -13738,6 +13749,7 @@
         // de opciones. Los botones del modal lo usan para saber qué imprimir
         // o descargar.
         let currentVoucherTxId = null;
+        var voucherReprint = false;   // SISDEL: la ventana se abrio con "Reimprimir ultimo pago" (ofrece el ultimo recibo SAT del residente)
 
         /**
          * Abre el modal con opciones (Imprimir / Descargar / Cerrar) para el
@@ -13754,6 +13766,7 @@
             const isInc = tx.type === 'income';
             const code = tx.receiptNum || tx.id.slice(-6).toUpperCase();
             const reprint = !!(opts && opts.reprint);
+            voucherReprint = reprint;
             document.getElementById('voucher-opts-title').textContent = reprint
                 ? 'Último pago · Comprobante No. ' + code + ' · ' + new Date(tx.date).toLocaleDateString('es-MX', { day: 'numeric', month: 'short', year: 'numeric' })
                 : (isInc ? 'Comprobante de Ingreso' : 'Comprobante de Egreso') + ' · No. ' + code;
@@ -13863,7 +13876,10 @@
         var FEL_ATTEMPTS = 6;
         var FEL_PROCESSING_MS = 3 * 60 * 1000;   // el plazo del servidor para dar por interrumpido un intento
         function felApi() { try { return window.parent && window.parent !== window && window.parent.sisdelFel ? window.parent.sisdelFel : null; } catch (e) { return null; } }
-        function felUsable() { const api = felApi(); return !!(api && typeof SisdelRecibo !== 'undefined' && api.usable()); }
+        // Emitir: la conexion cargada y el privilegio "Emitir" (canIssue). Ver y reimprimir un documento ya certificado: solo el puente,
+        // que existe con "Ver facturas y recibos" (finanzas.html, 2026-12-09)
+        function felUsable() { const api = felApi(); return !!(api && typeof SisdelRecibo !== 'undefined' && api.usable() && (typeof api.canIssue !== 'function' || api.canIssue())); }
+        function felReadable() { return !!(felApi() && typeof SisdelRecibo !== 'undefined'); }
         // Solo un pago en dinero tiene documento (no el saldo a favor inicial ni una actualizacion de saldo)
         function felCash(tx) { return !!tx && tx.type === 'income' && isCashTx(tx) && parseFloat(tx.amount) > 0; }
         function felEligible(tx) { return felCash(tx) && !tx.deleted; }
@@ -13906,32 +13922,115 @@
             if (doc.status === 'uncertain') return 'Sin confirmar: no se supo si se certificó.';
             return 'El intento anterior no se certificó.';
         }
-        // El bloque de la ventana del comprobante
+        // El bloque de la ventana del comprobante (2026-12-09: con Imprimir, PDF y WhatsApp del recibo certificado ahi mismo y, al
+        // reimprimir el ultimo pago sin recibo, el ULTIMO recibo SAT del residente). voucherFelDoc: el documento al que van los botones
+        var voucherFelDoc = null;
+        var voucherFelBusy = false;
         function paintVoucherFel(tx) {
             const box = document.getElementById('voucher-fel');
             if (!box) return;
-            const show = felUsable() && felEligible(tx);
+            voucherFelDoc = null;
+            felVoucherMessage('');
+            const show = felReadable() && felEligible(tx);
             box.classList.toggle('hidden', !show);
             if (!show) return;
             const status = document.getElementById('voucher-fel-status');
             const label = document.getElementById('btn-voucher-fel-text');
-            const paint = (found) => {
-                status.textContent = felStatusText(found);
-                label.textContent = felCertified(found) ? 'Ver ' + felBtnDoc(found) + ': PDF, imprimir o WhatsApp' : 'Emitir recibo SAT';
+            const emitBtn = document.getElementById('btn-voucher-fel');
+            const last = document.getElementById('voucher-fel-last');
+            const actions = document.getElementById('voucher-fel-actions');
+            const resident = tx.resiId ? (Store.get('residents') || []).find(r => String(r.id) === String(tx.resiId)) || null : null;
+            const setActions = (doc) => {
+                voucherFelDoc = doc ? { doc, resident } : null;
+                actions.classList.toggle('hidden', !doc);
+                const wa = document.getElementById('btn-voucher-fel-wa');
+                if (wa) wa.classList.toggle('hidden', !resident);
+                actions.style.gridTemplateColumns = resident ? '' : 'repeat(2, minmax(0, 1fr))';
             };
+            const paint = (found) => {
+                last.classList.add('hidden');
+                if (felCertified(found)) {
+                    // Este pago ya tiene su recibo: los tres botones van a ese documento y "Ver datos" abre la ventana con todo
+                    status.textContent = felStatusText(found) + felDocDate(found.doc);
+                    setActions(found.doc);
+                    emitBtn.classList.remove('hidden');
+                    label.textContent = 'Ver datos del ' + felBtnDoc(found);
+                    return;
+                }
+                setActions(null);
+                status.textContent = felStatusText(found);
+                // Emitir solo con el privilegio; sin el, el boton no sale (ver basta para reimprimir el ultimo)
+                emitBtn.classList.toggle('hidden', !felUsable());
+                label.textContent = 'Emitir recibo SAT de este pago';
+                if (!voucherReprint || !resident) { if (!felUsable()) box.classList.add('hidden'); return; }
+                // Al reimprimir: el ultimo recibo SAT certificado de este residente (de otro pago o de Facturar)
+                felLastDocOf(resident.id).then((doc) => {
+                    if (String(currentVoucherTxId) !== String(tx.id)) return;
+                    if (!doc) {
+                        if (!felUsable()) box.classList.add('hidden');
+                        return;
+                    }
+                    const paid = felTxOfDoc(doc.id, resident.id);
+                    last.textContent = 'Último recibo SAT de ' + (resident.name || 'este residente') + ': ' + felDocLabel(doc.docType) + (doc.number ? ' No. ' + doc.number : '') + felDocDate(doc) + ' · ' + formatMoney(doc.total) + (paid ? ' (pago No. ' + (paid.receiptNum || String(paid.id).slice(-6).toUpperCase()) + ')' : '') + (doc.env && doc.env !== 'prod' ? ' · de prueba' : '');
+                    last.classList.remove('hidden');
+                    setActions(doc);
+                }).catch((error) => {
+                    console.warn('fel: no se pudo leer el ultimo recibo del residente', error);
+                    if (!felUsable() && String(currentVoucherTxId) === String(tx.id)) box.classList.add('hidden');
+                });
+            };
+            // La conexion con Digifact llega un momento despues de abrir: cuando llega, se vuelve a pintar (el boton de emitir la necesita)
+            const api = felApi();
+            if (api && api.state && !api.state.ready && typeof api.onChange === 'function') {
+                const off = api.onChange(() => { off(); if (String(currentVoucherTxId) === String(tx.id)) paintVoucherFel(tx); });
+            }
             if (felFound[tx.id]) paint(felFound[tx.id]);
-            else { status.textContent = 'Buscando si ya tiene documento...'; label.textContent = 'Recibo SAT'; }
+            else { status.textContent = 'Buscando si ya tiene recibo SAT...'; label.textContent = 'Recibo SAT'; setActions(null); last.classList.add('hidden'); emitBtn.classList.toggle('hidden', !felUsable()); }
             felFind(tx.id).then((found) => {
                 if (String(currentVoucherTxId) === String(tx.id)) paint(found);
             }).catch((error) => {
                 console.warn('fel: no se pudo buscar el documento del pago', error);
-                if (String(currentVoucherTxId) === String(tx.id)) { status.textContent = ''; label.textContent = 'Recibo SAT'; }
+                if (String(currentVoucherTxId) === String(tx.id)) { status.textContent = 'No se pudo revisar el recibo SAT de este pago. Revise su conexión.'; label.textContent = 'Recibo SAT'; }
             });
+        }
+        // " · 9 dic 2026": el dia del documento (cuando se emitio)
+        function felDocDate(doc) {
+            const when = doc && (doc.issuedAt || doc.createdAt);
+            const d = when ? new Date(when) : null;
+            return d && !isNaN(d.getTime()) ? ' · ' + d.toLocaleDateString('es-MX', { day: 'numeric', month: 'short', year: 'numeric' }) : '';
+        }
+        // El ultimo documento CERTIFICADO de un residente (el mas reciente; los anulados no), o null
+        async function felLastDocOf(residentId) {
+            const api = felApi();
+            if (!api || typeof api.docsOf !== 'function') return null;
+            const docs = await api.docsOf(residentId);
+            const ok = (docs || []).filter(d => d && d.status === 'certified');
+            ok.sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')) || String(b.certifiedAt || '').localeCompare(String(a.certifiedAt || '')));
+            return ok[0] || null;
+        }
+        // El pago de un documento (un pago, un documento: su identificador sale del pago y del intento), o null si se emitio desde Facturar
+        function felTxOfDoc(docId, residentId) {
+            const own = (Store.get('transactions') || []).filter(t => t && t.type === 'income' && String(t.resiId) === String(residentId));
+            for (const t of own) for (let a = 1; a <= FEL_ATTEMPTS; a++) if (SisdelRecibo.requestId(t.id, a) === docId) return t;
+            return null;
+        }
+        function felVoucherMessage(text, bad) {
+            const el = document.getElementById('voucher-fel-msg');
+            if (!el) return;
+            el.textContent = text || '';
+            el.className = (text ? '' : 'hidden ') + 'text-xs mb-2 ' + (bad ? 'font-semibold text-rose-600 dark:text-rose-400' : 'text-slate-500 dark:text-slate-400');
+        }
+        // Imprimir, Descargar PDF o WhatsApp del recibo SAT de la ventana del comprobante (el de este pago o el ultimo del residente)
+        async function voucherFelAction(act) {
+            const target = voucherFelDoc;
+            if (!target || voucherFelBusy) return;
+            voucherFelBusy = true;
+            try { await felRunDocAction(target.doc, target.resident, act, felVoucherMessage, null); } finally { voucherFelBusy = false; }
         }
         function openVoucherFel() { if (currentVoucherTxId) openFel(currentVoucherTxId); }
         // El bloque del detalle del movimiento. En un pago ANULADO solo avisa si su documento sigue vigente
         function txFelBlock(tx) {
-            if (!felUsable() || !felCash(tx)) return '';
+            if (!felReadable() || !felCash(tx)) return '';
             const id = bankEsc(tx.id);
             return `<div class="pt-3 border-t border-slate-100 dark:border-slate-700${tx.deleted ? ' hidden' : ''}" id="tx-fel" data-tx="${id}">
                 <p class="text-xs uppercase text-slate-400 font-semibold mb-1.5"><i class="fas fa-file-invoice mr-1"></i> Documento de la SAT</p>
@@ -13957,6 +14056,8 @@
                     if (label) label.textContent = 'Ver ' + felBtnDoc(found);
                     return;
                 }
+                // Sin el privilegio de emitir, un pago sin recibo no ofrece nada (2026-12-09: ver y reimprimir no piden emitir)
+                if (!certified && !felUsable()) { now.classList.add('hidden'); return; }
                 if (status) status.textContent = felStatusText(found);
                 if (label) label.textContent = certified ? 'Ver ' + felBtnDoc(found) : 'Emitir recibo SAT';
             }).catch((error) => {
@@ -13976,7 +14077,7 @@
 
         async function openFel(txId) {
             const tx = (Store.getRaw('transactions') || []).find(t => t && String(t.id) === String(txId));
-            if (!felUsable() || !felCash(tx)) return;
+            if (!felReadable() || !felCash(tx)) return;
             const r = tx.resiId ? (Store.get('residents') || []).find(x => String(x.id) === String(tx.resiId)) : null;
             felState = { txId: tx.id, tx, resident: r || null, view: 'loading', busy: false, found: null, message: '', pdfBase64: null };
             document.getElementById('fel-subtitle').textContent = 'Pago No. ' + (tx.receiptNum || String(tx.id).slice(-6).toUpperCase()) + (r ? ' · ' + r.unit + ' - ' + r.name : '') + ' · ' + formatMoney(tx.amount);
@@ -14016,6 +14117,8 @@
             const doc = found && found.doc;
             if (doc && doc.status === 'certified') { st.view = 'done'; felPaint(); return; }
             if (st.tx.deleted) { st.view = 'error'; st.message = 'Este pago está anulado: no se le emite documento.'; st.final = true; felPaint(); return; }
+            // Sin el privilegio de emitir solo se ven y reimprimen los documentos ya certificados (2026-12-09)
+            if (!felUsable()) { st.view = 'error'; st.message = 'Este pago todavía no tiene recibo SAT y su usuario no puede emitirlo (privilegio «Emitir facturas y recibos»).'; st.final = true; felPaint(); return; }
             if (doc && doc.status === 'processing' && Date.now() - Date.parse(doc.createdAt) < FEL_PROCESSING_MS) { st.view = 'processing'; felPaint(); return; }
             felStartForm();
         }
@@ -14583,13 +14686,19 @@
         // Descargar, imprimir o mandar por WhatsApp el PDF del documento certificado (el formato propio, con el logo del emisor)
         async function felDocAction(act) {
             const st = felState;
-            const api = felApi();
             const doc = st && st.found && st.found.doc;
-            if (!api || !doc || st.view !== 'done' || st.busy) return;
+            if (!felApi() || !doc || st.view !== 'done' || st.busy) return;
             st.busy = true;
-            felDoneMessage('Preparando el PDF...');
+            try { await felRunDocAction(doc, st.resident, act, felDoneMessage, st.pdfBase64); } finally { st.busy = false; }
+        }
+        // Lo mismo para cualquier documento certificado (la ventana del recibo y la del comprobante, 2026-12-09). say(texto, malo)
+        // dice como va; base64: el PDF de Digifact si ya se tiene
+        async function felRunDocAction(doc, resident, act, say, base64) {
+            const api = felApi();
+            if (!api || !doc) return;
+            say('Preparando el PDF...');
             try {
-                const blob = await api.pdfBlob(doc.id, st.pdfBase64, doc);
+                const blob = await api.pdfBlob(doc.id, base64 || null, doc && Array.isArray(doc.items) ? doc : null);
                 const label = felDocLabel(doc.docType);
                 const name = label.replace(/\s+/g, '-') + '-' + (doc.number || doc.authNumber || doc.id) + '.pdf';
                 if (act === 'print') {
@@ -14603,11 +14712,11 @@
                         setTimeout(() => { try { URL.revokeObjectURL(url); document.body.removeChild(frame); } catch (e) { /* ya no esta */ } }, 60000);
                     };
                     document.body.appendChild(frame);
-                    felDoneMessage('');
+                    say('');
                     return;
                 }
-                if (act === 'whatsapp' && st.resident) {
-                    const r = st.resident;
+                if (act === 'whatsapp' && resident) {
+                    const r = resident;
                     const seller = api.state.config && api.state.config.sellerName ? ' de ' + api.state.config.sellerName : '';
                     const first = String(r.name || '').trim().split(/\s+/)[0] || '';
                     const text = 'Hola' + (first ? ' ' + first : '') + ', le compartimos su ' + label.toLowerCase() + ' electrónico' + (doc.number ? ' No. ' + doc.number : '') + seller + ' por ' + formatMoney(doc.total) + '.\nAutorización SAT: ' + doc.authNumber;
@@ -14616,22 +14725,22 @@
                     let canShare = false;
                     try { canShare = !!(file && navigator.canShare && navigator.share && navigator.canShare({ files: [file] })); } catch (e) { canShare = false; }
                     if (canShare) {
-                        try { await navigator.share({ files: [file], title: label, text }); felDoneMessage('Documento compartido. Si eligió WhatsApp, el PDF va adjunto.'); return; } catch (e) {
-                            if (e && e.name === 'AbortError') { felDoneMessage(''); return; }   // la persona cerro el menu de compartir
+                        try { await navigator.share({ files: [file], title: label, text }); say('Documento compartido. Si eligió WhatsApp, el PDF va adjunto.'); return; } catch (e) {
+                            if (e && e.name === 'AbortError') { say(''); return; }   // la persona cerro el menu de compartir
                         }
                     }
                     felSaveBlob(blob, name);
-                    felDoneMessage(openMyWhatsApp(r.contact, text)
+                    say(openMyWhatsApp(r.contact, text)
                         ? 'Se descargó el PDF y se abrió WhatsApp con el mensaje para ' + (r.name || 'el residente') + ': adjunte el PDF (el clip) y pulse Enviar.'
                         : 'Se descargó el PDF (' + name + '): envíelo por WhatsApp.');
                     return;
                 }
                 felSaveBlob(blob, name);
-                felDoneMessage('Se descargó ' + name + '.');
+                say('Se descargó ' + name + '.');
             } catch (error) {
                 console.warn('fel: no se pudo preparar el PDF', error);
-                felDoneMessage(felErrorText(error), true);
-            } finally { st.busy = false; }
+                say(felErrorText(error), true);
+            }
         }
 
         /**

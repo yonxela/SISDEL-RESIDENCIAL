@@ -64,7 +64,7 @@ async function cleanup() {
     await db.recursiveDelete(condo.collection('fel_uso'));
     await db.doc(`_privado/fel/emisores/${CONDO}`).delete();
     for (const bucket of ['fel_emitir', 'fel_nit']) await db.recursiveDelete(db.collection(`_privado/rate/${bucket}`));
-    for (const id of fees.map((f) => f.id).concat(Object.values(PAYS).map((p) => p.id))) await txRef.doc(id).delete();
+    for (const id of fees.map((f) => f.id).concat(Object.values(PAYS).map((p) => p.id), ['rb-pago-7'])) await txRef.doc(id).delete();
     for (const id of [WITH_NIT, NO_ID]) { await usersRef.doc(id).delete(); await condo.collection('finanzas_residentes').doc(id).delete(); }
     // Si una corrida anterior se corto, quita lo que haya dejado en el administrador de prueba
     const left = { ...(((await adminDoc.get()).data() || {}).privilegios || {}) };
@@ -157,7 +157,7 @@ async function run() {
         equal('el puente esta listo: conexion cargada, ambiente simulado y los tipos activos', await page.evaluate(`[window.sisdelFel.usable(), window.sisdelFel.live(), window.sisdelFel.envLabel(), window.sisdelFel.enabledDocs()]`), [true, false, 'Simulado', ['RECI', 'RDON']]);
         await oikos(`openVoucherOptions('rb-pago-1')`);
         await waitOikos(`/todavía no tiene/.test(document.getElementById('voucher-fel-status').textContent)`, 'el estado del documento en el comprobante');
-        equal('el comprobante del pago ofrece emitir el recibo', await oikos(`[document.getElementById('voucher-fel').classList.contains('hidden'), document.getElementById('voucher-fel-status').textContent, document.getElementById('btn-voucher-fel-text').textContent]`), [false, 'Este pago todavía no tiene documento.', 'Emitir recibo SAT']);
+        equal('el comprobante del pago ofrece emitir el recibo', await oikos(`[document.getElementById('voucher-fel').classList.contains('hidden'), document.getElementById('voucher-fel-status').textContent, document.getElementById('btn-voucher-fel-text').textContent]`), [false, 'Este pago todavía no tiene documento.', 'Emitir recibo SAT de este pago']);
         await oikos(`openVoucherFel()`);
         await waitOikos(`felState && felState.view === 'form'`, 'el formulario del documento');
         await waitOikos(`/CONTRIBUYENTE DE PRUEBA/.test(document.getElementById('fel-name').value)`, 'el nombre del NIT segun la SAT');
@@ -275,7 +275,8 @@ async function run() {
         console.log('\nUn pago, un documento');
         await closeFel();
         await waitOikos(`/^Recibo No\\. /.test(document.getElementById('voucher-fel-status').textContent)`, 'el comprobante con su recibo');
-        equal('el comprobante ya dice que recibo tiene y ofrece verlo', await oikos(`[document.getElementById('voucher-fel-status').textContent, document.getElementById('btn-voucher-fel-text').textContent]`), [`Recibo No. ${saved.number} · ${money(PAID)} · de prueba`, 'Ver recibo SAT: PDF, imprimir o WhatsApp']);
+        const voucherFel = await oikos(`[document.getElementById('voucher-fel-status').textContent, document.getElementById('btn-voucher-fel-text').textContent, !document.getElementById('voucher-fel-actions').classList.contains('hidden')]`);
+        record('el comprobante ya dice que recibo tiene (con su fecha), trae Imprimir, PDF y WhatsApp y ofrece ver sus datos', voucherFel[0].startsWith(`Recibo No. ${saved.number} · ${money(PAID)} · de prueba · `) && voucherFel[1] === 'Ver datos del recibo SAT' && voucherFel[2], JSON.stringify(voucherFel));
         await oikos(`closeModal('modal-voucher-options')`);
         await sleep(400);
         form = await openFel('rb-pago-1');
@@ -409,6 +410,61 @@ async function run() {
         form = await openFel('rb-pago-6');
         equal('y su ventana no deja emitirle', [form.view, await oikos(`document.getElementById('fel-error').textContent`)], ['error', 'Este pago está anulado: no se le emite documento.']);
         await closeFel();
+
+        // ───────── Reimprimir el ultimo recibo SAT (pedido del usuario el 2026-12-09) ─────────
+        console.log('\nReimprimir el ultimo recibo SAT desde el ultimo pago');
+        // Lo que se descarga y lo que se abre (sin compartir de verdad ni WhatsApp); cuenta tambien el iframe de imprimir
+        const SAT_ACTIONS = `(async () => {
+            const out = { names: [], opened: [], frames: 0 }; const realClick = HTMLAnchorElement.prototype.click; const realOpen = window.open; const realShare = navigator.share; const realAppend = document.body.appendChild.bind(document.body);
+            HTMLAnchorElement.prototype.click = function () { out.names.push(this.download); };
+            window.open = (url) => { out.opened.push(String(url)); return {}; };
+            document.body.appendChild = (el) => { if (el && el.tagName === 'IFRAME' && /^blob:/.test(el.src)) { out.frames++; return el; } return realAppend(el); };
+            try { navigator.share = undefined; } catch (e) {}
+            try {
+                await voucherFelAction('print');
+                await voucherFelAction('download');
+                out.msg = document.getElementById('voucher-fel-msg').textContent;
+                await voucherFelAction('whatsapp');
+            } finally { HTMLAnchorElement.prototype.click = realClick; window.open = realOpen; document.body.appendChild = realAppend; try { navigator.share = realShare; } catch (e) {} }
+            return out;
+        })()`;
+        await oikos(`reprintLastPayment('${WITH_NIT}')`);
+        await waitOikos(`!document.getElementById('voucher-fel-actions').classList.contains('hidden')`, 'el recibo SAT del ultimo pago');
+        const rp1 = await oikos(`({ title: document.getElementById('voucher-opts-title').textContent, status: document.getElementById('voucher-fel-status').textContent, last: document.getElementById('voucher-fel-last').classList.contains('hidden'), wa: !document.getElementById('btn-voucher-fel-wa').classList.contains('hidden') })`);
+        record('el ultimo pago con su recibo: la ventana de reimprimir trae su recibo SAT con Imprimir, PDF y WhatsApp', /^Último pago · Comprobante No\. RB-PAGO-1/.test(rp1.title) && rp1.status.startsWith(`Recibo No. ${saved.number}`) && rp1.last && rp1.wa, JSON.stringify(rp1));
+        const out1 = await oikos(SAT_ACTIONS);
+        const wa1 = decodeURIComponent(out1.opened[0] || '');
+        record('imprime (en un iframe), descarga el PDF y lo manda por WhatsApp al residente, con el numero y la autorizacion', out1.frames === 1 && out1.names[0] === `Recibo-${saved.number}.pdf` && out1.names.length === 2 && /Se descargó Recibo-/.test(out1.msg) && /50255550011/.test(wa1) && wa1.includes(`No. ${saved.number}`) && wa1.includes(`Autorización SAT: ${saved.authNumber}`), JSON.stringify({ out1, wa1: wa1.slice(0, 160) }));
+        await oikos(`closeModal('modal-voucher-options')`);
+        await sleep(400);
+        // Un pago mas nuevo, todavia sin recibo: ofrece emitir el suyo y, aparte, el ultimo recibo SAT del residente con sus botones
+        const later = new Date().toISOString();
+        await txRef.doc('rb-pago-7').set(payment('rb-pago-7', WITH_NIT, 50, { date: later, created_at: later, updated_at: later }));
+        await waitOikos(`!!Store.getRaw('transactions').find((t) => t.id === 'rb-pago-7')`, 'que llegue el pago nuevo', 30000);
+        await oikos(`reprintLastPayment('${WITH_NIT}')`);
+        await waitOikos(`!document.getElementById('voucher-fel-last').classList.contains('hidden')`, 'el ultimo recibo del residente');
+        const rp2 = await oikos(`({ title: document.getElementById('voucher-opts-title').textContent, status: document.getElementById('voucher-fel-status').textContent, last: document.getElementById('voucher-fel-last').textContent, emit: !document.getElementById('btn-voucher-fel').classList.contains('hidden') && document.getElementById('btn-voucher-fel-text').textContent, actions: !document.getElementById('voucher-fel-actions').classList.contains('hidden') })`);
+        record('un pago sin recibo: ofrece emitir el suyo y el ultimo recibo SAT del residente (de que pago es) con sus botones', /Comprobante No\. RB-PAGO-7/.test(rp2.title) && rp2.status === 'Este pago todavía no tiene documento.' && rp2.emit === 'Emitir recibo SAT de este pago' && rp2.actions && rp2.last.includes(`Recibo No. ${saved.number}`) && rp2.last.includes('(pago No. RB-PAGO-1)') && /de prueba$/.test(rp2.last), JSON.stringify(rp2));
+        const out2 = await oikos(SAT_ACTIONS);
+        record('y esos botones son del ultimo recibo (no del pago nuevo)', out2.names[0] === `Recibo-${saved.number}.pdf` && out2.frames === 1, JSON.stringify(out2.names));
+        await oikos(`closeModal('modal-voucher-options')`);
+        await sleep(400);
+        // Solo con "Ver facturas" (sin "Emitir"): reimprime el ultimo, pero no ofrece emitir y la ventana del documento no muestra el formulario
+        await page.evaluate(`(() => { window.__realCanIssue = window.sisdelFel.canIssue; window.sisdelFel.canIssue = () => false; })()`);
+        await oikos(`reprintLastPayment('${WITH_NIT}')`);
+        await waitOikos(`!document.getElementById('voucher-fel-last').classList.contains('hidden')`, 'el ultimo recibo sin poder emitir');
+        const rp3 = await oikos(`({ emit: document.getElementById('btn-voucher-fel').classList.contains('hidden'), actions: !document.getElementById('voucher-fel-actions').classList.contains('hidden'), box: !document.getElementById('voucher-fel').classList.contains('hidden') })`);
+        record('sin el privilegio de emitir: se ve y reimprime el ultimo recibo, sin el boton de emitir', rp3.box && rp3.actions && rp3.emit, JSON.stringify(rp3));
+        await oikos(`closeModal('modal-voucher-options')`);
+        await sleep(400);
+        form = await openFel('rb-pago-7');
+        equal('y la ventana de un pago sin recibo no deja emitir', [form.view, /no puede emitirlo/.test(await oikos(`document.getElementById('fel-error').textContent`))], ['error', true]);
+        await closeFel();
+        form = await openFel('rb-pago-1');
+        equal('pero si abre el recibo ya certificado (para verlo y reimprimirlo)', form.view, 'done');
+        await closeFel();
+        await page.evaluate(`(() => { window.sisdelFel.canIssue = window.__realCanIssue; })()`);
+        await txRef.doc('rb-pago-7').delete();
 
         const usage = (await condo.collection('fel_uso').get()).docs.map((d) => d.data().pruebas);
         equal('en total se certificaron cinco documentos de prueba (ninguno repetido) y cuatro siguen vigentes', [usage, (await invoices.where('status', '==', 'certified').get()).size, (await invoices.get()).size], [[5], 4, 5]);

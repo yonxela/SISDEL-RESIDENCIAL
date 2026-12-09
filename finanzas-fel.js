@@ -38,6 +38,9 @@ const SisdelFinanzasFel = (() => {
     function start(condoId, opts = {}) {
         const fb = window.sisdelFirebase;
         const isMaster = opts.isMaster === true;
+        // Ver y reimprimir un documento ya certificado pide "Ver facturas y recibos" (las reglas); emitir, ademas "Emitir" (lo
+        // vuelve a pedir el servidor). Sin opts.canIssue, se emite como antes (el puente solo se abria con el privilegio de emitir)
+        const canIssue = opts.canIssue !== false;
         const condoRef = fb.db.collection('condominios').doc(condoId);
         const state = { config: null, ready: false, error: null };
         const listeners = new Set();
@@ -74,7 +77,8 @@ const SisdelFinanzasFel = (() => {
         async function docsOf(residentId) {
             if (residentId == null || residentId === '') return [];
             const snap = await condoRef.collection('facturas').where('residentId', '==', String(residentId)).limit(300).get();
-            return snap.docs.map((doc) => { const d = doc.data() || {}; return { id: doc.id, status: d.status || '', buyer: d.buyer || null, createdAt: d.createdAt || '' }; });
+            // Tambien lo necesario para reimprimir el ultimo (2026-12-09): tipo, numero, total, autorizacion y fechas
+            return snap.docs.map((doc) => { const d = doc.data() || {}; return { id: doc.id, status: d.status || '', buyer: d.buyer || null, createdAt: d.createdAt || '', docType: d.docType || '', number: d.number || '', serial: d.serial || '', total: d.total, authNumber: d.authNumber || '', env: d.env || '', issuedAt: d.issuedAt || '', certifiedAt: d.certifiedAt || '' }; });
         }
 
         // El logo del emisor se lee una vez (null = no tiene)
@@ -113,6 +117,7 @@ const SisdelFinanzasFel = (() => {
             live: () => !!(state.config && state.config.env === 'prod'),
             enabledDocs,
             usable,
+            canIssue: () => canIssue,
             get,
             docsOf,
             issue: (input) => call('felIssue', input),

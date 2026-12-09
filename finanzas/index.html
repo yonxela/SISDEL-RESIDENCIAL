@@ -2692,7 +2692,7 @@
             <div id="voucher-fel" class="hidden mt-5 pt-4 border-t border-slate-200 dark:border-slate-700">
                 <p class="text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-0.5">Documento de la SAT</p>
                 <p class="text-xs text-slate-500 dark:text-slate-400 mb-2" id="voucher-fel-status"></p>
-                <button type="button" id="btn-voucher-fel" onclick="openVoucherFel()" class="w-full px-4 py-2.5 rounded-lg text-sm font-semibold flex items-center justify-center gap-2 transition bg-slate-900 hover:bg-slate-700 text-white dark:bg-slate-100 dark:hover:bg-white dark:text-slate-900"><i class="fas fa-file-invoice"></i><span id="btn-voucher-fel-text">Emitir recibo de la SAT</span></button>
+                <button type="button" id="btn-voucher-fel" onclick="openVoucherFel()" class="w-full px-4 py-2.5 rounded-lg text-sm font-semibold flex items-center justify-center gap-2 transition bg-slate-900 hover:bg-slate-700 text-white dark:bg-slate-100 dark:hover:bg-white dark:text-slate-900"><i class="fas fa-file-invoice"></i><span id="btn-voucher-fel-text">Emitir recibo SAT</span></button>
             </div>
             <!-- SISDEL: el estado de cuenta del residente de este pago (ya lo incluye): las mismas cuatro salidas del boton
                  "Estado de cuenta" del Ingreso (ecQuick*). Solo en pagos de un residente que existe (openVoucherOptions) -->
@@ -13826,6 +13826,9 @@
             return { text, detail: '' };
         }
         function felCertified(found) { return !!(found && found.doc && found.doc.status === 'certified'); }
+        // SISDEL (pedido del usuario el 2026-12-08: "el boton deberia decir Recibo SAT ... para identificar que es ese y no el recibo
+        // interno"): los botones del documento de la SAT dicen "SAT" para no confundirlos con el comprobante de OIKOS
+        function felBtnDoc(found) { return found && found.doc && found.doc.docType === 'FACT' ? 'factura SAT' : 'recibo SAT'; }
         // El documento vigente de un pago: se recorren sus intentos y se salta cada uno anulado. Siempre se lee (lo pudieron anular
         // en Facturar); felFound solo guarda lo ultimo que se supo, para pintarlo mientras llega la lectura
         async function felFind(txId) {
@@ -13860,15 +13863,15 @@
             const label = document.getElementById('btn-voucher-fel-text');
             const paint = (found) => {
                 status.textContent = felStatusText(found);
-                label.textContent = felCertified(found) ? 'Ver el documento: PDF, imprimir o WhatsApp' : 'Emitir recibo de la SAT';
+                label.textContent = felCertified(found) ? 'Ver ' + felBtnDoc(found) + ': PDF, imprimir o WhatsApp' : 'Emitir recibo SAT';
             };
             if (felFound[tx.id]) paint(felFound[tx.id]);
-            else { status.textContent = 'Buscando si ya tiene documento...'; label.textContent = 'Recibo de la SAT'; }
+            else { status.textContent = 'Buscando si ya tiene documento...'; label.textContent = 'Recibo SAT'; }
             felFind(tx.id).then((found) => {
                 if (String(currentVoucherTxId) === String(tx.id)) paint(found);
             }).catch((error) => {
                 console.warn('fel: no se pudo buscar el documento del pago', error);
-                if (String(currentVoucherTxId) === String(tx.id)) { status.textContent = ''; label.textContent = 'Recibo de la SAT'; }
+                if (String(currentVoucherTxId) === String(tx.id)) { status.textContent = ''; label.textContent = 'Recibo SAT'; }
             });
         }
         function openVoucherFel() { if (currentVoucherTxId) openFel(currentVoucherTxId); }
@@ -13880,7 +13883,7 @@
                 <p class="text-xs uppercase text-slate-400 font-semibold mb-1.5"><i class="fas fa-file-invoice mr-1"></i> Documento de la SAT</p>
                 <div class="flex items-center justify-between gap-3 flex-wrap">
                     <p class="text-sm text-slate-700 dark:text-slate-200 flex-1 min-w-0" id="tx-fel-status">Buscando si ya tiene documento...</p>
-                    <button type="button" onclick="openFel('${id}')" class="px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 dark:bg-slate-800 dark:hover:bg-slate-700 dark:text-slate-100 dark:border-slate-600"><i class="fas fa-file-invoice"></i><span id="tx-fel-btn">Recibo de la SAT</span></button>
+                    <button type="button" onclick="openFel('${id}')" class="px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 dark:bg-slate-800 dark:hover:bg-slate-700 dark:text-slate-100 dark:border-slate-600"><i class="fas fa-file-invoice"></i><span id="tx-fel-btn">Recibo SAT</span></button>
                 </div>
             </div>`;
         }
@@ -13897,11 +13900,11 @@
                     // Un pago anulado no lleva documento: solo se avisa si quedo uno vigente ante la SAT
                     now.classList.toggle('hidden', !certified);
                     if (status) { status.textContent = 'Este pago está anulado, pero su documento sigue vigente ante la SAT (' + felStatusText(found) + '): anúlelo en Facturar.'; status.className = 'text-sm font-semibold text-rose-600 dark:text-rose-400 flex-1 min-w-0'; }
-                    if (label) label.textContent = 'Ver documento';
+                    if (label) label.textContent = 'Ver ' + felBtnDoc(found);
                     return;
                 }
                 if (status) status.textContent = felStatusText(found);
-                if (label) label.textContent = certified ? 'Ver documento' : 'Emitir recibo';
+                if (label) label.textContent = certified ? 'Ver ' + felBtnDoc(found) : 'Emitir recibo SAT';
             }).catch((error) => {
                 console.warn('fel: no se pudo buscar el documento del pago', error);
                 const status = document.getElementById('tx-fel-status');
@@ -14312,7 +14315,7 @@
             const button = document.getElementById('fel-submit');
             if (button) button.disabled = st.busy || !!check.problem;
             const label = document.getElementById('fel-submit-text');
-            if (label) label.textContent = st.busy ? 'Certificando...' : 'Emitir ' + felDocLabel(st.docType).toLowerCase();
+            if (label) label.textContent = st.busy ? 'Certificando...' : 'Emitir ' + felDocLabel(st.docType).toLowerCase() + ' SAT';
         }
         function felBuyerNote(text, bad) {
             const el = document.getElementById('fel-buyer-note');

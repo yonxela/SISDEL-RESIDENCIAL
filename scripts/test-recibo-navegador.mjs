@@ -157,12 +157,12 @@ async function run() {
         equal('el puente esta listo: conexion cargada, ambiente simulado y los tipos activos', await page.evaluate(`[window.sisdelFel.usable(), window.sisdelFel.live(), window.sisdelFel.envLabel(), window.sisdelFel.enabledDocs()]`), [true, false, 'Simulado', ['RECI', 'RDON']]);
         await oikos(`openVoucherOptions('rb-pago-1')`);
         await waitOikos(`/todavía no tiene/.test(document.getElementById('voucher-fel-status').textContent)`, 'el estado del documento en el comprobante');
-        equal('el comprobante del pago ofrece emitir el recibo', await oikos(`[document.getElementById('voucher-fel').classList.contains('hidden'), document.getElementById('voucher-fel-status').textContent, document.getElementById('btn-voucher-fel-text').textContent]`), [false, 'Este pago todavía no tiene documento.', 'Emitir recibo de la SAT']);
+        equal('el comprobante del pago ofrece emitir el recibo', await oikos(`[document.getElementById('voucher-fel').classList.contains('hidden'), document.getElementById('voucher-fel-status').textContent, document.getElementById('btn-voucher-fel-text').textContent]`), [false, 'Este pago todavía no tiene documento.', 'Emitir recibo SAT']);
         await oikos(`openVoucherFel()`);
         await waitOikos(`felState && felState.view === 'form'`, 'el formulario del documento');
         await waitOikos(`/CONTRIBUYENTE DE PRUEBA/.test(document.getElementById('fel-name').value)`, 'el nombre del NIT segun la SAT');
         let form = await oikos(FORM);
-        equal('Recibo por defecto; el cajero puede cambiar a Recibo por donacion (la factura no esta activa)', [form.docType, form.types, form.submit], ['RECI', ['Recibo', 'Recibo por donación'], 'Emitir recibo']);
+        equal('Recibo por defecto; el cajero puede cambiar a Recibo por donacion (la factura no esta activa)', [form.docType, form.types, form.submit], ['RECI', ['Recibo', 'Recibo por donación'], 'Emitir recibo SAT']);
         equal('el receptor sale de la ficha: su NIT, con el nombre que tiene en la SAT y su direccion', [form.kind, form.taxId, form.name, form.address], ['NIT', NIT, `CONTRIBUYENTE DE PRUEBA ${NIT}`, '1a calle 2-3 zona 1']);
         equal('las lineas: las cuotas por mes en una sola y la mora como "Gastos administrativos"', form.lines, expectedLines);
         record('como el recibo de La Perla: "Cuota de mantenimiento y agua - <mes> a <mes>" por 3 y sin nombrar la mora', expectedLines.length === 2 && /^Cuota de mantenimiento y agua - \S+( \d{4})? a \S+ \d{4}$/.test(expectedLines[0][0]) && expectedLines[0][1] === 3 && expectedLines[0][2] === 380 && expectedLines[1][0] === 'Gastos administrativos' && form.lines.every((l) => !/mora/i.test(l[0])), JSON.stringify(expectedLines));
@@ -275,7 +275,7 @@ async function run() {
         console.log('\nUn pago, un documento');
         await closeFel();
         await waitOikos(`/^Recibo No\\. /.test(document.getElementById('voucher-fel-status').textContent)`, 'el comprobante con su recibo');
-        equal('el comprobante ya dice que recibo tiene y ofrece verlo', await oikos(`[document.getElementById('voucher-fel-status').textContent, document.getElementById('btn-voucher-fel-text').textContent]`), [`Recibo No. ${saved.number} · ${money(PAID)} · de prueba`, 'Ver el documento: PDF, imprimir o WhatsApp']);
+        equal('el comprobante ya dice que recibo tiene y ofrece verlo', await oikos(`[document.getElementById('voucher-fel-status').textContent, document.getElementById('btn-voucher-fel-text').textContent]`), [`Recibo No. ${saved.number} · ${money(PAID)} · de prueba`, 'Ver recibo SAT: PDF, imprimir o WhatsApp']);
         await oikos(`closeModal('modal-voucher-options')`);
         await sleep(400);
         form = await openFel('rb-pago-1');
@@ -286,7 +286,7 @@ async function run() {
         await closeFel();
         await oikos(`openTxDetail('rb-pago-1')`);
         await waitOikos(`/^Recibo No\\. /.test((document.getElementById('tx-fel-status') || {}).textContent || '')`, 'el detalle del pago con su recibo');
-        equal('el detalle del movimiento tambien lo muestra', await oikos(`[document.getElementById('tx-fel-status').textContent, document.getElementById('tx-fel-btn').textContent]`), [`Recibo No. ${saved.number} · ${money(PAID)} · de prueba`, 'Ver documento']);
+        equal('el detalle del movimiento tambien lo muestra', await oikos(`[document.getElementById('tx-fel-status').textContent, document.getElementById('tx-fel-btn').textContent]`), [`Recibo No. ${saved.number} · ${money(PAID)} · de prueba`, 'Ver recibo SAT']);
         await oikos(`closeModal('modal-tx-detail')`);
         await sleep(400);
 
@@ -310,7 +310,7 @@ async function run() {
         equal('con el DPI (y su nombre) ya se puede', [form.kind, form.buyerWarn, form.disabled, form.name], ['CUI', '', false, 'Vecino Sin Datos']);
         await oikos(`felSetDocType('RDON')`);
         form = await oikos(FORM);
-        equal('y se puede cambiar a Recibo por donacion sin perder lo escrito', [form.docType, form.submit, form.taxId, form.kind], ['RDON', 'Emitir recibo por donación', '1234 56789 0123', 'CUI']);
+        equal('y se puede cambiar a Recibo por donacion sin perder lo escrito', [form.docType, form.submit, form.taxId, form.kind], ['RDON', 'Emitir recibo por donación SAT', '1234 56789 0123', 'CUI']);
         const askedBig = await submit();
         await waitOikos(`felState && felState.view === 'done'`, 'el recibo por donacion certificado');
         const big = (await invoices.doc('recibo_rb-pago-2').get()).data() || {};

@@ -40,7 +40,7 @@ function load({ ios = false } = {}) {
     const context = {
         window: { AudioContext: FakeContext, addEventListener() {} },
         document: {
-            hidden: false, addEventListener() {},
+            hidden: false, addEventListener(ev, fn) { (counts.touch = counts.touch || {})[ev] = fn; },
             createElement: () => { counts.keepers++; const a = { paused: true, loop: false, src: '', setAttribute() {}, removeAttribute(k) { a[k] = ''; }, load() { counts.keeperLoads = (counts.keeperLoads || 0) + 1; }, pause() { a.paused = true; }, play() { counts.keeperPlays++; const ok = env.gesture || counts.keeperUnlocked; a.paused = !ok; if (ok) counts.keeperUnlocked = true; return ok ? Promise.resolve() : Promise.reject(new Error('sin toque')); } }; counts.keeper = a; return a; }
         },
         navigator: ios ? { userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) CriOS/131.0', audioSession: { type: 'auto' } } : {},
@@ -168,6 +168,24 @@ console.log('Sirena: en el iPhone suena aunque este en silencio (2026-11-25)');
     desk.env.gesture = true;
     desk.S.wake();
     equal('en una computadora no hace falta el audio casi mudo', desk.counts.keepers, 0);
+}
+
+console.log('Sirena: no hace nada en una pagina que no la arma (OIKOS de quien no recibe alertas, 2026-12-09)');
+{
+    const { S, counts, env } = load({ ios: true });
+    env.gesture = true;
+    counts.touch.touchstart(); counts.touch.pointerdown();
+    await tick();
+    equal('sin arm(), tocar la pagina no abre el audio ni el audio mudo del iPhone', [counts.contexts, counts.keepers, S.ready()], [0, 0, false]);
+    S.arm(); // panico-alertas.js, solo a quien tiene los privilegios de panico
+    await tick();
+    equal('armada, despierta como siempre', [counts.contexts, S.ready()], [1, true]);
+    const b = load({ ios: true });
+    b.env.gesture = true;
+    b.S.start(); // una pagina que la usa directo (panico.html, garita.html)
+    await tick();
+    equal('usarla directo (start, wake, test) tambien la arma', [b.counts.contexts, b.S.playing()], [1, true]);
+    b.S.stop();
 }
 
 console.log('Microfono del vecino en el iPhone con la sirena cargada (QR de panico, 2026-11-25)');

@@ -94,7 +94,13 @@ const SisdelSirena = (() => {
         } catch { /* sin la API */ }
         unlockKeeper();
     }
-    function wake() {
+    // Solo en las paginas que la usan (pedido del usuario el 2026-12-09, con el usuario de oficina GENGLY, que no recibe alertas):
+    // OIKOS carga la sirena para todos, pero solo la arma panico-alertas.js (arm) a quien tiene los privilegios de panico. Antes,
+    // con cualquier toque, a cualquiera le abria el audio y en el iPhone le dejaba sonando el audio mudo. Ahora el toque solo la
+    // despierta si la pagina ya la armo (arm) o la uso (wake, start, test, beep)
+    let armed = false;
+    function wake() { armed = true; wakeNow(); }
+    function wakeNow() {
         try {
             playbackSession();
             if (!ctx) {
@@ -105,7 +111,7 @@ const SisdelSirena = (() => {
             else notify();
         } catch { /* sin audio */ }
     }
-    ['pointerdown', 'keydown', 'touchstart'].forEach((ev) => document.addEventListener(ev, wake, { capture: true, passive: true }));
+    ['pointerdown', 'keydown', 'touchstart'].forEach((ev) => document.addEventListener(ev, () => { if (armed) wakeNow(); }, { capture: true, passive: true }));
     // Que quede ENCENDIDA (pedido del usuario el 2026-11-25): si el equipo suspende el audio (llamada, pantalla, otra app, la
     // computadora se durmio), al volver se reanuda solo; y cada 4 s se revisa, una vez que la pagina ya recibio un toque (despues
     // de eso el navegador deja reanudar sin otro toque)

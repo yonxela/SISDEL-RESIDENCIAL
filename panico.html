@@ -185,7 +185,7 @@
 
     <!-- Sin el SDK de Firebase: el servidor se llama con fetch (panico-qr.js) para que la pagina abra rapido en una emergencia -->
     <script src="rondas-core.js?v=20261125a"></script>
-    <script src="sirena.js?v=20261209a"></script>
+    <script src="sirena.js?v=20261209b"></script>
     <script src="audio-panico.js?v=20261125s"></script>
     <script src="gps-ayuda.js?v=20261120a"></script>
     <script src="panico-boton.js?v=20261120b"></script>
@@ -195,6 +195,8 @@
         (() => {
             const Q = SisdelPanicoQr;
             const $ = (id) => document.getElementById(id);
+            // La sirena de la casa (otro de la casa pide ayuda) despierta con cualquier toque de esta pagina (sirena.js solo lo hace armada)
+            SisdelSirena.arm();
             // El icono del boton de panico, el mismo de la tarjeta (un SVG fijo del propio sistema, sin datos de la base)
             $('pqLogo').appendChild(new DOMParser().parseFromString(Q.panicIconSvg(56), 'image/svg+xml').documentElement);
             try { if (localStorage.getItem('sisdel_theme') === 'light') document.body.classList.add('light-mode'); } catch (e) { /* sin almacenamiento */ }

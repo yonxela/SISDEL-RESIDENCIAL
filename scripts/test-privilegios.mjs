@@ -348,7 +348,11 @@ equal('un guardia sin garita ni rondas no tiene a donde ir', P.landing('policia'
 equal('las paginas de un admin empiezan por la suya', P.pagesFor('admin', {})[0].page, 'admin.html');
 equal('un vecino solo tiene su panel', P.pagesFor('vecino', {}).map((p) => p.page), ['vecino.html']);
 equal('un vecino con privilegios extra sigue empezando por su panel', P.pagesFor('vecino', { 'garita.operar': true }).map((p) => p.page), ['vecino.html', 'garita.html']);
-equal('quien tiene privilegios de varias paginas las ve todas (admin)', P.pagesFor('admin', {}).map((p) => p.page), ['admin.html', 'garita.html', 'finanzas.html', 'rondin/']);
+equal('quien tiene privilegios de varias paginas las ve todas (admin; Facturar desde el 2026-12-09)', P.pagesFor('admin', {}).map((p) => p.page), ['admin.html', 'garita.html', 'finanzas.html', 'facturar.html', 'rondin/']);
+// Ver y reimprimir recibos SAT (pedido del usuario el 2026-12-09): el administrador trae la facturacion; los demas roles no
+equal('el administrador trae Ver facturas (y por eso emitir y anular), los demas roles no', [P.has('admin', {}, 'facturas.ver'), P.has('admin', {}, 'facturas.emitir'), P.has('admin', {}, 'facturas.anular'), P.has('operador', {}, 'facturas.ver'), P.has('auditor', {}, 'facturas.ver'), P.has('policia', {}, 'facturas.ver'), P.has('admin', { 'facturas.emitir': false }, 'facturas.emitir')], [true, true, true, false, false, false, false]);
+yes('las reglas dejan leer los documentos de la SAT al administrador por su rol', /function pFacturasVer\(c\) \{ return can\(c, 'facturas\.ver', \['admin'\]\); \}/.test(read('firestore.rules')));
+yes('el boton Facturar solo sale con la conexion a Digifact cargada (admin, auditor, garita y vecino)', ['admin.html', 'auditor.html', 'garita.html', 'vecino.html'].every((f) => read(f).includes("SISDEL.pruneUnavailablePanels('panelLinks');")) && /function pruneUnavailablePanels\(container\)/.test(read('sisdel-core.js')) && /collection\('fel_config'\)\.doc\('emisor'\)\.get\(\)/.test(read('sisdel-core.js')) && /felAvailable, pruneUnavailablePanels,/.test(read('sisdel-core.js')));
 
 // ───────── Plantillas ─────────
 console.log('\nPlantillas del sistema');
@@ -1661,9 +1665,9 @@ console.log('\nRecordatorios por WhatsApp a todos (servidor)');
             && /try \{ await felRunDocAction\(doc, st\.resident, act, felDoneMessage, st\.pdfBase64\); \}/.test(oikos)
             && /docType: d\.docType \|\| '', number: d\.number \|\| ''/.test(bridge) && /finanzas-fel\.js\?v=20261209a/.test(finHtml));
         yes('Reimprimir el ultimo recibo SAT: ver y reimprimir solo piden el puente (Ver facturas); sin "Emitir" no se ofrece emitir y la ventana no muestra el formulario',
-            /function felReadable\(\) \{ return !!\(felApi\(\) && typeof SisdelRecibo !== 'undefined'\); \}/.test(oikos) && /const show = felReadable\(\) && felEligible\(tx\);/.test(oikos)
+            /function felReadable\(\) \{ const api = felApi\(\); return !!\(api && typeof SisdelRecibo !== 'undefined' && api\.state && api\.state\.config && api\.state\.config\.configured\); \}/.test(oikos) && /const show = felReadable\(\) && felEligible\(tx\);/.test(oikos)
             && /emitBtn\.classList\.toggle\('hidden', !felUsable\(\)\);/.test(oikos) && /if \(!felReadable\(\) \|\| !felCash\(tx\)\) return;/.test(oikos)
-            && /if \(!felUsable\(\)\) \{ st\.view = 'error'; st\.message = 'Este pago todavía no tiene recibo SAT y su usuario no puede emitirlo/.test(oikos)
+            && /if \(!felUsable\(\)\) \{ st\.view = 'error'; st\.message = 'Este pago todavía no tiene recibo SAT\.' \+ felNoEmitText\(\);/.test(oikos) && /Su usuario no puede emitirlo: lo emite quien tenga «Emitir facturas y recibos»/.test(oikos)
             && /todavía no tiene recibos SAT anteriores\./.test(oikos) && !/if \(!felUsable\(\)\) box\.classList\.add\('hidden'\)/.test(oikos));
         yes('Documento de la SAT desde el pago: Recibo por defecto, desde Q2,500 pide el NIT, el total es el del pago, un pago = un documento y nada se emite sin pulsar Emitir y aceptar',
             /st\.docType = types\.indexOf\('RECI'\) >= 0 \? 'RECI' : types\[0\];/.test(felSrc)

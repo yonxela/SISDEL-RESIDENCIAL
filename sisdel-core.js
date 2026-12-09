@@ -154,6 +154,30 @@ const SISDEL = (() => {
         return PRIV.pagesFor(session.role, session.privilegios).filter((p) => p.page !== currentPage && (p.page !== 'vecino.html' || session.role === ROLES.VECINO));
     }
 
+    // SISDEL (2026-12-09): el administrador trae "Ver facturas y recibos" en todos los condominios, pero Facturar solo sirve con la
+    // conexion a Digifact cargada (la carga el Master). Sin ella, el boton Facturar no se muestra (pruneUnavailablePanels). Se lee
+    // una vez por sesion; si no se puede leer, el boton se deja (la pagina dice lo que pasa)
+    let felAvailableCache = null;
+    function felAvailable() {
+        const condo = sessionCondoId();
+        if (!condo) return Promise.resolve(false);
+        if (!felAvailableCache || felAvailableCache.condo !== condo) {
+            felAvailableCache = {
+                condo,
+                promise: db().collection(COL.condos).doc(condo).collection('fel_config').doc('emisor').get()
+                    .then((snap) => { const d = snap.exists ? snap.data() : null; return !!(d && d.configured); })
+                    .catch(() => true)
+            };
+        }
+        return felAvailableCache.promise;
+    }
+    function pruneUnavailablePanels(container) {
+        const box = typeof container === 'string' ? document.getElementById(container) : container;
+        const link = box && box.querySelector('a[href="facturar.html"]');
+        if (!link) return Promise.resolve();
+        return felAvailable().then((ok) => { if (!ok) link.remove(); });
+    }
+
     // Ubica un documento por id. El master no tiene condominio fijo: se busca en todos
     async function findRef(kind, id) {
         if (!id) return null;
@@ -1340,7 +1364,7 @@ const SISDEL = (() => {
     return {
         ROLES, PAYMENT_STATUS, VISIT_STATUS,
         getCondominios, getCondominio, createCondominio, updateCondominio, deactivateCondominio, activateCondominio, deleteCondominio, renameCondominio, renameAdmin, toggleCondoSetting,
-        PRIV, can, canAny, effectivePrivileges, homePage, otherPanels, bindExitButton, refreshAccess,
+        PRIV, can, canAny, effectivePrivileges, homePage, otherPanels, felAvailable, pruneUnavailablePanels, bindExitButton, refreshAccess,
         setUserAccess, getPrivilegeTemplates, savePrivilegeTemplate, deletePrivilegeTemplate,
         getUsers, getUserByCode, getUserById, createUser, updateUser, deleteUser, hasFinanceMovements, getUsersByPaymentStatus, generateAccessCode, isValidCodeFormat,
         getFinanceResident, getFinanceResidents, saveFinanceResident, ownerGroupOf,

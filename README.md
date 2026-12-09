@@ -271,7 +271,7 @@ Dónde se usa: en `admin.html`, botón **Configuración** (`admin.html#configura
 
 | Privilegio | Qué permite | Por defecto | Garantía |
 | --- | --- | --- | --- |
-| `facturas.ver` | Abrir Facturación y ver el historial **(sensible)**. La página Facturar: los documentos electrónicos emitidos por el condominio (facturas y recibos certificados ante la SAT), su PDF y el contador del mes. Solo sirve en un condominio con la conexión a Digifact configurada. | ninguno | Reglas |
+| `facturas.ver` | Abrir Facturación y ver el historial **(sensible)**. La página Facturar: los documentos electrónicos emitidos por el condominio (facturas y recibos certificados ante la SAT), su PDF y el contador del mes. Solo sirve en un condominio con la conexión a Digifact configurada. El administrador lo trae; a los demás se les marca. | `admin` | Reglas |
 | `facturas.emitir` | Emitir facturas y recibos **(sensible)**. Certificar un documento ante la SAT con el NIT del condominio y buscar el nombre de un NIT. Cada documento emitido tiene validez fiscal. | los de su paraguas | Reglas |
 | `facturas.anular` | Anular facturas y recibos **(sensible)**. Anular ante la SAT un documento ya certificado, con su motivo. No se deshace. | los de su paraguas | Reglas |
 

@@ -188,7 +188,7 @@ service cloud.firestore {
     function pReportesPanicoQr(c) { return pReportesVer(c) && childOk(c, 'reportes.panico_qr'); }
     function pReportesPanicoEntrega(c) { return pReportesPanicoQr(c) && childAuto(c, 'reportes.panico_entrega', ['admin']); }
     // Facturación electrónica (FEL)
-    function pFacturasVer(c) { return can(c, 'facturas.ver', []); }
+    function pFacturasVer(c) { return can(c, 'facturas.ver', ['admin']); }
     function pFacturasEmitir(c) { return pFacturasVer(c) && childOk(c, 'facturas.emitir'); }
     function pFacturasAnular(c) { return pFacturasVer(c) && childOk(c, 'facturas.anular'); }
     // Privilegios de gerente

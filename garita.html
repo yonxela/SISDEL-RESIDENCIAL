@@ -439,10 +439,10 @@
     <script src="https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/12.19.0/firebase-functions-compat.js"></script>
     <script src="firebase-client.js?v=20260929"></script>
-    <script src="privilegios.js?v=20261208a"></script>
+    <script src="privilegios.js?v=20261209a"></script>
     <script src="accesos.js?v=20261123c"></script>
     <script src="lector-codigos.js?v=20261202a"></script>
-    <script src="sisdel-core.js?v=20261208a"></script>
+    <script src="sisdel-core.js?v=20261209a"></script>
     <script src="rondas-core.js?v=20261125a"></script>
     <script src="sirena.js?v=20261209b"></script>
     <script src="audio-panico.js?v=20261125s"></script>
@@ -491,6 +491,7 @@
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${PANEL_ICONS[p.page] || ''}</svg>
                     ${p.label}
                 </a>`).join('');
+            SISDEL.pruneUnavailablePanels('panelLinks');   // Facturar solo con la conexion a Digifact (2026-12-09)
             // Cada accion de la garita es un privilegio (garita.*): se oculta lo que este usuario no puede usar
             const seesCamera = SISDEL.can('garita.camara');
             const g = {

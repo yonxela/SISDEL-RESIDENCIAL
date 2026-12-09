@@ -317,12 +317,14 @@
             ]
         },
         // ── Facturacion electronica FEL (SAT) con Digifact: facturar.html ──
-        // Ningun rol la trae: el Master la marca a los usuarios del condominio que contrata el servicio (la conexion con
-        // Digifact tambien la carga solo el Master). Emitir y anular los exige el servidor (functions/src/fel); el historial,
-        // las reglas. Quien recibe el paraguas puede emitir y anular salvo que se le quiten.
+        // Desde el 2026-12-09 la trae el ADMINISTRADOR (pedido del usuario: "estoy entrando como administrador principal, si me
+        // tiene que permitir ver y reimprimir recibos de SAT"); a los demas usuarios la marca el Master o el administrador. La
+        // conexion con Digifact la carga solo el Master: sin ella no se emite nada y las paginas no muestran Facturar ni el recibo
+        // SAT. Emitir y anular los exige el servidor (functions/src/fel); el historial, las reglas. Quien recibe el paraguas puede
+        // emitir y anular salvo que se le quiten.
         {
             id: 'facturacion', title: 'Facturación electrónica (FEL)', items: [
-                { key: 'facturas.ver', sub: 'Acceso', label: 'Abrir Facturación y ver el historial', description: 'La página Facturar: los documentos electrónicos emitidos por el condominio (facturas y recibos certificados ante la SAT), su PDF y el contador del mes. Solo sirve en un condominio con la conexión a Digifact configurada.', roles: [], sensitive: true, enforce: 'reglas' },
+                { key: 'facturas.ver', sub: 'Acceso', label: 'Abrir Facturación y ver el historial', description: 'La página Facturar: los documentos electrónicos emitidos por el condominio (facturas y recibos certificados ante la SAT), su PDF y el contador del mes. Solo sirve en un condominio con la conexión a Digifact configurada. El administrador lo trae; a los demás se les marca.', roles: ['admin'], sensitive: true, enforce: 'reglas' },
                 { key: 'facturas.emitir', sub: 'Documentos', parent: 'facturas.ver', label: 'Emitir facturas y recibos', description: 'Certificar un documento ante la SAT con el NIT del condominio y buscar el nombre de un NIT. Cada documento emitido tiene validez fiscal.', sensitive: true, enforce: 'reglas' },
                 { key: 'facturas.anular', sub: 'Documentos', parent: 'facturas.ver', label: 'Anular facturas y recibos', description: 'Anular ante la SAT un documento ya certificado, con su motivo. No se deshace.', sensitive: true, enforce: 'reglas' }
             ]

@@ -295,8 +295,8 @@
     <script src="https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/12.19.0/firebase-functions-compat.js"></script>
     <script src="firebase-client.js?v=20260929"></script>
-    <script src="privilegios.js?v=20261208a"></script>
-    <script src="sisdel-core.js?v=20261208a"></script>
+    <script src="privilegios.js?v=20261209a"></script>
+    <script src="sisdel-core.js?v=20261209a"></script>
     <script src="sisdel-busqueda.js?v=20261115a"></script>
     <script src="reportes-export.js?v=20261115a"></script>
     <script>
@@ -326,6 +326,7 @@
             const firstView = Object.keys(VIEW_ALLOWED).find((v) => VIEW_ALLOWED[v]) || null;
             document.getElementById('panelLinks').innerHTML = SISDEL.otherPanels('auditor.html').map((p) => `
                 <a class="btn btn-ghost btn-sm" href="${p.page}" title="${p.label}" style="border:1px solid var(--border-strong);">${p.label}</a>`).join('');
+            SISDEL.pruneUnavailablePanels('panelLinks');   // Facturar solo con la conexion a Digifact (2026-12-09)
 
             const condoId = session.condominioId;
             const condoName = session.condominioName || '';

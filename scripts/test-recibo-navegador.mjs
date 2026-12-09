@@ -132,6 +132,8 @@ async function run() {
         const closeFel = async () => { await oikos(`closeFel()`); await sleep(450); };
 
         console.log('\nSin el privilegio de emitir no aparece nada');
+        // Desde el 2026-12-09 el administrador trae "Ver facturas" por su rol: para probar sin el privilegio se le quita
+        await adminDoc.update({ privilegios: { ...previousPrivileges, 'facturas.ver': false } });
         await page.login(BASE, CODE);
         await openFinance();
         equal('la pagina no arranca el puente con Digifact', await page.evaluate(`window.sisdelFel`), null);
@@ -139,8 +141,8 @@ async function run() {
         equal('ni el comprobante ni el detalle del pago ofrecen el documento, y la ventana no abre', hiddenAll, [true, true, null, true]);
         await sleep(500);
 
-        console.log('\nCon el privilegio: el recibo del pago que cubrio tres cuotas y su mora');
-        await adminDoc.update({ privilegios: { ...previousPrivileges, 'facturas.ver': true, 'facturas.emitir': true } });
+        console.log('\nEl administrador, sin nada marcado (lo trae su rol): el recibo del pago que cubrio tres cuotas y su mora');
+        await adminDoc.update({ privilegios: { ...previousPrivileges } });
         // Antes de salir de cada pagina se espera a que termine de guardar (ver page.settle: el emulador se traba si no)
         await page.settle();
         await page.goto(`${BASE}/admin.html`);

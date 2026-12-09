@@ -456,8 +456,8 @@
     <script src="https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/12.19.0/firebase-functions-compat.js"></script>
     <script src="firebase-client.js?v=20260929"></script>
-    <script src="privilegios.js?v=20261208a"></script>
-    <script src="sisdel-core.js?v=20261208a"></script>
+    <script src="privilegios.js?v=20261209a"></script>
+    <script src="sisdel-core.js?v=20261209a"></script>
     <script src="sisdel-actualizaciones.js?v=20261123a"></script>
     <script src="rondas-core.js?v=20261125a"></script>
     <script src="audio-panico.js?v=20261125s"></script>
@@ -768,6 +768,7 @@
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${PANEL_ICONS[p.page] || ''}</svg>
                     ${p.label}
                 </a>`).join('');
+            SISDEL.pruneUnavailablePanels('panelLinks');   // Facturar solo con la conexion a Digifact (2026-12-09)
 
             // --- Boton de panico ---
             SisdelRondas.init(session);

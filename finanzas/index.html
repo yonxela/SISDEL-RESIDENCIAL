@@ -14165,7 +14165,16 @@
         // Emitir: la conexion cargada y el privilegio "Emitir" (canIssue). Ver y reimprimir un documento ya certificado: solo el puente,
         // que existe con "Ver facturas y recibos" (finanzas.html, 2026-12-09)
         function felUsable() { const api = felApi(); return !!(api && typeof SisdelRecibo !== 'undefined' && api.usable() && (typeof api.canIssue !== 'function' || api.canIssue())); }
-        function felReadable() { return !!(felApi() && typeof SisdelRecibo !== 'undefined'); }
+        // Desde el 2026-12-09 el administrador trae "Ver facturas" en todos los condominios: lo de la SAT solo se muestra donde el Master
+        // cargo la conexion con Digifact (aunque despues la haya desactivado: sus documentos se siguen viendo)
+        function felReadable() { const api = felApi(); return !!(api && typeof SisdelRecibo !== 'undefined' && api.state && api.state.config && api.state.config.configured); }
+        // Por que no se puede emitir (vacio si se puede)
+        function felNoEmitText() {
+            const api = felApi();
+            if (felUsable()) return '';
+            if (api && typeof api.canIssue === 'function' && !api.canIssue()) return ' Su usuario no puede emitirlo: lo emite quien tenga «Emitir facturas y recibos».';
+            return ' La facturación electrónica del condominio no está activa: pídale a SISDEL que la active.';
+        }
         // Solo un pago en dinero tiene documento (no el saldo a favor inicial ni una actualizacion de saldo)
         function felCash(tx) { return !!tx && tx.type === 'income' && isCashTx(tx) && parseFloat(tx.amount) > 0; }
         function felEligible(tx) { return felCash(tx) && !tx.deleted; }
@@ -14217,6 +14226,12 @@
             if (!box) return;
             voucherFelDoc = null;
             felVoucherMessage('');
+            // La conexion con Digifact llega un momento despues de abrir: cuando llega, se vuelve a pintar (sin ella no se sabe si el
+            // condominio tiene facturacion electronica)
+            const api = felApi();
+            if (api && api.state && !api.state.ready && typeof api.onChange === 'function') {
+                const off = api.onChange(() => { off(); if (String(currentVoucherTxId) === String(tx.id)) paintVoucherFel(tx); });
+            }
             const show = felReadable() && felEligible(tx);
             box.classList.toggle('hidden', !show);
             if (!show) return;
@@ -14247,7 +14262,7 @@
                 // Emitir solo con el privilegio; sin el, el boton no sale (ver basta para reimprimir el ultimo). La seccion se ve
                 // siempre, con un aviso, para que se sepa por que no hay botones (pedido del usuario el 2026-12-09: "no veo recibo SAT")
                 const canEmit = felUsable();
-                const noEmit = canEmit ? '' : ' Su usuario no puede emitirlo: lo emite quien tenga «Emitir facturas y recibos».';
+                const noEmit = felNoEmitText();
                 status.textContent = canEmit ? felStatusText(found) : 'Este pago todavía no tiene recibo SAT.' + noEmit;
                 emitBtn.classList.toggle('hidden', !canEmit);
                 label.textContent = 'Emitir recibo SAT de este pago';
@@ -14272,11 +14287,6 @@
                     last.className = 'text-xs text-rose-600 dark:text-rose-400 mb-2';
                 });
             };
-            // La conexion con Digifact llega un momento despues de abrir: cuando llega, se vuelve a pintar (el boton de emitir la necesita)
-            const api = felApi();
-            if (api && api.state && !api.state.ready && typeof api.onChange === 'function') {
-                const off = api.onChange(() => { off(); if (String(currentVoucherTxId) === String(tx.id)) paintVoucherFel(tx); });
-            }
             if (felFound[tx.id]) paint(felFound[tx.id]);
             else { status.textContent = 'Buscando si ya tiene recibo SAT...'; label.textContent = 'Recibo SAT'; setActions(null); last.classList.add('hidden'); emitBtn.classList.toggle('hidden', !felUsable()); }
             felFind(tx.id).then((found) => {
@@ -14411,7 +14421,7 @@
             if (doc && doc.status === 'certified') { st.view = 'done'; felPaint(); return; }
             if (st.tx.deleted) { st.view = 'error'; st.message = 'Este pago está anulado: no se le emite documento.'; st.final = true; felPaint(); return; }
             // Sin el privilegio de emitir solo se ven y reimprimen los documentos ya certificados (2026-12-09)
-            if (!felUsable()) { st.view = 'error'; st.message = 'Este pago todavía no tiene recibo SAT y su usuario no puede emitirlo (privilegio «Emitir facturas y recibos»).'; st.final = true; felPaint(); return; }
+            if (!felUsable()) { st.view = 'error'; st.message = 'Este pago todavía no tiene recibo SAT.' + felNoEmitText(); st.final = true; felPaint(); return; }
             if (doc && doc.status === 'processing' && Date.now() - Date.parse(doc.createdAt) < FEL_PROCESSING_MS) { st.view = 'processing'; felPaint(); return; }
             felStartForm();
         }

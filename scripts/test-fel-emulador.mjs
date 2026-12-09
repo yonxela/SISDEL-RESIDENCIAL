@@ -102,7 +102,17 @@ await fails('el administrador no sube el logo', () => boss.call('felSaveLogo', {
 equal('el Master sube el logo del emisor', await master.call('felSaveLogo', { condominioId: A, logo: LOGO }), { ok: true });
 await fails('un logo que no es PNG se rechaza', () => master.call('felSaveLogo', { condominioId: A, logo: { ...LOGO, data: 'data:image/svg+xml;base64,PHN2Zz4=' } }), 'invalid-argument');
 
-console.log('\nSin el privilegio (ningun rol lo trae)');
+console.log('\nEl administrador lo trae por su rol (desde el 2026-12-09)');
+await setPrivileges({ ...previous });
+{
+    const pub = (await getDoc(doc(boss.db, `condominios/${A}/fel_config/emisor`))).data();
+    equal('sin nada marcado, el administrador lee la configuracion publica', [pub.taxId, 'password' in pub], [SELLER, false]);
+    await allowed('y el historial', () => getDocs(collection(boss.db, `condominios/${A}/facturas`)));
+    equal('y busca un NIT (puede emitir)', (await boss.call('felLookupNit', { nit: BUYER })).ok, true);
+}
+
+console.log('\nSin el privilegio (el Master se lo quita)');
+await withFel({ 'facturas.ver': false });
 await fails('el administrador no lee la configuracion', () => getDoc(doc(boss.db, `condominios/${A}/fel_config/emisor`)), 'permission-denied');
 await fails('ni el historial', () => getDocs(collection(boss.db, `condominios/${A}/facturas`)), 'permission-denied');
 await fails('ni emite', () => boss.call('felIssue', recibo('emu-solicitud-01')), 'permission-denied');

@@ -64,7 +64,7 @@ async function cleanup() {
     await db.recursiveDelete(condo.collection('fel_uso'));
     await db.doc(`_privado/fel/emisores/${CONDO}`).delete();
     for (const bucket of ['fel_emitir', 'fel_nit']) await db.recursiveDelete(db.collection(`_privado/rate/${bucket}`));
-    for (const id of fees.map((f) => f.id).concat(Object.values(PAYS).map((p) => p.id), ['rb-pago-7'])) await txRef.doc(id).delete();
+    for (const id of fees.map((f) => f.id).concat(Object.values(PAYS).map((p) => p.id), ['rb-pago-7', 'rb-pago-8'])) await txRef.doc(id).delete();
     for (const id of [WITH_NIT, NO_ID]) { await usersRef.doc(id).delete(); await condo.collection('finanzas_residentes').doc(id).delete(); }
     // Si una corrida anterior se corto, quita lo que haya dejado en el administrador de prueba
     const left = { ...(((await adminDoc.get()).data() || {}).privilegios || {}) };
@@ -457,6 +457,22 @@ async function run() {
         record('sin el privilegio de emitir: se ve y reimprime el ultimo recibo, sin el boton de emitir', rp3.box && rp3.actions && rp3.emit, JSON.stringify(rp3));
         await oikos(`closeModal('modal-voucher-options')`);
         await sleep(400);
+        // Sin nada que reimprimir, la seccion igual se ve y dice por que no hay botones (pedido del usuario el 2026-12-09: "no veo recibo SAT")
+        const nowAna = new Date().toISOString();
+        await txRef.doc('rb-pago-8').set(payment('rb-pago-8', 'u-ana', 75, { date: nowAna, created_at: nowAna, updated_at: nowAna }));
+        await waitOikos(`!!Store.getRaw('transactions').find((t) => t.id === 'rb-pago-8')`, 'que llegue el pago de Ana', 30000);
+        await oikos(`reprintLastPayment('u-ana')`);
+        await waitOikos(`/recibos SAT anteriores/.test(document.getElementById('voucher-fel-last').textContent)`, 'el aviso de que no tiene recibos');
+        const rp4 = await oikos(`({ box: !document.getElementById('voucher-fel').classList.contains('hidden'), status: document.getElementById('voucher-fel-status').textContent, last: document.getElementById('voucher-fel-last').textContent, lastShown: !document.getElementById('voucher-fel-last').classList.contains('hidden'), actions: !document.getElementById('voucher-fel-actions').classList.contains('hidden'), emit: !document.getElementById('btn-voucher-fel').classList.contains('hidden') })`);
+        record('un residente sin recibos y un usuario que no emite: la seccion se ve y lo dice (sin botones)', rp4.box && /^Este pago todavía no tiene recibo SAT\. Su usuario no puede emitirlo/.test(rp4.status) && rp4.lastShown && /todavía no tiene recibos SAT anteriores\.$/.test(rp4.last) && !rp4.actions && !rp4.emit, JSON.stringify(rp4));
+        await oikos(`closeModal('modal-voucher-options')`);
+        await sleep(400);
+        await oikos(`openVoucherOptions('rb-pago-5')`);
+        await waitOikos(`/no puede emitirlo/.test(document.getElementById('voucher-fel-status').textContent)`, 'el aviso en un ingreso sin recibo');
+        record('un ingreso sin recibo (sin reimprimir): la seccion tambien se ve con el aviso', await oikos(`!document.getElementById('voucher-fel').classList.contains('hidden') && document.getElementById('voucher-fel-last').classList.contains('hidden')`));
+        await oikos(`closeModal('modal-voucher-options')`);
+        await sleep(400);
+        await txRef.doc('rb-pago-8').delete();
         form = await openFel('rb-pago-7');
         equal('y la ventana de un pago sin recibo no deja emitir', [form.view, /no puede emitirlo/.test(await oikos(`document.getElementById('fel-error').textContent`))], ['error', true]);
         await closeFel();

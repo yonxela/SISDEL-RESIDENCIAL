@@ -1663,7 +1663,8 @@ console.log('\nRecordatorios por WhatsApp a todos (servidor)');
         yes('Reimprimir el ultimo recibo SAT: ver y reimprimir solo piden el puente (Ver facturas); sin "Emitir" no se ofrece emitir y la ventana no muestra el formulario',
             /function felReadable\(\) \{ return !!\(felApi\(\) && typeof SisdelRecibo !== 'undefined'\); \}/.test(oikos) && /const show = felReadable\(\) && felEligible\(tx\);/.test(oikos)
             && /emitBtn\.classList\.toggle\('hidden', !felUsable\(\)\);/.test(oikos) && /if \(!felReadable\(\) \|\| !felCash\(tx\)\) return;/.test(oikos)
-            && /if \(!felUsable\(\)\) \{ st\.view = 'error'; st\.message = 'Este pago todavía no tiene recibo SAT y su usuario no puede emitirlo/.test(oikos));
+            && /if \(!felUsable\(\)\) \{ st\.view = 'error'; st\.message = 'Este pago todavía no tiene recibo SAT y su usuario no puede emitirlo/.test(oikos)
+            && /todavía no tiene recibos SAT anteriores\./.test(oikos) && !/if \(!felUsable\(\)\) box\.classList\.add\('hidden'\)/.test(oikos));
         yes('Documento de la SAT desde el pago: Recibo por defecto, desde Q2,500 pide el NIT, el total es el del pago, un pago = un documento y nada se emite sin pulsar Emitir y aceptar',
             /st\.docType = types\.indexOf\('RECI'\) >= 0 \? 'RECI' : types\[0\];/.test(felSrc)
             && /if \(st\.buyer\.kind === 'CF' && \(parseFloat\(st\.tx\.amount\) \|\| 0\) >= SisdelRecibo\.CF_LIMIT\) st\.buyer\.kind = 'NIT';/.test(felSrc)

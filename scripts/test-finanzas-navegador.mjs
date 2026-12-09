@@ -2637,6 +2637,34 @@ async function run() {
         equal('en el celular el menu no se ve hasta tocar su boton, y la fecha no ocupa el encabezado', [phone.hidden, phone.btn, phone.date], [true, true, 'none']);
         equal('el boton abre el menu; elegir Residentes lo cierra y muestra solo Residentes; tocar fuera tambien lo cierra', [phone.opened, phone.closed, phone.backdrop], [true, true, true]);
         equal('Residentes y Contabilidad caben en el ancho del celular (sin moverse de lado)', [phone.residentsFit, phone.accountingFit], [true, true]);
+        // Chats WhatsApp (pedido del usuario el 2026-12-08: "no me deja abrir el chat"): la conversacion quedaba debajo de la lista
+        const chatPhone = await oikos(`(async () => {
+            const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+            const shown = (id) => getComputedStyle(document.getElementById(id)).display !== 'none';
+            navigate('chats');
+            await pause(150);
+            const r = Store.get('residents').find((x) => x.contact) || Store.get('residents')[0];
+            const out = { listOnly: shown('chat-list-pane') && !shown('chat-pane') };
+            openResidentChat(r.id);
+            await pause(150);
+            out.chatOnly = !shown('chat-list-pane') && shown('chat-pane') && shown('chat-back');
+            const box = document.getElementById('chat-pane').getBoundingClientRect();
+            const send = document.getElementById('chat-send').getBoundingClientRect();
+            out.fits = box.top >= 0 && box.bottom <= innerHeight && send.bottom <= innerHeight && send.right <= innerWidth;
+            out.shortHint = document.getElementById('chat-input').placeholder.length <= 30;
+            history.back();
+            await pause(400);
+            out.phoneBack = shown('chat-list-pane') && !shown('chat-pane') && chatNewResident === null;
+            openResidentChat(r.id);
+            await pause(150);
+            document.getElementById('chat-back').click();
+            await pause(400);
+            out.arrow = shown('chat-list-pane') && !shown('chat-pane') && chatNewResident === null && currentView === 'chats';
+            navigate('dashboard');
+            return out;
+        })()`);
+        equal('Chats en el celular: o la lista o la conversacion, a toda la pantalla y con la caja de escribir a la vista', [chatPhone.listOnly, chatPhone.chatOnly, chatPhone.fits, chatPhone.shortHint], [true, true, true, true]);
+        equal('la flecha del chat y el "atras" del telefono vuelven a la lista (sin salir de Finanzas)', [chatPhone.phoneBack, chatPhone.arrow, await page.evaluate('location.pathname')], [true, true, '/finanzas.html']);
         equal('la barra de SISDEL va en una sola linea', await page.evaluate(`(() => { const bar = document.querySelector('.fin-bar'); return bar.getBoundingClientRect().height < 60; })()`), true);
         await page.send('Emulation.clearDeviceMetricsOverride');
         await sleep(400);

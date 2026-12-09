@@ -334,7 +334,18 @@
             /* Los tres botones de acciones (tres puntos, lapiz, tres puntos) ocupan lo mismo que antes ocupaban dos */
             #residents-table-body td:last-child { padding-left: 0.2rem; padding-right: 0.2rem; }
             #residents-table-body td:last-child > button { padding-left: 0.22rem; padding-right: 0.22rem; font-size: 0.85rem; }
+            /* SISDEL: Chats WhatsApp en el celular (pedido del usuario el 2026-12-08: "no me deja abrir el chat"; la conversacion
+               quedaba debajo de la lista, fuera de la pantalla). Como WhatsApp: o la lista o la conversacion, a toda la altura
+               (encabezado 3.25rem + el margen de la pantalla); la flecha del encabezado del chat vuelve a la lista (closeChat) */
+            #chat-layout { height: calc(100vh - 5.25rem); height: calc(100dvh - 5.25rem); min-height: 0; }
+            #chat-list-pane { flex: 1 1 auto; min-height: 0; }
+            #view-chats:not(.chat-open) #chat-pane { display: none; }
+            #view-chats.chat-open #chat-list-pane { display: none; }
+            #chat-head { padding-left: 0.5rem; padding-right: 0.75rem; }
+            #chat-messages { padding-left: 0.75rem; padding-right: 0.75rem; }
         }
+        #chat-back { display: none; }
+        @media (max-width: 767px) { #chat-back { display: inline-flex; } }
         /* SISDEL (2026-12-04, pedido del dueno): el Ingreso va por etapas. Primero se elige al residente; hasta entonces no se
            ven las pestanas, los datos del pago ni Registrar. renderIncomeBalance pone y quita .inc-sin-residente; no se usa la
            clase hidden porque setIncTab y finanzas-bloqueo.js ya la manejan en esos mismos elementos */
@@ -824,7 +835,7 @@
                      las guarda el servidor con los avisos de UltraMsg (mensajes que entran y salen, y sus palomitas). Enviar, marcar
                      como leido y traer los mensajes de antes los hace el servidor (functions/src/whatsapp-chat.js). -->
                 <div id="view-chats" class="hidden-section fade-in">
-                    <div class="flex flex-col md:flex-row gap-4 h-[calc(100vh-10.5rem)] min-h-[28rem]">
+                    <div id="chat-layout" class="flex flex-col md:flex-row gap-4 h-[calc(100vh-10.5rem)] min-h-[28rem]">
                         <!-- Lista de chats -->
                         <div id="chat-list-pane" class="md:w-[22rem] shrink-0 flex flex-col bg-white dark:bg-slate-800 rounded-2xl border border-slate-100 dark:border-slate-700 shadow-sm overflow-hidden">
                             <div class="p-3 border-b border-slate-100 dark:border-slate-700 space-y-2">
@@ -3846,9 +3857,11 @@
             input.disabled = false;
             btn.disabled = !w.allowed || chatSending;
             btn.title = w.template ? 'Enviar por el WhatsApp oficial, dentro del aviso aprobado por Meta' : (w.meta ? 'Enviar por el WhatsApp oficial' : 'Enviar');
-            input.placeholder = !w.allowed ? 'Fuera de las 24 horas del WhatsApp oficial: escríbalo y use «Mi WhatsApp»'
-                : w.template ? 'Escriba el mensaje (sale como mensaje oficial; Enter envía, Mayús+Enter cambia de línea)'
-                : 'Escriba un mensaje (Enter envía, Mayús+Enter cambia de línea)';
+            // En el celular la caja es angosta: el texto de ayuda va corto (si no, se corta a la mitad)
+            const small = chatIsMobile();
+            input.placeholder = !w.allowed ? (small ? 'Escríbalo y use Mi WhatsApp' : 'Fuera de las 24 horas del WhatsApp oficial: escríbalo y use «Mi WhatsApp»')
+                : w.template ? (small ? 'Mensaje oficial' : 'Escriba el mensaje (sale como mensaje oficial; Enter envía, Mayús+Enter cambia de línea)')
+                : (small ? 'Mensaje' : 'Escriba un mensaje (Enter envía, Mayús+Enter cambia de línea)');
             if (note) { note.textContent = w.text || ''; note.className = 'px-4 py-1.5 text-[11px] ' + (w.allowed ? 'text-slate-500 dark:text-slate-400' : 'text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-900/20') + (w.text ? '' : ' hidden'); }
             const attach = document.getElementById('chat-attach');
             if (attach) {
@@ -3857,7 +3870,7 @@
                 attach.title = why || 'Adjuntar una imagen o un archivo (PDF, Word, Excel...; hasta 5 MB). También puede pegar una imagen o arrastrar un archivo aquí.';
                 attach.classList.toggle('opacity-40', !!why);
             }
-            if (chatFileNow() && w.allowed) input.placeholder = 'Escriba un texto para acompañar ' + (chatFileNow().kind === 'image' ? 'la imagen' : 'el archivo') + ' (opcional; Enter envía)';
+            if (chatFileNow() && w.allowed) input.placeholder = (small ? 'Texto para acompañar ' : 'Escriba un texto para acompañar ') + (chatFileNow().kind === 'image' ? 'la imagen' : 'el archivo') + (small ? ' (opcional)' : ' (opcional; Enter envía)');
         }
         // ========== SISDEL: ADJUNTAR UNA IMAGEN O UN ARCHIVO AL CHAT ==========
         // Pedido del usuario el 2026-12-03 ("agregar opcion de adjuntar archivo o imagen"). El clip elige una imagen o un archivo (PDF,
@@ -4116,7 +4129,9 @@
             if (!chatUnreadAuto && api0 && api0.state && api0.state.ready && (Number(api0.state.unread) || 0) > 0) { chatUnreadAuto = true; chatFilter = 'unread'; }
             chatCheckOfficial();   // si el WhatsApp oficial esta activo, el chat lo dice y le escribe a cualquiera con el aviso aprobado
             setChatFilter(chatFilter);
-            renderChatPane();
+            // Si se volvio a Chats con una conversacion abierta, se vuelven a escuchar sus mensajes (al salir se dejaron de escuchar)
+            if (chatCurrentId) openChat(chatCurrentId);
+            else renderChatPane();
         }
         function stopChatMessages() {
             if (typeof chatStopMessages === 'function') { try { chatStopMessages(); } catch (e) { /* ya detenido */ } }
@@ -4389,10 +4404,12 @@
             const phone = c ? chatPhoneText(c.phone || c.id) : (r ? (r.contact || 'sin teléfono') : '');
             const ids = c ? (c.residentIds || []) : (r ? [r.id] : []);
             const pushname = c && c.lastPushname && (c.names || []).length ? ' · en WhatsApp: ' + chatEsc(c.lastPushname) : '';
-            head.innerHTML = '<div class="min-w-0"><p class="font-bold text-slate-800 dark:text-white truncate">' + chatEsc(title) + '</p><p class="text-xs text-slate-500 dark:text-slate-400 truncate">' + (units ? '<b>' + chatEsc(units) + '</b> · ' : '') + chatEsc(phone) + pushname + (c && !(c.residentIds || []).length ? ' · <span class="text-amber-600">no está en la lista de residentes</span>' : '') + '</p></div>'
+            // En el celular: la flecha para volver a la lista y los botones solo con su icono (el nombre necesita el espacio)
+            head.innerHTML = '<div class="flex items-center gap-1.5 min-w-0"><button type="button" id="chat-back" onclick="closeChat()" class="w-9 h-9 shrink-0 items-center justify-center rounded-full text-slate-600 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-700" title="Volver a los chats" aria-label="Volver a los chats"><i class="fas fa-arrow-left"></i></button>'
+                + '<div class="min-w-0"><p class="font-bold text-slate-800 dark:text-white truncate">' + chatEsc(title) + '</p><p class="text-xs text-slate-500 dark:text-slate-400 truncate">' + (units ? '<b>' + chatEsc(units) + '</b> · ' : '') + chatEsc(phone) + pushname + (c && !(c.residentIds || []).length ? ' · <span class="text-amber-600">no está en la lista de residentes</span>' : '') + '</p></div></div>'
                 + '<div class="flex gap-2 shrink-0">'
-                + (ids.length === 1 ? '<button type="button" onclick="openEstadoCuenta(this.dataset.id)" data-id="' + chatEsc(ids[0]) + '" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-indigo-50 text-indigo-700 hover:bg-indigo-100 dark:bg-indigo-900/30 dark:text-indigo-300"><i class="fas fa-file-invoice-dollar mr-1"></i>Estado de cuenta</button>' : '')
-                + (c && c.channel !== 'meta' ? '<button type="button" onclick="loadChatHistoryNow()" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-100 text-slate-700 hover:bg-slate-200 dark:bg-slate-700 dark:text-slate-200" title="Trae los últimos mensajes que guarda WhatsApp"><i class="fas fa-history mr-1"></i>Mensajes anteriores</button>' : '')
+                + (ids.length === 1 ? '<button type="button" onclick="openEstadoCuenta(this.dataset.id)" data-id="' + chatEsc(ids[0]) + '" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-indigo-50 text-indigo-700 hover:bg-indigo-100 dark:bg-indigo-900/30 dark:text-indigo-300" title="Estado de cuenta" aria-label="Estado de cuenta"><i class="fas fa-file-invoice-dollar sm:mr-1"></i><span class="hidden sm:inline">Estado de cuenta</span></button>' : '')
+                + (c && c.channel !== 'meta' ? '<button type="button" onclick="loadChatHistoryNow()" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-100 text-slate-700 hover:bg-slate-200 dark:bg-slate-700 dark:text-slate-200" title="Trae los últimos mensajes que guarda WhatsApp" aria-label="Mensajes anteriores"><i class="fas fa-history sm:mr-1"></i><span class="hidden sm:inline">Mensajes anteriores</span></button>' : '')
                 + '</div>';
             updateChatComposer();
         }
@@ -4404,9 +4421,46 @@
                 showToast(r && r.ok ? (r.saved ? r.saved + ' mensaje(s) anteriores agregados.' : 'No había mensajes anteriores que agregar.') : (r && r.reason === 'meta' ? 'El WhatsApp oficial no guarda los mensajes de antes: solo se ven los que llegaron desde que se activó el chat.' : 'WhatsApp no entregó los mensajes anteriores.'));
             }).catch(function (e) { alert((e && e.message) || 'No se pudo.'); });
         }
+        // SISDEL (2026-12-08): en el celular se ve la lista o la conversacion (CSS #view-chats.chat-open). Al abrir un chat se
+        // agrega un paso al historial, asi el gesto o el boton "atras" del telefono vuelve a la lista en vez de salir de Finanzas
+        var chatNavPushed = false;
+        var chatIgnorePop = false;
+        function chatIsMobile() { return window.innerWidth < 768; }
+        function chatSyncLayout() {
+            const view = document.getElementById('view-chats');
+            const open = !!(chatCurrentId || chatNewResident);
+            if (view) view.classList.toggle('chat-open', open);
+            if (open && chatIsMobile() && !chatNavPushed) {
+                try { history.pushState({ sisdelChat: true }, ''); chatNavPushed = true; } catch (e) { /* sin historial */ }
+            }
+        }
+        // Vuelve a la lista de chats (la flecha del encabezado, o "atras" en el telefono)
+        function closeChat(fromHistory) {
+            clearTimeout(chatAckTimer); chatAckTimer = null;
+            stopChatMessages();
+            chatCurrentId = null;
+            chatNewResident = null;
+            chatJump = null;
+            chatMessages = [];
+            window.__chatFile = null;
+            if (!fromHistory && chatNavPushed) {
+                chatNavPushed = false;
+                chatIgnorePop = true;
+                try { history.back(); } catch (e) { chatIgnorePop = false; }
+            }
+            renderChatList();
+            renderChatPane();
+        }
+        window.addEventListener('popstate', function () {
+            if (chatIgnorePop) { chatIgnorePop = false; return; }
+            if (!chatNavPushed) return;
+            chatNavPushed = false;
+            if (chatCurrentId || chatNewResident) closeChat(true);
+        });
         function renderChatPane() {
             const pane = document.getElementById('chat-pane');
             if (!pane) return;
+            chatSyncLayout();
             if (!chatCurrentId && !chatNewResident) {
                 pane.innerHTML = '<div class="flex-1 flex flex-col items-center justify-center text-center p-8 text-slate-400"><i class="fab fa-whatsapp text-6xl text-emerald-500/60 mb-4"></i><p class="font-semibold text-slate-600 dark:text-slate-300">Chats de WhatsApp con los residentes</p><p class="text-sm mt-1 max-w-md">Elija una conversación de la lista. Ahí ve lo que se le envió a cada residente, si le llegó (dos palomitas) y si lo leyó (azules), y lo que respondió.</p></div>';
                 return;
@@ -4419,9 +4473,9 @@
                 + '<div class="border-t border-slate-100 dark:border-slate-700 p-3 flex gap-2 items-end" ondragover="chatDragOver(event)" ondrop="chatDrop(event)">'
                 + '<button type="button" onclick="chatPickFile()" id="chat-attach" class="px-3 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-700 dark:hover:bg-slate-600 text-slate-600 dark:text-slate-200 transition" title="Adjuntar una imagen o un archivo (PDF, Word, Excel...; hasta 5 MB)" aria-label="Adjuntar una imagen o un archivo"><i class="fas fa-paperclip"></i></button>'
                 + '<input type="file" id="chat-file" class="hidden" accept="image/*,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt" onchange="chatFileChosen(this)">'
-                + '<textarea id="chat-input" rows="2" maxlength="4096" onkeydown="chatInputKey(event)" onpaste="chatPaste(event)" class="flex-1 resize-none px-3 py-2 bg-slate-50 dark:bg-slate-700 dark:text-white border border-slate-200 dark:border-slate-600 rounded-xl text-sm outline-none focus:ring-2 focus:ring-emerald-500" placeholder="Escriba un mensaje (Enter envía, Mayús+Enter cambia de línea)"></textarea>'
+                + '<textarea id="chat-input" rows="2" maxlength="4096" onkeydown="chatInputKey(event)" onpaste="chatPaste(event)" class="flex-1 min-w-0 resize-none px-3 py-2 bg-slate-50 dark:bg-slate-700 dark:text-white border border-slate-200 dark:border-slate-600 rounded-xl text-sm outline-none focus:ring-2 focus:ring-emerald-500" placeholder="Escriba un mensaje (Enter envía, Mayús+Enter cambia de línea)"></textarea>'
                 + '<button type="button" onclick="sendChatFromInput()" id="chat-send" class="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold transition" title="Enviar"><i class="fas fa-paper-plane"></i></button>'
-                + '<button type="button" onclick="chatSendFromMine()" id="chat-send-mine" class="px-3 py-2.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-sm font-semibold transition whitespace-nowrap" title="Abre SU WhatsApp (WhatsApp Web o la app) con este mensaje ya escrito: sale de su número, no del número del condominio"><i class="fas fa-mobile-screen-button mr-1"></i>Mi WhatsApp</button>'
+                + '<button type="button" onclick="chatSendFromMine()" id="chat-send-mine" class="px-3 py-2.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-sm font-semibold transition whitespace-nowrap" title="Abre SU WhatsApp (WhatsApp Web o la app) con este mensaje ya escrito: sale de su número, no del número del condominio" aria-label="Mi WhatsApp"><i class="fas fa-mobile-screen-button sm:mr-1"></i><span class="hidden sm:inline">Mi WhatsApp</span></button>'
                 + '</div>';
             renderChatHeader();
             renderChatMessages();

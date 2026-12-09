@@ -57,6 +57,29 @@
             align-items: center; justify-content: center; text-align: center; padding: 1.5rem;
             color: #cbd5e1; font-size: 0.95rem;
         }
+        /* SISDEL: barra de carga del Sistema Financiero (pedido del usuario el 2026-12-08: "deberia ser como una barra de carga
+           moderna"; antes solo decia "Cargando datos financieros..." sobre la pantalla oscura) */
+        .fin-message.is-done { opacity: 0; transition: opacity 0.3s ease; pointer-events: none; }
+        .fin-loader { width: min(320px, 78vw); display: flex; flex-direction: column; gap: 0.65rem; text-align: left; }
+        .fin-loader p { margin: 0; }
+        .fin-loader-track { position: relative; height: 6px; border-radius: 999px; background: rgba(148, 163, 184, 0.18); overflow: hidden; }
+        .fin-loader-fill {
+            position: absolute; top: 0; bottom: 0; left: 0; width: 4%; border-radius: inherit; overflow: hidden;
+            background: linear-gradient(90deg, #3b82f6, #8b5cf6); transition: width 0.35s ease;
+        }
+        .fin-loader-fill::after {
+            content: ''; position: absolute; inset: 0; transform: translateX(-100%);
+            background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.45), transparent);
+            animation: fin-shimmer 1.4s ease-in-out infinite;
+        }
+        @keyframes fin-shimmer { to { transform: translateX(100%); } }
+        .fin-loader-row { display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; font-size: 0.9rem; font-weight: 500; color: #e2e8f0; }
+        .fin-loader-pct { font-size: 0.8rem; font-weight: 600; color: #94a3b8; font-variant-numeric: tabular-nums; }
+        .fin-loader-detail { min-height: 1.2em; font-size: 0.78rem; color: #64748b; }
+        @media (prefers-reduced-motion: reduce) {
+            .fin-loader-fill { transition: none; }
+            .fin-loader-fill::after { animation: none; }
+        }
 
         @media (max-width: 640px) {
             .label-wide { display: none; }
@@ -122,8 +145,60 @@
     </section>
 
     <main class="fin-frame" id="frameBox">
-        <div class="fin-message" id="frameMessage">Cargando datos financieros...</div>
+        <div class="fin-message" id="frameMessage">
+            <div class="fin-loader" id="finLoader" role="status" aria-live="polite">
+                <div class="fin-loader-track" id="finLoaderBar" role="progressbar" aria-label="Carga del Sistema Financiero" aria-valuemin="0" aria-valuemax="100" aria-valuenow="4">
+                    <div class="fin-loader-fill" id="finLoaderFill"></div>
+                </div>
+                <div class="fin-loader-row">
+                    <p id="finLoaderText">Cargando datos financieros...</p>
+                    <p class="fin-loader-pct" id="finLoaderPct">4 %</p>
+                </div>
+                <p class="fin-loader-detail" id="finLoaderDetail"></p>
+            </div>
+        </div>
     </main>
+    <script>
+        // SISDEL: la barra de carga arranca en cuanto se pinta la pagina (antes de bajar Firebase). No se sabe cuantos movimientos
+        // faltan, asi que avanza sola, cada vez mas despacio, hacia el tope de cada etapa y salta al terminarla
+        // (stage: etapa con su tope; detail: la linea de abajo; done: 100 % y se apaga). Si un error reemplaza el mensaje, se detiene.
+        window.finLoader = (() => {
+            const fill = document.getElementById('finLoaderFill');
+            const bar = document.getElementById('finLoaderBar');
+            const text = document.getElementById('finLoaderText');
+            const pct = document.getElementById('finLoaderPct');
+            const detail = document.getElementById('finLoaderDetail');
+            let value = 4;
+            let cap = 60;
+            let timer = null;
+            const alive = () => fill.isConnected;
+            function stop() { if (timer) clearInterval(timer); timer = null; }
+            function paint() {
+                if (!alive()) { stop(); return; }
+                const shown = Math.round(value);
+                fill.style.width = value + '%';
+                bar.setAttribute('aria-valuenow', String(shown));
+                pct.textContent = shown + ' %';
+            }
+            function tick() { value = Math.min(cap, value + Math.max(0.05, (cap - value) * 0.05)); paint(); }
+            function start() { if (!timer) timer = setInterval(tick, 200); }
+            start();
+            paint();
+            return {
+                alive,
+                stage(label, newCap, floor) {
+                    if (!alive()) return;
+                    if (floor && value < floor) value = floor;
+                    cap = Math.max(cap, newCap);
+                    if (label) text.textContent = label;
+                    paint();
+                    start();
+                },
+                detail(label) { if (alive()) detail.textContent = label || ''; },
+                done() { if (!alive()) return; value = 100; cap = 100; paint(); stop(); }
+            };
+        })();
+    </script>
 
     <script src="https://www.gstatic.com/firebasejs/12.19.0/firebase-app-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/12.19.0/firebase-auth-compat.js"></script>
@@ -416,6 +491,7 @@
                     if (!usesMemory) {
                         mounted.remove();
                         if (iframe === mounted) iframe = null;
+                        message.classList.remove('is-done');
                         message.style.display = '';
                         message.textContent = 'No se pudo abrir el Sistema Financiero. Revise su conexión y recargue la página.';
                         setStatus('error');
@@ -430,12 +506,23 @@
                     try { exitToHome(mounted.contentWindow); } catch (error) { console.error('Sistema Financiero: no se pudo cambiar el boton de salida', error); }
                     openReportFromHash(mounted.contentWindow);
                     mounted.classList.remove('pendiente');
+                    // La barra llega a 100 % y se desvanece sobre OIKOS
+                    if (window.finLoader.alive() && message.style.display !== 'none' && !message.classList.contains('is-done')) {
+                        window.finLoader.done();
+                        message.classList.add('is-done');
+                        setTimeout(() => { if (message.classList.contains('is-done')) message.style.display = 'none'; }, 350);
+                    }
                 });
                 // Mismo aislamiento que en MULTISYS: sin allow-top-navigation, OIKOS no puede navegar esta pagina
                 // allow-popups-to-escape-sandbox: las ventanas que OIKOS abre (WhatsApp, impresion de reportes) NO heredan el
                 // sandbox. Sin eso WhatsApp respondia "Se bloqueó api.whatsapp.com" (ERR_BLOCKED_BY_RESPONSE) al pulsar Enviar.
                 iframe.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-downloads allow-popups allow-popups-to-escape-sandbox allow-forms allow-modals');
-                message.style.display = 'none';
+                // La primera vez la barra sigue a la vista hasta que OIKOS abre (antes la pantalla quedaba vacia mientras tanto)
+                if (window.finLoader.alive() && !message.classList.contains('is-done')) {
+                    window.finLoader.stage('Abriendo el Sistema Financiero...', 96, 75);
+                } else {
+                    message.style.display = 'none';
+                }
                 frameBox.appendChild(iframe);
             }
 
@@ -745,7 +832,8 @@
                 // La primera vez (o al rehacer la copia) los movimientos se bajan por paginas: se muestra el avance
                 onProgress: (count) => {
                     if (iframe || !count) return;
-                    message.textContent = `Cargando datos financieros... ${count.toLocaleString('es-GT')} movimientos`;
+                    window.finLoader.stage('', 88);
+                    window.finLoader.detail(`${count.toLocaleString('es-GT')} movimientos descargados`);
                 },
                 // Un cambio que el usuario no puede hacer no se sube: la copia local vuelve a ser la de la nube
                 can: (key) => SISDEL.can(key),

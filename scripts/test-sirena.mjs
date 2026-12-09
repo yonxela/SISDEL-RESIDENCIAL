@@ -41,10 +41,10 @@ function load({ ios = false } = {}) {
         window: { AudioContext: FakeContext, addEventListener() {} },
         document: {
             hidden: false, addEventListener() {},
-            createElement: () => { counts.keepers++; const a = { paused: true, loop: false, src: '', setAttribute() {}, play() { counts.keeperPlays++; a.paused = !env.gesture; return env.gesture ? Promise.resolve() : Promise.reject(new Error('sin toque')); } }; counts.keeper = a; return a; }
+            createElement: () => { counts.keepers++; const a = { paused: true, loop: false, src: '', setAttribute() {}, removeAttribute(k) { a[k] = ''; }, load() { counts.keeperLoads = (counts.keeperLoads || 0) + 1; }, pause() { a.paused = true; }, play() { counts.keeperPlays++; const ok = env.gesture || counts.keeperUnlocked; a.paused = !ok; if (ok) counts.keeperUnlocked = true; return ok ? Promise.resolve() : Promise.reject(new Error('sin toque')); } }; counts.keeper = a; return a; }
         },
         navigator: ios ? { userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) CriOS/131.0', audioSession: { type: 'auto' } } : {},
-        URL: { createObjectURL: () => 'blob:silencio' }, Blob: class { constructor(parts, opts) { counts.wavBytes = parts[0].byteLength; counts.wavType = opts.type; } }, ArrayBuffer, DataView,
+        URL: { createObjectURL: () => 'blob:silencio' }, Blob: class { constructor(parts, opts) { counts.wavBytes = parts[0].byteLength; counts.wavType = opts.type; counts.wavSilent = new Uint8Array(parts[0], 44).every((b) => b === 128); } }, ArrayBuffer, DataView,
         // La revision cada 4 s no se corre aqui (dejaria el proceso abierto): se prueba aparte, en Chrome
         setInterval: () => 0, clearTimeout,
         Promise, setTimeout, console
@@ -151,10 +151,19 @@ console.log('Sirena: en el iPhone suena aunque este en silencio (2026-11-25)');
     env.gesture = true;
     S.wake(); // el toque de "ACTIVAR LA SIRENA"
     await tick();
-    equal('con el toque pide la sesion de reproduccion (iOS 17) y deja sonando un audio casi mudo en bucle', [nav.audioSession.type, counts.keeper.loop, counts.keeper.paused, counts.wavType], ['playback', true, false, 'audio/wav']);
-    equal('un solo audio casi mudo (no uno por toque) y la sirena queda lista', [counts.keepers, S.ready()], [1, true]);
+    equal('con el toque pide la sesion de reproduccion (iOS 17) y habilita un audio mudo en bucle, en silencio de verdad', [nav.audioSession.type, counts.keeper.loop, counts.wavType, counts.wavSilent], ['playback', true, 'audio/wav', true]);
+    // Pedido del usuario el 2026-12-09 ("cuando lo abro en el telefono aparece un sonido como pitido", y el iPhone lo mostraba en la
+    // pantalla de bloqueo como musica): sin sirena el audio mudo no se queda sonando ni con su fuente
+    equal('sin sirena el audio mudo se apaga al instante y queda sin fuente (no sale en la pantalla de bloqueo)', [counts.keeper.paused, counts.keeper.src, counts.keeperLoads >= 1], [true, '', true]);
+    equal('un solo audio mudo (no uno por toque) y la sirena queda lista', [counts.keepers, S.ready()], [1, true]);
     S.wake();
-    equal('tocar otra vez no lo vuelve a arrancar si ya suena', counts.keeperPlays, 2);
+    await tick();
+    equal('tocar otra vez no lo vuelve a arrancar (ya quedo habilitado)', counts.keeperPlays, 2);
+    env.gesture = false; // llega una alerta sin que nadie toque la pantalla
+    S.start();
+    equal('con la sirena sonando, el audio mudo suena (sin otro toque) para que se oiga con el telefono en silencio', [S.playing(), counts.keeper.paused, counts.keeper.src], [true, false, 'blob:silencio']);
+    S.stop();
+    equal('al callar la sirena se apaga y queda sin fuente otra vez', [counts.keeper.paused, counts.keeper.src], [true, '']);
     const desk = load();
     desk.env.gesture = true;
     desk.S.wake();

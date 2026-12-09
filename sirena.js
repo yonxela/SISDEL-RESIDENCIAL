@@ -27,20 +27,62 @@ const SisdelSirena = (() => {
     const supported = () => !!(window.AudioContext || window.webkitAudioContext);
     // iPhone y iPad (tambien Chrome en iPhone: es el mismo motor). El sonido de una pagina (Web Audio) obedece al interruptor de
     // SILENCIO del telefono: el usuario lo tenia en silencio el 2026-11-25 y la sirena no sono. Se pide la sesion de audio de
-    // "reproduccion" (navigator.audioSession, iOS 17) y, por si no existe, se deja sonando un audio casi mudo: con un audio de la
-    // pagina en curso, iOS pone toda la pagina en modo reproduccion y la sirena suena aunque el telefono este en silencio
+    // "reproduccion" (navigator.audioSession, iOS 17) y, por si no existe, mientras SUENA LA SIRENA se deja sonando un audio mudo:
+    // con un audio de la pagina en curso, iOS pone toda la pagina en modo reproduccion y la sirena suena aunque este en silencio.
+    // Antes ese audio sonaba SIEMPRE desde el primer toque (pedido del usuario el 2026-12-09: "cuando lo abro en el telefono aparece
+    // un sonido como pitido"): no era mudo del todo (128/129 alternados = un tono de 4 kHz muy bajo, y un clic cada segundo al dar
+    // la vuelta) y el iPhone lo mostraba en la pantalla de bloqueo como musica ("SISDEL - Sistema Financiero" con su boton de
+    // reproducir). Ahora es silencio de verdad, el primer toque solo lo habilita (lo arranca y lo apaga al instante: el iPhone deja
+    // volver a sonar sin otro toque un audio que ya sono con un toque) y suena solo mientras suena la sirena; al callarse se
+    // descarga (sin fuente), asi no queda en la pantalla de bloqueo
     const IS_IOS = /iP(hone|ad|od)/.test(navigator.userAgent || '') || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
     let keeper = null;
+    let keeperUrl = null;
+    let keeperUnlocked = false;
+    let keeperBusy = false;
     function silentWavUrl() {
-        const n = 8000; // 1 s a 8 kHz, 8 bits: valores 128/129 (no se oye)
+        const n = 8000; // 1 s a 8 kHz, 8 bits: todo en 128, el cero (silencio de verdad)
         const buf = new ArrayBuffer(44 + n);
         const v = new DataView(buf);
         const str = (o, s) => { for (let i = 0; i < s.length; i++) v.setUint8(o + i, s.charCodeAt(i)); };
         str(0, 'RIFF'); v.setUint32(4, 36 + n, true); str(8, 'WAVE'); str(12, 'fmt '); v.setUint32(16, 16, true);
         v.setUint16(20, 1, true); v.setUint16(22, 1, true); v.setUint32(24, 8000, true); v.setUint32(28, 8000, true);
         v.setUint16(32, 1, true); v.setUint16(34, 8, true); str(36, 'data'); v.setUint32(40, n, true);
-        for (let i = 0; i < n; i++) v.setUint8(44 + i, 128 + (i & 1));
+        for (let i = 0; i < n; i++) v.setUint8(44 + i, 128);
         return URL.createObjectURL(new Blob([buf], { type: 'audio/wav' }));
+    }
+    function keeperEl() {
+        if (!keeper) {
+            keeper = document.createElement('audio');
+            keeper.loop = true;
+            keeper.setAttribute('playsinline', '');
+        }
+        if (!keeper.src) { keeperUrl = keeperUrl || silentWavUrl(); keeper.src = keeperUrl; }
+        return keeper;
+    }
+    // Lo apaga y le quita la fuente: sin eso el iPhone lo deja en la pantalla de bloqueo
+    function keeperOff() {
+        if (!keeper) return;
+        try { keeper.pause(); keeper.removeAttribute('src'); keeper.load(); } catch { /* sin audio */ }
+    }
+    // Mientras suena la sirena (start): ya no hace falta un toque si el primero lo habilito
+    function keeperOn() {
+        if (!IS_IOS) return;
+        try {
+            const k = keeperEl();
+            if (k.paused) { const p = k.play(); if (p && p.catch) p.catch(() => {}); }
+        } catch { /* sin audio */ }
+    }
+    // Con el primer toque: lo arranca (asi queda habilitado) y, si no hay sirena, lo apaga en cuanto arranca
+    function unlockKeeper() {
+        if (!IS_IOS || keeperUnlocked || keeperBusy) return;
+        try {
+            const k = keeperEl();
+            keeperBusy = true;
+            const done = (ok) => { keeperBusy = false; if (ok) keeperUnlocked = true; if (!siren) keeperOff(); };
+            const p = k.play();
+            if (p && p.then) p.then(() => done(true), () => done(false)); else done(true);
+        } catch { keeperBusy = false; }
     }
     // 'play-and-record' (reproducir y grabar) no se toca: la pone audio-panico.js mientras el vecino habla con la central. En
     // 'playback' Safari NO deja abrir el microfono (rechaza con InvalidStateError: la central no oia al vecino, 2026-11-25) y
@@ -50,16 +92,7 @@ const SisdelSirena = (() => {
             const s = navigator.audioSession;
             if (s && s.type !== 'playback' && s.type !== 'play-and-record') s.type = 'playback';
         } catch { /* sin la API */ }
-        if (!IS_IOS) return;
-        try {
-            if (!keeper) {
-                keeper = document.createElement('audio');
-                keeper.loop = true;
-                keeper.setAttribute('playsinline', '');
-                keeper.src = silentWavUrl();
-            }
-            if (keeper.paused) { const p = keeper.play(); if (p && p.catch) p.catch(() => {}); }
-        } catch { /* sin audio */ }
+        unlockKeeper();
     }
     function wake() {
         try {
@@ -115,6 +148,7 @@ const SisdelSirena = (() => {
                 return [osc, lfo];
             };
             siren = { nodes: [...make('sawtooth', 950, 420, 0.55), ...make('square', 1300, 300, 4.5)], master, out };
+            keeperOn(); // iPhone en silencio: el audio mudo solo mientras suena la sirena
         } catch { siren = null; } finally { starting = false; }
     }
     // "Probar la sirena": suena ms y se calla sola. Si mientras tanto llega una alerta (start()), sigue sonando. false si ya sonaba
@@ -131,6 +165,7 @@ const SisdelSirena = (() => {
         if (!siren) return;
         try { siren.nodes.forEach((n) => n.stop()); siren.master.disconnect(); siren.out.disconnect(); } catch { /* ya parada */ }
         siren = null;
+        keeperOff();
     }
     function playing() { return !!siren; }
     function onReady(fn) { listeners.add(fn); return () => listeners.delete(fn); }

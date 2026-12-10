@@ -19,7 +19,7 @@ const BATCH_SIZE = 400;
 // reparte cada pago igual que la ventana del ingreso, y por eso decide lo mismo sobre quien es moroso. `moraItems` son las
 // cuotas de un descuento de mora (type 'mora_discount'): bajan la mora, nunca el capital que mira la garita. `moraOpening`,
 // `moraOpeningAt` y `moraExempt`: la mora al corte de una carga de saldos (ver finanzas/sisdel-mora.js).
-const TX_FIELDS = ['id', 'type', 'kind', 'amount', 'resiId', 'deleted', 'period', 'concept', 'date', 'moraFixed', 'breakdown', 'alloc', 'moraItems', 'moraOpening', 'moraOpeningAt', 'moraExempt', SERVER_STAMP];
+const TX_FIELDS = ['id', 'type', 'kind', 'amount', 'resiId', 'deleted', 'period', 'concept', 'date', 'moraFixed', 'breakdown', 'alloc', 'allocTo', 'moraItems', 'moraOpening', 'moraOpeningAt', 'moraExempt', SERVER_STAMP];
 
 const docIdOf = (id) => String(id).replace(/\//g, '_');
 

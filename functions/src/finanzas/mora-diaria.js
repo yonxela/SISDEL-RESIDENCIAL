@@ -52,6 +52,12 @@
    unica excepcion a payFirst. Solo vale si suma lo mismo que el pago; lo que sobra de un concepto (pago de mas) se
    reparte como un pago normal. Sin alloc nada cambia respecto a antes.
 
+   A que cargo exacto (pedido del usuario el 2026-12-09, con Delco II: un pago "Pago de marbetes" se aplico a la cuota de
+   diciembre, que era mas antigua): un pago dirigido puede traer `allocTo: [ids de cargos]`, los cargos o cuotas que quien
+   cobra marco. Cada concepto del alloc se aplica PRIMERO a esos cargos (en su orden de antiguedad) y solo despues a los
+   demas, del mas antiguo al mas nuevo. Asi un alloc { extra: 60 } con allocTo [el cargo del marbete] paga el marbete aunque
+   haya un cargo especial mas antiguo (una multa). Sin alloc, allocTo no hace nada (un pago normal no se dirige).
+
    Descuento de mora (pedido del dueno el 2026-11-18): un movimiento type 'mora_discount' quita mora de cuotas concretas
    (`moraItems: [{ id: <id del cargo>, amount }]`): el dia del descuento, a cada cuota se le descuenta hasta lo que debe de
    mora ese dia (lo de mas no va a ningun lado: un descuento nunca es saldo a favor). No es dinero ni esta en el libro de
@@ -231,14 +237,18 @@
     // Aplica un pago dirigido (alloc) a lo que se debe el dia `day`: cada concepto a las cuotas que lo deben, de la mas
     // antigua a la mas nueva, y la mora a la mora de cada una. Devuelve lo que no tuvo a donde ir (un concepto pagado de
     // mas), que se reparte como un pago normal. NO mira payFirst: quien cobra eligio a que se aplica.
-    function applyAlloc(open, alloc, day, rules) {
+    function applyAlloc(open, alloc, day, rules, prefer) {
         open.sort(byAge);
         open.forEach((item) => accrue(item, day, rules)); // la mora al dia antes de pagarla
+        // Los cargos marcados (allocTo) van primero; entre ellos y entre los demas, del mas antiguo al mas nuevo
+        const order = prefer && prefer.size
+            ? open.filter((item) => prefer.has(String(item.id))).concat(open.filter((item) => !prefer.has(String(item.id))))
+            : open;
         let left = 0;
         ALLOC_KEYS.forEach((key) => {
             let rest = alloc[key] || 0;
             if (rest <= EPS) return;
-            open.forEach((item) => {
+            order.forEach((item) => {
                 if (rest <= EPS) return;
                 if (key === 'mora') {
                     const due = moraDue(item);
@@ -273,6 +283,14 @@
             if (v > 0) { out[k] = v; sum = round2(sum + v); }
         });
         return sum > 0 && Math.abs(sum - amount) < EPS ? out : null;
+    }
+
+    // Los cargos a los que se dirige primero un pago (allocTo): un Set de ids, o null si no trae ninguno
+    function allocToOf(t) {
+        const raw = t && Array.isArray(t.allocTo) ? t.allocTo : [];
+        const ids = new Set();
+        raw.forEach((id) => { if (id !== undefined && id !== null && id !== '') ids.add(String(id)); });
+        return ids.size ? ids : null;
     }
 
     // Las cuotas de un descuento de mora y cuanto se le quita a cada una: [{ id, amount }] (solo montos mayores que cero),
@@ -392,6 +410,8 @@
                 day: day === null ? 0 : day, order: t.type === 'charge' ? 0 : t.type === DISCOUNT_TYPE ? 1 : 2, index, amount, tx: t,
                 alloc: t.type === 'income' ? allocOf(t, amount) : null, discount
             });
+            const last = events[events.length - 1];
+            if (last.alloc) last.allocTo = allocToOf(t);
         });
         // Por fecha; en el mismo dia, los cargos primero, despues los descuentos de mora y al final los pagos
         events.sort((a, b) => a.day - b.day || a.order - b.order || a.index - b.index);
@@ -412,7 +432,7 @@
                 return;
             } else if (e.alloc && open.length) {
                 // Un pago dirigido a conceptos: se aplica a ellos, y solo lo que no tuvo a donde ir se reparte como uno normal
-                credit = round2(credit + applyAlloc(open, e.alloc, e.day, rules));
+                credit = round2(credit + applyAlloc(open, e.alloc, e.day, rules, e.allocTo));
                 open = open.filter(isOpen);
             } else {
                 credit = round2(credit + e.amount);

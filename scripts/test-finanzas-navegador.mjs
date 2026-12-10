@@ -3188,6 +3188,89 @@ async function run() {
             equal('el pago sube a la nube', await idle(), 'ok');
         }
 
+        console.log('\nIngreso: un cargo (marbete) se marca solo y el pago se aplica a ese cargo, no a la cuota mas antigua');
+        {
+            // Pedido del 2026-12-09 (Delco II): "se selecciono pago de marbete pero lo desconto de la cuota del mes". Ana queda sin
+            // deuda ni saldo a favor y despues se le cargan la cuota del mes, una multa y un marbete (de prueba, van a la nube)
+            await oikos(`(() => {
+                window.__cg = { alert: window.alert, confirm: window.confirm }; window.alert = () => {}; window.confirm = () => true;
+                const now = new Date();
+                const pk = (back) => { const d = new Date(now.getFullYear(), now.getMonth() - back, 1); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'); };
+                const txs = Store.get('transactions');
+                const st = SisdelMora.stateOf('u-ana', txs.filter((t) => t.resiId === 'u-ana'), Store.get('settings'), localDayKey(new Date()));
+                if (st.credit > 0) txs.push({ id: 'cg-ajuste', date: pk(6) + '-01T18:00:00.000Z', type: 'charge', kind: 'extra', amount: st.credit, manual: true, concept: 'Ajuste de prueba', resiId: 'u-ana' });
+                const owed = Math.round((st.capital + st.mora) * 100) / 100;
+                const yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1, 12, 0, 0).toISOString();
+                if (owed > 0) txs.push({ id: 'cg-saldo', date: yesterday, type: 'income', amount: owed, concept: 'Pago de prueba', resiId: 'u-ana', docNum: 'CG-SALDO' });
+                const iso = new Date().toISOString();
+                txs.push({ id: 'cg-fee', date: pk(0) + '-01T18:00:00.000Z', type: 'charge', kind: 'fee', period: pk(0), amount: 350, manual: true, concept: 'Cuota de prueba', resiId: 'u-ana' });
+                txs.push({ id: 'cg-multa', date: iso, type: 'charge', kind: 'extra', amount: 40, manual: true, concept: 'Multa de prueba', resiId: 'u-ana' });
+                txs.push({ id: 'cg-marb', date: iso, type: 'charge', kind: 'extra', amount: 61, manual: true, concept: 'Pago de marbetes', resiId: 'u-ana' });
+                Store.set('transactions', txs);
+            })()`);
+            equal('los cargos de prueba se guardan', await idle(), 'ok');
+            const cg = await oikos(`(() => {
+                navigate('accounting'); openModal('modal-income'); pickResident('inc-resident', 'u-ana');
+                const snap = () => ({
+                    amount: document.getElementById('inc-amount').value, type: document.getElementById('inc-concept-type').value,
+                    picked: incMonths.picked.slice(), count: incMonths.count, manual: incAlloc.manual, alloc: incAllocValues(),
+                    note: document.getElementById('inc-months-note').textContent.replace(/\s+/g, ' ').trim(),
+                    applied: document.getElementById('inc-bal-applied').textContent, warn: document.getElementById('inc-bal-mismatch').textContent
+                });
+                const out = {
+                    cargoChips: [...document.querySelectorAll('.inc-month.inc-cargo')].map((el) => el.dataset.pick),
+                    label: /Cargos · se marcan uno por uno/.test(document.getElementById('inc-months-list').textContent),
+                    noteStart: document.getElementById('inc-months-note').textContent
+                };
+                // Elegir el concepto "Pago de marbetes" marca el marbete que debe (el mas antiguo con ese concepto)
+                document.getElementById('inc-concept-type').value = 'Pago de marbetes'; handleIncomeConceptChange();
+                out.auto = snap();
+                const first = incMonths.items.find((x) => x.id === out.auto.picked[0]) || {};
+                out.autoItem = { concept: first.concept, capital: first.capital, kind: first.kind };
+                incMonthsClear();
+                out.cleared = snap();
+                // El concepto dice marbete y el monto se escribe a mano: el pago iria a lo mas antiguo y se avisa
+                document.getElementById('inc-concept-type').value = 'Pago de marbetes';
+                document.getElementById('inc-amount').value = '20'; renderIncomeBalance();
+                out.warned = snap();
+                document.getElementById('inc-amount').value = ''; document.getElementById('inc-concept-type').selectedIndex = 0; renderIncomeBalance();
+                // Marcar el marbete de prueba (hay cargos mas antiguos: la multa y quiza otro marbete)
+                incCargoPick('cg-marb');
+                out.marb = snap();
+                out.chipOn = (document.querySelector('.inc-month.inc-cargo[data-pick="cg-marb"]') || {}).getAttribute && document.querySelector('.inc-month.inc-cargo[data-pick="cg-marb"]').getAttribute('aria-pressed');
+                out.before = Object.fromEntries(SisdelMora.stateOf('u-ana', Store.get('transactions').filter((t) => t.resiId === 'u-ana'), Store.get('settings'), localDayKey(new Date())).items.map((x) => [x.id, x.capital]));
+                return out;
+            })()`);
+            record('el marbete y la multa salen como cargos que se marcan uno por uno', cg.label && cg.cargoChips.includes('cg-marb') && cg.cargoChips.includes('cg-multa') && /Un cargo \(marbete, multa\.\.\.\) se marca solo/.test(cg.noteStart), JSON.stringify([cg.cargoChips, cg.noteStart]));
+            record('elegir el concepto "Pago de marbetes" marca un marbete que debe, con su monto, y el concepto queda elegido', cg.auto.picked.length === 1 && cg.auto.count === 0 && cg.autoItem.concept === 'Pago de marbetes' && Math.round(Number(cg.auto.amount) * 100) === cg.autoItem.capital && cg.auto.type === 'Pago de marbetes' && /^Marcado: 1 cargo/.test(cg.auto.note), JSON.stringify([cg.auto, cg.autoItem]));
+            record('y la vista previa dice que se aplica al marbete, sin aviso', /Pago de marbetes/.test(cg.auto.applied) && !/cuota/i.test(cg.auto.applied) && cg.auto.warn === '', JSON.stringify([cg.auto.applied, cg.auto.warn]));
+            record('"Quitar marcas" deja el monto vacio y quita el concepto puesto', cg.cleared.picked.length === 0 && cg.cleared.amount === '' && cg.cleared.type !== 'Pago de marbetes', JSON.stringify(cg.cleared));
+            record('con el concepto "Pago de marbetes" y un monto escrito a mano, el Ingreso avisa que el pago no iria al marbete', /^ATENCIÓN: el concepto dice «Pago de marbetes», pero este pago se aplicará a .+ tóquelo en Meses pendientes/.test(cg.warned.warn), cg.warned.warn);
+            record('marcar el marbete de prueba: Q61 dirigidos al concepto extra, sin meses', cg.chipOn === 'true' && cg.marb.amount === '61.00' && JSON.stringify(cg.marb.picked) === '["cg-marb"]' && cg.marb.count === 0 && cg.marb.manual === true && cg.marb.alloc.extra === 61 && cg.marb.type === 'Pago de marbetes', JSON.stringify(cg.marb));
+            // El pago de verdad
+            await oikos(`(async () => {
+                document.getElementById('inc-receipt-num').value = '99118833'; checkIncomeDoc();
+                handleTransactionSubmit({ preventDefault() {} }, 'income');
+                for (let i = 0; i < 400 && incDocCloudBusy; i++) await new Promise((r) => setTimeout(r, 25));
+            })()`);
+            const cgPaid = await oikos(`(() => {
+                const txs = Store.get('transactions');
+                const tx = txs.find((t) => t.type === 'income' && t.docNum === '99118833');
+                const st = SisdelMora.stateOf('u-ana', txs.filter((t) => t.resiId === 'u-ana'), Store.get('settings'), localDayKey(new Date()));
+                const after = Object.fromEntries(st.items.map((x) => [x.id, x.capital]));
+                const out = { tx: tx && { id: tx.id, amount: tx.amount, concept: tx.concept, alloc: tx.alloc, allocTo: tx.allocTo }, after, applied: tx ? paymentAppliedLines(tx).map((x) => x[0]) : [] };
+                try { closeModal('modal-voucher-options'); } catch (e) { /* sin comprobante abierto */ }
+                window.alert = window.__cg.alert; window.confirm = window.__cg.confirm;
+                return out;
+            })()`);
+            record('el pago se guarda con el concepto, el reparto y a que cargo va (allocTo)', !!cgPaid.tx && cgPaid.tx.amount === 61 && cgPaid.tx.concept === 'Pago de marbetes' && JSON.stringify(cgPaid.tx.alloc) === '{"extra":61}' && JSON.stringify(cgPaid.tx.allocTo) === '["cg-marb"]', JSON.stringify(cgPaid.tx));
+            record('el marbete queda pagado y la cuota, la multa y los demas cargos quedan como estaban', cgPaid.after['cg-marb'] === 0 && cgPaid.after['cg-fee'] === cg.before['cg-fee'] && cgPaid.after['cg-multa'] === 40 && Object.keys(cg.before).filter((id) => id !== 'cg-marb').every((id) => cgPaid.after[id] === cg.before[id]), JSON.stringify([cg.before, cgPaid.after]));
+            record('"Aplicado a" dice el marbete (no "Cargos especiales" ni la cuota)', JSON.stringify(cgPaid.applied) === '["Pago de marbetes"]', JSON.stringify(cgPaid.applied));
+            equal('el pago sube a la nube', await idle(), 'ok');
+            const cloud = cgPaid.tx ? await waitFor('el pago esta en la nube con allocTo', async () => { const d = await txRef(cgPaid.tx.id).get(); return d.exists && Array.isArray(d.data().allocTo) ? d.data() : null; }, 20000) : null;
+            equal('en la nube: alloc y allocTo', cloud && [cloud.alloc, cloud.allocTo], [{ extra: 61 }, ['cg-marb']]);
+        }
+
         console.log('\nVerificar comprobante: solo los bancos dados de alta en Bancos');
         {
             // La cuenta se abre de verdad (va a la nube) y al final se desactiva: no se borra y no estorba a las demas pruebas

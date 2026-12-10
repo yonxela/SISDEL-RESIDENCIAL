@@ -165,7 +165,7 @@
         // cada salida su privilegio, el mismo de la ventana Estado de cuenta
         [/^(toggleEcQuickMenu|ecQuickView|ecQuickWhatsApp|ecQuickPrint|ecQuickPDF)\(/, ['residentes_estado']],
         // Meses pendientes del Ingreso (lo que debe el residente, mes por mes)
-        [/^(incMonthPick|incMonthsMora|incMonthsClear)\(/, ['residentes_estado']],
+        [/^(incMonthPick|incCargoPick|incMonthsMora|incMonthsClear)\(/, ['residentes_estado']],
         [/^(ecQuickPrint|ecQuickPDF)\(/, ['reportes_exportar']],
         [/^ecQuickWhatsApp\(/, ['reportes_exportar', 'residentes_contactar']],
         [/^saveSettings\(/, CONFIG_WRITE_KEYS],

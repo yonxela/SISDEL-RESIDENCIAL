@@ -143,6 +143,14 @@ async function run() {
 
         console.log('\nEl administrador, sin nada marcado (lo trae su rol): el recibo del pago que cubrio tres cuotas y su mora');
         await adminDoc.update({ privilegios: { ...previousPrivileges } });
+        // Antes de salir de Finanzas se le dan unos segundos. Medido el 2026-12-09 con un guion aparte: si la prueba sale de
+        // finanzas.html a menos de unos 2 s de haberla abierto, el emulador de Firestore deja sin respuesta unos 45 s la primera
+        // escritura de la pagina siguiente (el diagnostico de carga del panel); page.settle se cansa de esperarla a los 5 s y el
+        // cierre de sesion la corta a medias, y entonces el emulador deja sin respuesta tambien las lecturas nuevas de la pagina
+        // que sigue: la prueba se quedaba en "Buscando si ya tiene recibo SAT..." (siempre en la primera corrida despues de
+        // levantar los emuladores y a veces en las demas). Con 1 s mas ya no pasaba; se esperan 4. No depende de los privilegios
+        // ni de lo que guarde OIKOS (pasa igual sin cambiar nada y sin escrituras pendientes)
+        await sleep(4000);
         // Antes de salir de cada pagina se espera a que termine de guardar (ver page.settle: el emulador se traba si no)
         await page.settle();
         await page.goto(`${BASE}/admin.html`);

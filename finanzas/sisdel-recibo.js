@@ -143,7 +143,11 @@
         const o = opts || {};
         const fallback = (amount) => (amount > 0 ? [{ description: clean(o.concept) || 'Pago', qty: 1, price: money(amount), type: 'Servicio' }] : []);
         if (!paid) return fallback(cents(o.amount));
-        if (!paid.exact || (!paid.rows.length && paid.credit <= 0)) return fallback(paid.amount);
+        return detail(paid, o) || fallback(paid.amount);
+    }
+    // El desglose de lo que cubrio el pago, o null si no se puede desglosar (lo cubierto no suma el pago, o son demasiadas lineas)
+    function detail(paid, o) {
+        if (!paid || !paid.exact || (!paid.rows.length && paid.credit <= 0)) return null;
         const out = [];
         const groups = [];
         const push = (description, price, period) => {
@@ -171,8 +175,44 @@
             const months = monthsLabel(line.periods);
             return { description: clean(line.description + (months ? ' - ' + months : '')), qty: line.qty, price: money(line.price), type: 'Servicio' };
         });
-        if (result.length > MAX_LINES || total(result) !== money(paid.amount)) return fallback(paid.amount);
+        if (result.length > MAX_LINES || total(result) !== money(paid.amount)) return null;
         return result;
+    }
+
+    // ── "Aplicado a" (2026-12-09): lo que cubrio un pago, en palabras para el comprobante de OIKOS, el detalle del movimiento
+    // y el aviso del Ingreso. Un pago cubre primero lo mas antiguo: uno registrado como "cuota de noviembre" puede haber
+    // cubierto octubre (paso en Delco II: el pago estaba, pero el vecino lo buscaba en otro mes). No es el documento de la
+    // SAT: aqui la mora se llama mora. [{ label, amount }] en unidades; [] si no se puede desglosar.
+    const APPLIED_MORA = 'Mora';
+    const APPLIED_CREDIT = 'Saldo a favor para las próximas cuotas';
+    function applied(paid) {
+        const list = detail(paid, { moraText: APPLIED_MORA, creditText: APPLIED_CREDIT });
+        return (list || []).map((line) => ({ label: line.description + (line.qty > 1 ? ` (x${line.qty})` : ''), amount: money(Math.round(line.qty * line.price * 100)) }));
+    }
+    // Los periodos (AAAA-MM) de las cuotas a las que les llego algo de este pago (capital o mora), del mas antiguo al mas nuevo
+    function coveredPeriods(paid) {
+        const seen = {};
+        return ((paid && paid.rows) || []).filter((r) => r.kind === 'fee' && r.period && (r.capitalPaid > 0 || r.moraPaid > 0) && !seen[r.period] && (seen[r.period] = true)).map((r) => r.period).sort();
+    }
+    // Los meses que nombra un texto ("Cuota - Noviembre 2026", "pago de octubre y noviembre de 2026"): [{ m (0 a 11), y (o null) }]
+    function monthsNamed(text) {
+        const plain = String(text || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+        const out = [];
+        const re = new RegExp('(?:^|[^a-z])(' + MONTHS.join('|') + '|setiembre)(?![a-z])(?:\\s+(?:de\\s+|del\\s+)?(\\d{4}))?', 'g');
+        let m;
+        while ((m = re.exec(plain))) out.push({ m: m[1] === 'setiembre' ? 8 : MONTHS.indexOf(m[1]), y: m[2] ? parseInt(m[2], 10) : null });
+        return out;
+    }
+    // El concepto nombra un mes y el pago NO le llega a ninguno de los meses nombrados (cubre otros, mas antiguos):
+    // { named: 'noviembre 2026', covers: 'octubre 2026' }; null si coincide, si el concepto no nombra meses o si el pago no
+    // cubre ninguna cuota (un adelanto queda como saldo a favor y se aplica solo a la cuota que venga).
+    function monthMismatch(concept, paid) {
+        const named = monthsNamed(concept);
+        const periods = coveredPeriods(paid);
+        const parts = periods.map(periodParts).filter(Boolean);
+        if (!named.length || !parts.length) return null;
+        if (named.some((n) => parts.some((p) => p.m === n.m && (n.y === null || n.y === p.y)))) return null;
+        return { named: joinList(named.map((n) => MONTHS[n.m] + (n.y ? ' ' + n.y : ''))), covers: monthsLabel(periods) };
     }
 
     // El total de unas lineas, al centavo (como lo suma el servidor: cada linea redondeada)
@@ -275,7 +315,7 @@
     }
 
     return {
-        paidBy, lines, total, monthsLabel, feeName, buyerFrom, buyerProblem, recentBuyers, validNit, validCui, cleanNit, cleanCui, requestId, observations,
+        paidBy, lines, applied, coveredPeriods, monthsNamed, monthMismatch, total, monthsLabel, feeName, buyerFrom, buyerProblem, recentBuyers, validNit, validCui, cleanNit, cleanCui, requestId, observations,
         MORA_TEXT, CREDIT_TEXT, CF_LIMIT, MAX_LINES
     };
 });

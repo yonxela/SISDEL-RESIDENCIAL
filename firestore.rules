@@ -712,6 +712,37 @@ service cloud.firestore {
         allow create: if pFinanzasSaldosAjustar(condoId) && respaldoOk();
         allow update, delete: if false;
       }
+      // Registro de intentos y control de recibos (2026-12-09). Cada pago o gasto que se registra en OIKOS deja aqui, en una
+      // escritura APARTE de la del movimiento, lo que se intento guardar (kind 'intento': monto, residente, recibo, documento,
+      // quien y la hora del servidor; nunca la foto). Si el movimiento despues no llega a la nube (asi se perdieron dos pagos a
+      // medianoche), el Control de recibos de OIKOS sabe que era. kind 'revision' (id rev_<numero>): la oficina ya reviso un
+      // numero de recibo sin movimiento y anoto que paso; lo marca quien anula pagos. Solo se agrega: nadie lo cambia ni lo borra.
+      match /finanzas_intentos/{docId} {
+        function attemptOk() {
+          let d = request.resource.data;
+          return d.get('id', '') == docId
+            && d.get('byId', '') == request.auth.uid
+            && d.get('byName', '') is string && d.byName.size() <= 80
+            && d.get('at', '') is string && d.at.size() <= 40
+            && d.get('serverAt', null) == request.time
+            && ((d.get('kind', '') == 'intento'
+                  && d.keys().hasOnly(['id', 'kind', 'type', 'amount', 'resiId', 'receiptNum', 'docNum', 'concept', 'date', 'at', 'byId', 'byName', 'serverAt'])
+                  && d.get('type', '') in ['income', 'expense']
+                  && d.get('amount', 0) is number && d.amount > 0
+                  && d.get('resiId', '') is string && d.get('resiId', '').size() <= 80
+                  && d.get('receiptNum', '') is string && d.get('receiptNum', '').size() <= 20
+                  && d.get('docNum', '') is string && d.get('docNum', '').size() <= 60
+                  && d.get('concept', '') is string && d.get('concept', '').size() <= 200
+                  && d.get('date', '') is string && d.get('date', '').size() <= 40)
+                || (d.get('kind', '') == 'revision' && (isMaster() || pFinanzasPagosAnular(condoId))
+                  && d.keys().hasOnly(['id', 'kind', 'n', 'note', 'at', 'byId', 'byName', 'serverAt'])
+                  && d.get('n', 0) is int && d.n > 0 && docId == 'rev_' + string(d.n)
+                  && d.get('note', '') is string && d.note.size() >= 5 && d.note.size() <= 300));
+        }
+        allow read: if canReadFinance();
+        allow create: if (isMaster() || pFinanzasUsar(condoId)) && attemptOk();
+        allow update, delete: if false;
+      }
       match /finanzas_movimientos/{docId} {
         allow read: if canReadFinance();
         allow create: if validFinanceItem() && movementCreateOk();

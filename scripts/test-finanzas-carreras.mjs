@@ -301,6 +301,31 @@ console.log('\nUn movimiento que la nube rechaza no deja sin guardar a los demas
     a.close();
 }
 
+console.log('\nOIKOS espera a que la nube confirme antes de decir "Registrado" (whenSaved)');
+{
+    const server = createServer(); seed(server, 3);
+    const a = await open(server, { can: privileges('finanzas.pagos_registrar') });
+    add(a, payment('w1'));
+    equal('un pago normal: la nube lo confirma', await a.sync.whenSaved('w1', 3000), 'saved');
+    equal('y si se pregunta despues, ya se sabe', [await a.sync.whenSaved('w1', 50), await a.sync.whenSaved('m-0001', 50)], ['saved', 'saved']);
+    add(a, { id: 'w2', type: 'expense', amount: 90, concept: 'Luz', date: new Date().toISOString() });
+    equal('un gasto que no puede registrar: descartado', await a.sync.whenSaved('w2', 3000), 'rejected');
+    server.failCommit = (writes) => (writes.some((w) => w.path.endsWith('/w3')) ? 'permission-denied' : null);
+    add(a, payment('w3'));
+    equal('un pago que la nube rechaza: rechazado (sigue en el equipo)', [await a.sync.whenSaved('w3', 3000), live(a).includes('w3')], ['denied', true]);
+    server.failCommit = null;
+    a.sync.retry();
+    equal('al reintentar, la nube lo acepta', [await a.sync.whenSaved('w3', 3000), !!txDoc(server, 'w3'), a.sync.hasUnsynced()], ['saved', true, false]);
+    server.failCommit = (writes) => (writes.some((w) => w.path.endsWith('/w4')) ? 'unavailable' : null);
+    add(a, payment('w4'));
+    equal('sin conexion con la nube: queda pendiente (no se da por registrado)', [await a.sync.whenSaved('w4', 900), !!txDoc(server, 'w4'), a.sync.hasUnsynced(), a.sync.unsyncedMovements().map((i) => i.id)], ['pending', false, true, ['w4']]);
+    server.failCommit = null;
+    a.sync.retry();
+    equal('cuando vuelve, sube solo y se confirma', [await a.sync.whenSaved('w4', 3000), !!txDoc(server, 'w4'), a.sync.hasUnsynced()], ['saved', true, false]);
+    equal('un movimiento que nadie registro no se da por guardado', await a.sync.whenSaved('no-existe', 200), 'pending');
+    a.close();
+}
+
 console.log(`\nResultado: ${passed} correctas, ${failures.length} fallas`);
 if (failures.length) failures.forEach((f) => console.log('  - ' + f));
 process.exit(failures.length ? 1 : 0);

@@ -93,6 +93,10 @@ async function run() {
             await page.goto(`${BASE}/finanzas.html`);
             const state = await page.waitFor(OPENED, 'el Sistema Financiero', 60000);
             if (state === 'ok') await page.waitFor(IDLE, 'que termine de sincronizar', 30000);
+            // Desde el 2026-12-09 el comprobante de un pago sale cuando la nube lo confirma (medio segundo despues). Estas
+            // pruebas registran y cierran el comprobante en el mismo paso, sin esperar: se les deja el comprobante inmediato de
+            // antes (sin el puente). La espera de la nube se prueba aparte, en test-pagos-seguros.mjs.
+            await page.evaluate(`(() => { window.sisdelSaved = null; })()`);
             return state;
         };
         const idle = async () => { await sleep(500); return page.waitFor(IDLE, 'que termine de guardar', 30000); };
@@ -1312,9 +1316,11 @@ async function run() {
             const plain = Store.get('transactions').filter((t) => t.type === 'income' && !t.alloc && !t.creditAfter).pop();
             const withAlloc = _buildVoucherPdf(window.__allocTx);
             const without = plain ? _buildVoucherPdf(plain.id) : null;
-            return [withAlloc && Math.round(withAlloc.doc.internal.pageSize.getHeight()), without && Math.round(without.doc.internal.pageSize.getHeight()), without && Math.round(without.doc.internal.pageSize.getWidth()), withAlloc && Math.round(withAlloc.doc.internal.pageSize.getWidth())];
+            // Desde el 2026-12-09 un pago sin reparto dirigido tambien dice a que se aplico (lo mas antiguo primero): crece 7 mm y 5 por linea
+            const applied = plain ? paymentAppliedLines(plain).length : 0;
+            return [withAlloc && Math.round(withAlloc.doc.internal.pageSize.getHeight()), without && Math.round(without.doc.internal.pageSize.getHeight()), without && Math.round(without.doc.internal.pageSize.getWidth()), withAlloc && Math.round(withAlloc.doc.internal.pageSize.getWidth()), applied];
         })()`);
-        equal('el comprobante es horizontal (148 x 115, como se dibuja: antes jsPDF lo giraba y se cortaba a la derecha) y el de un pago dirigido es mas alto (lleva "Aplicado a:")', [pdfHeights[0] > pdfHeights[1], pdfHeights[1], pdfHeights[2], pdfHeights[3]], [true, 115, 148, 148]);
+        equal('el comprobante es horizontal (148 de ancho y 115 de alto mas sus lineas de "Aplicado a:"; antes jsPDF lo giraba y se cortaba a la derecha) y el de un pago dirigido tambien las lleva', [pdfHeights[0] > 115, pdfHeights[1] === 115 + (pdfHeights[4] ? 7 + 5 * pdfHeights[4] : 0), pdfHeights[2], pdfHeights[3]], [true, true, 148, 148]);
         // Un residente sin deuda: el Detalle dice que no debe nada
         const none = await oikos(`(() => { openModal('modal-income'); setIncTab('detalle'); syncIncAlloc({ id: '__sin_deuda__', name: 'Nadie' }); return [document.getElementById('inc-alloc-empty').textContent, document.getElementById('inc-alloc-empty').classList.contains('hidden'), document.getElementById('inc-alloc-wrap').classList.contains('hidden')]; })()`);
         equal('sin deuda, el Detalle dice que no debe nada y que lo que pague queda a favor', none, ['No debe nada: lo que pague quedará como saldo a favor y se aplicará solo a sus próximas cuotas.', false, true]);

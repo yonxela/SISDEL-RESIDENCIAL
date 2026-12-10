@@ -41,6 +41,10 @@
             font-size: 0.85rem; font-weight: 600; flex-wrap: wrap;
         }
         .fin-banner.show { display: flex; }
+        /* SISDEL (2026-12-09): aviso fijo mientras este equipo tenga movimientos que la nube todavia no tiene */
+        .fin-unsynced { background: var(--danger); color: #fff; font-weight: 800; }
+        .fin-unsynced .btn { background: #fff; color: #b91c1c; border: 0; font-weight: 800; }
+        .fin-unsynced .btn.btn-ghost { background: transparent; color: #fff; text-decoration: underline; }
 
         /* SISDEL (2026-12-09): un pago o un gasto que NO se guardo se dice en una ventana que hay que cerrar a mano (antes era un
            aviso que se iba solo y el pago se perdia sin que nadie lo notara). Encima de todo, tambien del reporte de QR. */
@@ -146,6 +150,13 @@
         <button class="btn btn-primary btn-sm" id="btnReload">Actualizar</button>
     </div>
 
+    <!-- Movimientos de este equipo que la nube todavia no tiene (ver paintUnsynced): fijo hasta que suban -->
+    <div class="fin-banner fin-unsynced" id="unsyncedBanner" role="alert">
+        <span id="unsyncedText"></span>
+        <button type="button" class="btn btn-sm" id="btnUnsyncedRetry">Reintentar ahora</button>
+        <button type="button" class="btn btn-ghost btn-sm" id="btnUnsyncedView">Ver cuáles</button>
+    </div>
+
     <!-- Un pago, un gasto u otro movimiento que no se guardo: ventana que se cierra a mano (ver showLost) -->
     <div class="modal-overlay" id="finLost" hidden role="alertdialog" aria-modal="true" aria-labelledby="finLostTitle">
         <div class="modal fin-lost">
@@ -237,8 +248,8 @@
     <script src="sisdel-core.js?v=20261208a"></script>
     <script src="vecino-config.js?v=20261202a"></script>
     <script src="finanzas-datos.js?v=20261112a"></script>
-    <script src="finanzas-sync.js?v=20261209c"></script>
-    <script src="finanzas-bloqueo.js?v=20261209c"></script>
+    <script src="finanzas-sync.js?v=20261209d"></script>
+    <script src="finanzas-bloqueo.js?v=20261209d"></script>
     <script src="finanzas-bancos.js?v=20261202a"></script>
     <script src="finanzas/sisdel-presupuesto.js?v=20261130a"></script>
     <script src="finanzas-presupuesto.js?v=20261130a"></script>
@@ -1005,6 +1016,106 @@
                     banner.classList.add('show');
                 }
             });
+
+            // OIKOS espera aqui a que la nube confirme un pago o un gasto antes de decir "Registrado" y de dar el comprobante
+            // (al saber que paso con el movimiento, el aviso fijo de arriba se pone al dia sin esperar a su reloj)
+            window.sisdelSaved = { when: (id, ms) => sync.whenSaved(id, ms).then((state) => { try { paintUnsynced(); } catch { /* todavia no hay aviso que pintar */ } return state; }), retry: () => sync.retry() };
+
+            // ── Registro de intentos y control de recibos (condominios/{c}/finanzas_intentos) ──
+            // OIKOS anota aqui, en una escritura APARTE de la del movimiento, cada pago o gasto que registra (sin la foto):
+            // si el movimiento no llega a la nube, el Control de recibos sabe que era. Tambien las revisiones (rev_<numero>).
+            {
+                const fb = window.sisdelFirebase;
+                const triesRef = () => fb.db.collection('condominios').doc(condoId).collection('finanzas_intentos');
+                const text = (v, n) => String(v === undefined || v === null ? '' : v).slice(0, n);
+                const stamp = () => window.firebase.firestore.FieldValue.serverTimestamp();
+                window.sisdelIntentos = {
+                    canReview: SISDEL.can('finanzas.pagos_anular'),
+                    // Nunca frena el registro del pago: si no se pudo anotar, queda en la consola
+                    log(tx) {
+                        try {
+                            const user = fb.auth.currentUser;
+                            if (!user || !tx || tx.id === undefined || tx.id === null || !(tx.type === 'income' || tx.type === 'expense')) return;
+                            const id = String(tx.id).replace(/\//g, '_');
+                            triesRef().doc(id).set({
+                                id, kind: 'intento', type: tx.type, amount: Number(tx.amount) || 0, resiId: text(tx.resiId, 80), receiptNum: text(tx.receiptNum, 20),
+                                docNum: text(tx.docNum, 60), concept: text(tx.concept, 200), date: text(tx.date, 40), at: new Date().toISOString(),
+                                byId: user.uid, byName: text((window.sisdelWho || {}).name, 80), serverAt: stamp()
+                            }).catch((error) => console.warn('Sistema Financiero: no se anoto el intento', error && error.code));
+                        } catch (error) { console.warn('Sistema Financiero: no se anoto el intento', error); }
+                    },
+                    // Los intentos de los ultimos dias y todas las revisiones (dos consultas simples, sin indices compuestos)
+                    async load(days = 120) {
+                        const since = new Date(Date.now() - days * 86400000);
+                        const [recent, reviews] = await Promise.all([triesRef().where('serverAt', '>=', since).get(), triesRef().where('kind', '==', 'revision').get()]);
+                        const byId = new Map();
+                        recent.docs.concat(reviews.docs).forEach((d) => byId.set(d.id, { ...d.data(), id: d.id }));
+                        const all = [...byId.values()];
+                        return { attempts: all.filter((x) => x.kind === 'intento'), reviews: all.filter((x) => x.kind === 'revision') };
+                    },
+                    // Un numero de recibo sin movimiento ya se reviso: queda la nota, quien y cuando (true si se guardo)
+                    async review(n, note) {
+                        const user = fb.auth.currentUser;
+                        const num = parseInt(n, 10);
+                        if (!user || !(num > 0)) return false;
+                        try {
+                            await triesRef().doc('rev_' + num).set({ id: 'rev_' + num, kind: 'revision', n: num, note: text(note, 300), at: new Date().toISOString(), byId: user.uid, byName: text((window.sisdelWho || {}).name, 80), serverAt: stamp() });
+                            return true;
+                        } catch (error) { console.warn('Sistema Financiero: no se guardo la revision', error && error.code); return false; }
+                    }
+                };
+            }
+
+            // ── Aviso fijo: movimientos de este equipo que la nube todavia no tiene ──
+            // Sale cuando un pago, un gasto, un descuento de mora o una actualizacion de saldo lleva mas de 8 segundos sin
+            // subir (sin conexion, la nube lo rechazo, quedo de una sesion anterior) y no se va hasta que sube.
+            const unsyncedBar = document.getElementById('unsyncedBanner');
+            const UNSYNCED_AFTER_MS = 8000;
+            let unsyncedSince = 0;
+            const unsyncedMoney = () => { try { return sync.unsyncedMovements().filter(isMoney); } catch { return []; } };
+            function paintUnsynced() {
+                const items = unsyncedMoney();
+                if (!items.length) { unsyncedSince = 0; unsyncedBar.classList.remove('show'); return; }
+                if (!unsyncedSince) unsyncedSince = Date.now();
+                if (Date.now() - unsyncedSince < UNSYNCED_AFTER_MS) return;
+                document.getElementById('unsyncedText').textContent = (items.length === 1 ? 'HAY 1 MOVIMIENTO SIN GUARDAR EN LA NUBE' : `HAY ${items.length} MOVIMIENTOS SIN GUARDAR EN LA NUBE`) + ' · No cierre esta página ni la sesión.';
+                unsyncedBar.classList.add('show');
+            }
+            setInterval(paintUnsynced, 2000);
+            document.getElementById('btnUnsyncedRetry').addEventListener('click', () => { sync.retry(); SISDEL.showToast('Reintentando guardar en la nube...', 'info'); });
+            document.getElementById('btnUnsyncedView').addEventListener('click', () => {
+                const items = unsyncedMoney();
+                if (!items.length) { paintUnsynced(); return; }
+                showLost({
+                    title: items.length === 1 ? 'Este movimiento todavía NO está en la nube' : `Estos ${items.length} movimientos todavía NO están en la nube`,
+                    lead: 'Están guardados solo en este equipo:',
+                    items, why: false,
+                    what: 'Se suben solos cuando vuelve la conexión. Si no suben con «Reintentar ahora», cierre la sesión, vuelva a entrar en ESTE equipo y abra Finanzas. No borre los datos del navegador.'
+                });
+            });
+
+            // ── El reloj de este equipo ──
+            // Los pagos llevan la fecha y la hora del equipo: con el reloj corrido quedan con otra fecha (cambia la mora) y, si
+            // pasa de un dia, las reglas los rechazan. Se compara con la hora del servidor al abrir y se avisa desde 15 minutos.
+            const clockSkewMinutes = (localMs, serverMs) => (Number.isFinite(serverMs) ? Math.round((localMs - serverMs) / 60000) : 0);
+            (async () => {
+                try {
+                    const t0 = Date.now();
+                    const res = await fetch('finanzas.html?reloj=' + t0, { method: 'HEAD', cache: 'no-store' });
+                    const server = Date.parse(res.headers.get('date') || '');
+                    const local = (t0 + Date.now()) / 2;
+                    const skew = clockSkewMinutes(local, server);
+                    if (Math.abs(skew) < 15) return;
+                    const fmt = (ms) => new Date(ms).toLocaleString('es-GT', { timeZone: 'America/Guatemala', day: 'numeric', month: 'long', year: 'numeric', hour: 'numeric', minute: '2-digit' });
+                    logLost('reloj', [{ id: 'reloj', type: 'reloj', amount: skew, date: new Date(local).toISOString(), created_at: new Date(server).toISOString() }]);
+                    showLost({
+                        title: 'ATENCIÓN: la fecha o la hora de este equipo está mal',
+                        lead: `Este equipo dice ${fmt(local)} y la hora correcta de Guatemala es ${fmt(server)}.`,
+                        items: [], why: false,
+                        what: 'Corrija la fecha, la hora y la zona horaria del equipo ANTES de registrar pagos o gastos: quedarían con una fecha equivocada o no se guardarían.'
+                    });
+                } catch { /* sin conexion: no se puede comparar */ }
+            })();
 
             try {
                 await sync.ready;

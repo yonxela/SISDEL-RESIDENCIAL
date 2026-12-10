@@ -1176,10 +1176,98 @@
             months: Array.from(months.keys()).sort().map((key) => ({ key, label: periodLabel(key), charges: fromCents(months.get(key).charges), payments: fromCents(months.get(key).payments) }))
         };
     }
+    // ── Control de recibos (2026-12-09) ──
+    // Cada pago y cada gasto de OIKOS lleva un numero de recibo correlativo (ER0187: las letras son del nombre, el numero es
+    // el correlativo del condominio; lo lleva settings.receiptCounter). Un numero que el contador ya paso y que no tiene
+    // ningun movimiento es un pago o un gasto que se numero y NO se guardo (asi se detectaron los dos que se perdieron a
+    // medianoche). Aqui se cruzan los numeros con los movimientos (tambien los anulados), con el registro de intentos de la
+    // nube (finanzas_intentos: lo que se intento guardar, quien y cuando) y con las revisiones (un numero ya revisado, con
+    // su nota, deja de avisar). No modifica nada.
+    //   txs: movimientos crudos (con anulados); opts: { counter, attempts, reviews, now (ms), graceMs }
+    function receiptNumber(ref) {
+        const m = /(\d{4,})$/.exec(String(ref || ''));
+        return m ? parseInt(m[1], 10) : 0;
+    }
+    function receiptControl(txs, opts) {
+        const o = opts || {};
+        const now = Number.isFinite(o.now) ? o.now : Date.now();
+        const grace = Number.isFinite(o.graceMs) ? o.graceMs : 3 * 60 * 1000;
+        const byNumber = new Map();
+        const ids = new Set();
+        (txs || []).forEach((t) => {
+            if (!t) return;
+            if (t.id !== undefined && t.id !== null) ids.add(String(t.id));
+            if (t.type !== 'income' && t.type !== 'expense') return;
+            const n = receiptNumber(t.receiptNum);
+            if (!n) return;
+            if (!byNumber.has(n)) byNumber.set(n, []);
+            byNumber.get(n).push(t);
+        });
+        const stampOf = (t) => String((t && (t.created_at || t.date)) || '');
+        const brief = (t) => (t ? { id: String(t.id), ref: String(t.receiptNum || ''), type: t.type, amount: Number(t.amount) || 0, resiId: t.resiId ? String(t.resiId) : '', concept: String(t.concept || ''), docNum: String(t.docNum || ''), at: stampOf(t), deleted: !!t.deleted } : null);
+        const attemptsByNumber = new Map();
+        const attempts = (o.attempts || []).filter((a) => a && a.kind !== 'revision' && a.id !== undefined && a.id !== null);
+        attempts.forEach((a) => { const n = receiptNumber(a.receiptNum); if (n && !attemptsByNumber.has(n)) attemptsByNumber.set(n, a); });
+        const reviews = new Map();
+        (o.reviews || []).forEach((r) => { const n = parseInt(r && r.n, 10); if (n > 0) reviews.set(n, r); });
+        const numbers = Array.from(byNumber.keys());
+        const top = Math.max(parseInt(o.counter, 10) || 0, numbers.length ? Math.max.apply(null, numbers) : 0);
+        const rows = [];
+        const missing = [];
+        const repeated = [];
+        const jumps = [];
+        const counts = { issued: top, registered: 0, annulled: 0, missing: 0, reviewed: 0, repeated: 0, skipped: 0 };
+        // Mas de `maxRun` numeros SEGUIDOS sin movimiento no son recibos perdidos: la numeracion salto (una carga con sus
+        // propias referencias, un numero escrito a mano). Se cuentan aparte y no avisan; los que tengan un intento anotado
+        // o una revision si salen uno por uno.
+        const maxRun = Number.isFinite(o.maxRun) ? o.maxRun : 25;
+        let n = 1;
+        while (n <= top) {
+            const list = byNumber.get(n);
+            if (list) {
+                const alive = list.filter((t) => !t.deleted);
+                if (list.length > 1) { counts.repeated++; repeated.push({ n, items: list.map(brief) }); }
+                if (alive.length) counts.registered++; else counts.annulled++;
+                rows.push({ n, state: alive.length ? 'registrado' : 'anulado', tx: brief(alive[0] || list[0]), count: list.length });
+                n++;
+                continue;
+            }
+            // Un tramo de numeros seguidos sin movimiento: entre que recibos esta (el anterior y el siguiente con movimiento)
+            let end = n;
+            while (end + 1 <= top && !byNumber.has(end + 1)) end++;
+            const before = n > 1 ? brief(byNumber.get(n - 1)[0]) : null;
+            const after = end < top ? brief(byNumber.get(end + 1)[0]) : null;
+            const jump = end - n + 1 > maxRun;
+            let folded = 0;
+            for (let k = n; k <= end; k++) {
+                const review = reviews.get(k) || null;
+                const attempt = attemptsByNumber.get(k) || null;
+                if (jump && !review && !attempt) { folded++; continue; }
+                const row = { n: k, state: review ? 'revisado' : 'falta', attempt, review, before, after };
+                if (review) counts.reviewed++; else { counts.missing++; missing.push(row); }
+                rows.push(row);
+            }
+            if (folded) { jumps.push({ from: n, to: end, count: folded }); rows.push({ n, to: end, state: 'salto', count: folded }); counts.skipped += folded; }
+            n = end + 1;
+        }
+        counts.issued = top - counts.skipped;
+        rows.sort((a, b) => a.n - b.n || (a.state === 'salto' ? -1 : b.state === 'salto' ? 1 : 0));
+        // Intentos que nunca llegaron a ser un movimiento y cuyo numero SI existe (lo tomo otro pago) o no tienen numero
+        const lost = attempts.filter((a) => {
+            if (ids.has(String(a.id))) return false;
+            const at = Date.parse(a.at || '');
+            if (Number.isFinite(at) && now - at < grace) return false;   // recien hecho: todavia puede estar subiendo
+            const n = receiptNumber(a.receiptNum);
+            if (n && reviews.has(n)) return false;
+            return !(n && !byNumber.has(n) && n <= top);                 // el que falta ya esta en `missing`
+        });
+        return { top, rows, missing, repeated, jumps, lostAttempts: lost, counts, alert: counts.missing + lost.length };
+    }
+
     const HISTORY_KINDS = {
         pago: 'Pago', saldo_inicial: 'Saldo a favor inicial', ajuste_baja: 'Actualización de saldo (baja)', ajuste_sube: 'Actualización de saldo (sube)',
         cuota: 'Cuota', cargo: 'Cargo', mora: 'Mora', egreso: 'Egreso'
     };
 
-    return { MAX_MONTHS, NO_FASE, monthBalance, cashMonths, periodSummary, paymentMap, moraList, ownersList, advancedList, marbetesList, visitsReport, VISIT_STATUS, dayLabel, hourLabel, localStamp, stampLabel, stayLabel, periodLabel, accountDebt, pendingRows, withDueDates, pendingByYear, plain, moneyValue, slug, exportModel, addMonths, monthLong, creditCoverage, isOpeningCredit, paymentHistory, HISTORY_KINDS };
+    return { MAX_MONTHS, NO_FASE, monthBalance, cashMonths, periodSummary, paymentMap, moraList, ownersList, advancedList, marbetesList, visitsReport, VISIT_STATUS, dayLabel, hourLabel, localStamp, stampLabel, stayLabel, periodLabel, accountDebt, pendingRows, withDueDates, pendingByYear, plain, moneyValue, slug, exportModel, addMonths, monthLong, creditCoverage, isOpeningCredit, paymentHistory, HISTORY_KINDS, receiptControl, receiptNumber };
 });

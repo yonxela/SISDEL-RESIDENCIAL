@@ -1514,6 +1514,42 @@ async function run() {
         await denied('saldo: ni guarda respaldos', () => setDoc(rsref(adm13, 'rsp-a13'), resp(adm13, 'rsp-a13')));
         await denied('saldo: un pago marcado como ajuste no pasa por el camino de los pagos', () => setDoc(mref(cajero, 'aj-cp'), mv('aj-cp', { type: 'income', saldoAjuste: true })));
     }
+    // Registro de intentos y control de recibos (2026-12-09): cada pago o gasto que se registra deja anotado, aparte del
+    // movimiento, lo que se intento guardar; un numero de recibo sin movimiento se marca revisado con una nota. Solo se agrega.
+    {
+        const iref = (c, id) => rref(c, 'finanzas_intentos', id);
+        const now = new Date().toISOString();
+        const tryDoc = (c, id, extra = {}) => ({ id, kind: 'intento', type: 'income', amount: 350, resiId: 'u-ana', receiptNum: 'AN0042', docNum: 'B-900', concept: 'Cuota - Diciembre 2026', date: now, at: now, byId: c.auth.currentUser.uid, byName: 'Prueba', serverAt: serverTimestamp(), ...extra });
+        const revDoc = (c, n, extra = {}) => ({ id: 'rev_' + n, kind: 'revision', n, note: 'Se volvio a registrar con el recibo 43', at: now, byId: c.auth.currentUser.uid, byName: 'Prueba', serverAt: serverTimestamp(), ...extra });
+        await allowed('intentos: quien registra pagos anota lo que intento guardar', () => setDoc(iref(cajero, 'int-1'), tryDoc(cajero, 'int-1')));
+        await allowed('intentos: tambien el de un gasto (sin residente)', () => setDoc(iref(admin, 'int-2'), tryDoc(admin, 'int-2', { type: 'expense', resiId: '', receiptNum: 'EG0043', concept: 'Jardineria' })));
+        await denied('intentos: no se cambia', () => updateDoc(iref(cajero, 'int-1'), { amount: 1 }));
+        await denied('intentos: no se vuelve a escribir encima', () => setDoc(iref(cajero, 'int-1'), tryDoc(cajero, 'int-1', { amount: 1 })));
+        await denied('intentos: no se borra (ni el administrador)', () => deleteDoc(iref(admin, 'int-1')));
+        await denied('intentos: a nombre de otra persona se rechaza', () => setDoc(iref(cajero, 'int-3'), tryDoc(cajero, 'int-3', { byId: 'u-ana' })));
+        await denied('intentos: con una hora que no es la del servidor se rechaza', () => setDoc(iref(cajero, 'int-4'), tryDoc(cajero, 'int-4', { serverAt: new Date('2026-01-01T00:00:00Z') })));
+        await denied('intentos: con un campo de mas (la foto) se rechaza', () => setDoc(iref(cajero, 'int-5'), tryDoc(cajero, 'int-5', { receiptImg: 'data:image/jpeg;base64,AAAA' })));
+        await denied('intentos: un monto en cero o como texto se rechaza', async () => { await setDoc(iref(cajero, 'int-6'), tryDoc(cajero, 'int-6', { amount: '350' })); });
+        await denied('intentos: otro tipo que no es pago ni gasto se rechaza', () => setDoc(iref(cajero, 'int-7'), tryDoc(cajero, 'int-7', { type: 'charge' })));
+        await denied('intentos: con otro id que el del documento se rechaza', () => setDoc(iref(cajero, 'int-8'), tryDoc(cajero, 'otro')));
+        await denied('intentos: un vecino no anota ni lee', async () => { await setDoc(iref(ana, 'int-9'), tryDoc(ana, 'int-9')); });
+        await denied('intentos: un vecino no los lee', () => getDoc(iref(ana, 'int-1')));
+        await allowed('intentos: quien lee las finanzas los lee todos', () => getDocs(rcol(cajero, 'finanzas_intentos')));
+        await allowed('intentos: el auditor tambien (solo lectura)', () => getDocs(rcol(auditor, 'finanzas_intentos')));
+        await denied('intentos: el auditor no anota', () => setDoc(iref(auditor, 'int-a'), tryDoc(auditor, 'int-a')));
+        await denied('revision: el cajero (no anula pagos) no marca un recibo como revisado', () => setDoc(iref(cajero, 'rev_42'), revDoc(cajero, 42)));
+        await allowed('revision: quien anula pagos lo marca revisado con su nota', () => setDoc(iref(anulaPagos, 'rev_42'), revDoc(anulaPagos, 42)));
+        await denied('revision: no se cambia ni se vuelve a marcar', () => setDoc(iref(anulaPagos, 'rev_42'), revDoc(anulaPagos, 42, { note: 'Otra nota distinta' })));
+        await denied('revision: sin nota (menos de 5 letras) se rechaza', () => setDoc(iref(anulaPagos, 'rev_43'), revDoc(anulaPagos, 43, { note: 'ok' })));
+        await denied('revision: el id debe ser el del numero', () => setDoc(iref(anulaPagos, 'rev_44'), revDoc(anulaPagos, 45, { id: 'rev_44' })));
+        await denied('revision: un numero que no es entero positivo se rechaza', () => setDoc(iref(anulaPagos, 'rev_0'), revDoc(anulaPagos, 0)));
+        await allowed('revision: el administrador (anula pagos por su rol) tambien', () => setDoc(iref(admin, 'rev_50'), revDoc(admin, 50)));
+        await allowed('intentos: el Master tambien deja anotado lo que registra', () => setDoc(iref(master, 'int-m'), tryDoc(master, 'int-m')));
+        await denied('intentos: ni el Master lo cambia o lo borra', async () => { await updateDoc(iref(master, 'int-m'), { amount: 2 }); });
+        await denied('intentos: ni el Master lo borra', () => deleteDoc(iref(master, 'int-1')));
+        const kinds = (await getDocs(rcol(admin, 'finanzas_intentos'))).docs.map((d) => d.id + ':' + d.data().kind).sort();
+        record('intentos: en la base quedan los tres intentos y las dos revisiones, con la hora del servidor', JSON.stringify(kinds) === JSON.stringify(['int-1:intento', 'int-2:intento', 'int-m:intento', 'rev_42:revision', 'rev_50:revision']) && !!(await getDoc(iref(admin, 'int-1'))).data().serverAt.toMillis, JSON.stringify(kinds));
+    }
     // Carga de saldos de otro sistema (La Perla, 2026-11-20): la mora al corte, la mora exonerada y el saldo a favor inicial
     // (que no sale en caja) solo los pone una carga por script; desde el navegador nadie, ni el administrador
     const cutFee = (id, extra) => mv(id, { type: 'charge', kind: 'fee', period: '2026-10', manual: true, ...extra });

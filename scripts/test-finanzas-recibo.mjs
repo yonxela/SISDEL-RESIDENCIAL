@@ -228,5 +228,36 @@ console.log('\nUn pago, un documento');
     equal('sin datos no dice nada', R.observations({}, {}), '');
 }
 
+console.log('\n"Aplicado a": lo que cubrio un pago, para el comprobante y el aviso del Ingreso');
+{
+    // El caso de Delco II: debe octubre y noviembre (sin mora en ese condominio) y paga UNA cuota diciendo "noviembre"
+    const NO_RULES = {};
+    const f = (period) => ({ id: `fee_${period}`, type: 'charge', kind: 'fee', resiId: 'r1', period, amount: 350, date: `${period}-01`, concept: 'Cuota' });
+    const txs = [f('2026-10'), f('2026-11')];
+    const p = pay('p1', 350, '2026-12-03T18:00:00.000Z', { concept: 'Cuota - Noviembre 2026' });
+    const paid = R.paidBy(p, txs.concat([p]), NO_RULES, M);
+    equal('un pago de una cuota cubre la mas antigua que se debe, se llame como se llame', R.applied(paid), [{ label: 'Cuota de mantenimiento - octubre 2026', amount: 350 }]);
+    equal('los periodos a los que les llego algo', R.coveredPeriods(paid), ['2026-10']);
+    equal('el concepto nombra noviembre y el pago cubre octubre: se avisa con los dos meses', R.monthMismatch(p.concept, paid), { named: 'noviembre 2026', covers: 'octubre 2026' });
+    equal('si el concepto nombra el mes que cubre, o no nombra ninguno, no hay aviso', [R.monthMismatch('Cuota - Octubre 2026', paid), R.monthMismatch('Pago de mantenimiento', paid), R.monthMismatch('Pago de marbetes', paid)], [null, null, null]);
+    const both = pay('p2', 700, '2026-12-03T18:00:00.000Z', { concept: 'Pago de noviembre' });
+    const paidBoth = R.paidBy(both, txs.concat([both]), NO_RULES, M);
+    equal('si paga las dos, le llega tambien al mes nombrado: sin aviso, y las cuotas iguales van juntas', [R.monthMismatch(both.concept, paidBoth), R.applied(paidBoth)], [null, [{ label: 'Cuota de mantenimiento - octubre y noviembre 2026 (x2)', amount: 700 }]]);
+    // Con mora y saldo a favor (las reglas de La Perla): la mora se llama mora y lo que sobra, saldo a favor
+    const withMora = [fee('2026-09'), fee('2026-10')];
+    const big = pay('p3', 1000, '2026-12-10T18:00:00.000Z', { concept: 'Abono' });
+    const paidBig = R.paidBy(big, withMora.concat([big]), RULES, M);
+    const labels = R.applied(paidBig);
+    yes('con mora: las cuotas, la mora con su nombre y lo que sobra como saldo a favor; suma el pago', labels.some((l) => l.label === 'Mora' && l.amount > 0) && labels.some((l) => l.label === 'Saldo a favor para las próximas cuotas') && !labels.some((l) => /Gastos administrativos|Anticipo/.test(l.label)) && Math.round(labels.reduce((a, l) => a + l.amount * 100, 0)) === 100000);
+    equal('el recibo de la SAT sigue con sus propias palabras (la mora no se nombra)', brief(R.lines(paidBig, { concept: 'Abono', amount: 1000 })).filter((l) => /Gastos administrativos|Anticipo de cuotas/.test(l[0])).length, 2);
+    // Un adelanto: no debe nada y el pago queda a favor (no hay cuota cubierta: no se avisa)
+    const adv = pay('p4', 350, '2026-12-03T18:00:00.000Z', { concept: 'Cuota - Enero 2027' });
+    const paidAdv = R.paidBy(adv, [adv], NO_RULES, M);
+    equal('un adelanto queda como saldo a favor y no se avisa por el mes', [R.applied(paidAdv), R.monthMismatch(adv.concept, paidAdv)], [[{ label: 'Saldo a favor para las próximas cuotas', amount: 350 }], null]);
+    equal('los meses que nombra un texto, con o sin ano, sin importar acentos ni mayusculas', [R.monthsNamed('Cuota - NOVIEMBRE 2026'), R.monthsNamed('pago de octubre y noviembre de 2026'), R.monthsNamed('Setiembre'), R.monthsNamed('Pago de marbetes y mayordomía'), R.monthsNamed('')], [[{ m: 10, y: 2026 }], [{ m: 9, y: null }, { m: 10, y: 2026 }], [{ m: 8, y: null }], [], []]);
+    equal('el ano nombrado cuenta: noviembre 2025 no es noviembre 2026', R.monthMismatch('Cuota noviembre 2025', R.paidBy(both, txs.concat([both]), NO_RULES, M)), { named: 'noviembre 2025', covers: 'octubre y noviembre 2026' });
+    equal('sin pago, o un gasto, no hay nada que decir', [R.applied(null), R.coveredPeriods(null), R.monthMismatch('noviembre', null)], [[], [], null]);
+}
+
 console.log(`\n${passed} pruebas pasaron, ${failures.length} fallaron`);
 if (failures.length) { console.log('Fallaron:\n  - ' + failures.join('\n  - ')); process.exit(1); }

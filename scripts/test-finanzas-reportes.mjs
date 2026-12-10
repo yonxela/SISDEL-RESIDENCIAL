@@ -679,6 +679,44 @@ vm.createContext(sandbox);
 vm.runInContext(read('finanzas/sisdel-reportes.js'), sandbox);
 equal('en el navegador queda como SisdelReportesOikos y calcula lo mismo', JSON.stringify(sandbox.self.SisdelReportesOikos.monthBalance(txs, { dayKey: gtDay })), JSON.stringify(all));
 
+// ── Control de recibos (2026-12-09): un numero de recibo que el contador ya paso y que no tiene movimiento ──
+console.log('\nControl de recibos');
+{
+    const rc = (n, extra) => ({ id: 'tx' + n, type: 'income', amount: 350, resiId: 'r' + n, concept: 'Cuota', receiptNum: 'ER' + String(n).padStart(4, '0'), date: `2026-12-0${(n % 8) + 1}T18:00:00.000Z`, created_at: `2026-12-0${(n % 8) + 1}T18:00:00.000Z`, ...(extra || {}) });
+    const NOW = Date.parse('2026-12-09T12:00:00.000Z');
+    equal('el numero del recibo es el correlativo del final (las letras son del nombre)', [R.receiptNumber('ER0187'), R.receiptNumber('EG0042'), R.receiptNumber('XX12345'), R.receiptNumber('S/N'), R.receiptNumber(''), R.receiptNumber('A-045')], [187, 42, 12345, 0, 0, 0]);
+    const clean = R.receiptControl([rc(1), rc(2), rc(3)], { counter: 3, now: NOW });
+    equal('todo en orden: cada numero tiene su movimiento y no hay nada que avisar', [clean.counts, clean.alert, clean.missing, clean.lostAttempts], [{ issued: 3, registered: 3, annulled: 0, missing: 0, reviewed: 0, repeated: 0, skipped: 0 }, 0, [], []]);
+    // El caso de Delco II: el contador llego al 5 y el 4 no tiene pago
+    const lost = R.receiptControl([rc(1), rc(2, { deleted: true }), rc(3), rc(5), { id: 'c1', type: 'charge', kind: 'fee', amount: 350, receiptNum: 'ZZ0004' }, { id: 'g6', type: 'expense', amount: 90, receiptNum: 'EG0006', created_at: '2026-12-08T10:00:00.000Z' }], { counter: 6, now: NOW });
+    equal('un numero que el contador paso y no tiene pago ni gasto FALTA (una cuota con ese numero no cuenta)', [lost.counts, lost.alert, lost.missing.map((m) => m.n)], [{ issued: 6, registered: 4, annulled: 1, missing: 1, reviewed: 0, repeated: 0, skipped: 0 }, 1, [4]]);
+    equal('dice entre que recibos se perdio (el anterior y el siguiente con movimiento)', [lost.missing[0].before.ref, lost.missing[0].after.ref, lost.missing[0].attempt, lost.missing[0].review], ['ER0003', 'ER0005', null, null]);
+    equal('un recibo anulado no falta: se sabe que paso con el', lost.rows.filter((r) => r.state !== 'registrado').map((r) => [r.n, r.state]), [[2, 'anulado'], [4, 'falta']]);
+    equal('el contador manda aunque el ultimo numero no tenga movimiento', R.receiptControl([rc(1)], { counter: 2, now: NOW }).missing.map((m) => m.n), [2]);
+    equal('sin contador (un equipo viejo) cuenta hasta el mayor numero usado', R.receiptControl([rc(1), rc(3)], { now: NOW }).missing.map((m) => m.n), [2]);
+    // Con el registro de intentos de la nube se sabe QUE era el que falta
+    const attempt = { id: 'tx4', kind: 'intento', type: 'income', amount: 350, resiId: 'r4', receiptNum: 'HO0004', docNum: 'B-77', at: '2026-12-04T06:00:03.000Z', byName: 'Cajera' };
+    const known = R.receiptControl([rc(1), rc(2), rc(3), rc(5)], { counter: 5, attempts: [attempt, { id: 'tx5', kind: 'intento', type: 'income', amount: 350, receiptNum: 'ER0005', at: '2026-12-05T10:00:00.000Z' }], now: NOW });
+    equal('el intento anotado en la nube dice que era el recibo que falta (y no se cuenta dos veces)', [known.missing.map((m) => [m.n, m.attempt && m.attempt.id, m.attempt && m.attempt.amount]), known.lostAttempts, known.alert], [[[4, 'tx4', 350]], [], 1]);
+    // Un intento sin movimiento cuyo numero lo tomo despues otro pago (el contador no llego a subir): no hay salto, pero se avisa
+    const reused = R.receiptControl([rc(1), rc(2)], { counter: 2, attempts: [{ id: 'perdido', kind: 'intento', type: 'income', amount: 80, receiptNum: 'ZZ0002', at: '2026-12-08T10:00:00.000Z' }], now: NOW });
+    equal('un intento que nunca fue un movimiento se avisa aunque su numero lo tenga otro pago', [reused.missing, reused.lostAttempts.map((a) => a.id), reused.alert], [[], ['perdido'], 1]);
+    equal('un intento de hace menos de 3 minutos todavia puede estar subiendo: no se avisa', R.receiptControl([rc(1)], { counter: 1, attempts: [{ id: 'subiendo', kind: 'intento', type: 'income', amount: 80, receiptNum: 'ZZ0002', at: new Date(NOW - 60000).toISOString() }], now: NOW }).alert, 0);
+    // Revisado: la oficina ya vio el numero que falta y anoto que paso; deja de avisar y queda la nota
+    const reviewed = R.receiptControl([rc(1), rc(2), rc(3), rc(5)], { counter: 5, attempts: [attempt], reviews: [{ id: 'rev_4', kind: 'revision', n: 4, note: 'Se volvio a registrar con el recibo 6', byName: 'Admin' }], now: NOW });
+    equal('un numero revisado (con su nota) deja de avisar y conserva el intento y la nota', [reviewed.alert, reviewed.counts.missing, reviewed.counts.reviewed, reviewed.rows[3].state, reviewed.rows[3].review.note, reviewed.rows[3].attempt.id], [0, 0, 1, 'revisado', 'Se volvio a registrar con el recibo 6', 'tx4']);
+    const twice = R.receiptControl([rc(1), rc(2), { ...rc(2), id: 'otro' }], { counter: 2, now: NOW });
+    equal('un numero usado dos veces se cuenta como repetido (no falta ninguno)', [twice.counts.repeated, twice.repeated.map((r) => [r.n, r.items.length]), twice.alert], [1, [[2, 2]], 0]);
+    // La numeracion salto (una carga con sus referencias, un numero escrito a mano): no son miles de recibos perdidos
+    const jumped = R.receiptControl([rc(1), rc(2), { ...rc(3), receiptNum: 'ZZ9001' }, { ...rc(4), id: 'tx9003', receiptNum: 'ZZ9003' }], { counter: 9003, attempts: [{ id: 'perdido', kind: 'intento', type: 'income', amount: 60, receiptNum: 'AB0500', at: '2026-12-01T10:00:00.000Z' }], now: NOW });
+    equal('un salto largo de numeracion se cuenta aparte y no avisa; lo que falta de verdad y lo que tiene intento si', [jumped.jumps, jumped.missing.map((m) => m.n), jumped.counts.skipped, jumped.counts.issued, jumped.alert, jumped.rows.length], [[{ from: 3, to: 9000, count: 8997 }], [500, 9002], 8997, 6, 2, 7]);
+    equal('las filas van en orden, con el salto como una sola', jumped.rows.map((r) => [r.n, r.state]), [[1, 'registrado'], [2, 'registrado'], [3, 'salto'], [500, 'falta'], [9001, 'registrado'], [9002, 'falta'], [9003, 'registrado']]);
+    equal('el que falta dentro de un tramo corto dice entre cuales esta', [jumped.missing[1].before.ref, jumped.missing[1].after.ref], ['ZZ9001', 'ZZ9003']);
+    equal('sin movimientos ni contador no hay nada que revisar', [R.receiptControl([], {}).top, R.receiptControl(null, null).alert], [0, 0]);
+    const before = JSON.stringify([rc(1), rc(3)]); const input = JSON.parse(before); R.receiptControl(input, { counter: 3, now: NOW });
+    equal('no modifica lo que recibe', JSON.stringify(input), before);
+}
+
 console.log(`\nResultado: ${passed} correctas, ${failures.length} fallas`);
 if (failures.length) failures.forEach((f) => console.log(`  - ${f}`));
 process.exit(failures.length ? 1 : 0);

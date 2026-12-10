@@ -531,6 +531,24 @@ const SisdelFinanzas = (() => {
         const tell = (fn, payload) => { try { fn(payload); } catch (error) { console.error('Sistema Financiero: aviso', error); } };
         // Rechazos de la nube ya avisados en esta pagina (el mismo cambio no se avisa dos veces)
         const deniedTold = new Set();
+        // Que paso con cada movimiento que este equipo intento subir: 'saved' (la nube lo confirmo), 'rejected' (se descarto:
+        // el usuario no puede hacerlo) o 'denied' (la nube lo rechazo y sigue en este equipo). OIKOS espera el resultado
+        // antes de decir "Registrado" y de entregar el comprobante (whenSaved).
+        const outcomes = new Map();
+        const waiters = new Map();
+        function report(kind, ids, state) {
+            if (kind !== 'transactions') return;
+            ids.forEach((id) => {
+                outcomes.delete(id);
+                outcomes.set(id, state);
+                const set = waiters.get(id);
+                if (!set) return;
+                waiters.delete(id);
+                set.forEach((finish) => { try { finish(state); } catch (error) { console.error('Sistema Financiero: aviso', error); } });
+            });
+            // Solo importan los ultimos (una carga de cientos de cuotas no debe crecer sin fin)
+            while (outcomes.size > 500) outcomes.delete(outcomes.keys().next().value);
+        }
         // Marcas pequenas de este equipo (pendiente, vecinos conocidos); las pruebas pasan una propia por equipo
         const localStorage = (() => { try { return handlers.storage || window.localStorage; } catch { return null; } })();
         // Movimientos por pagina (las pruebas usan paginas chicas para probar la paginacion con pocos datos)
@@ -804,6 +822,7 @@ const SisdelFinanzas = (() => {
                 // Se describe ANTES de devolver la lista a la de la nube (despues ya no se sabe que privilegio falto)
                 const details = rejected.map((item) => describe(kind, item));
                 revertRejected(kind, rejected);
+                report(kind, rejected.filter(hasId).map(docIdOf), 'rejected');
                 // Las cuotas automaticas que OIKOS genera al abrir (si el usuario no puede cobrarlas) no son una accion suya
                 const silent = rejected.every((item) => item && item.type === 'charge' && item.auto === true);
                 tell(onBlocked, { kind, count: rejected.length, silent, items: details, money: kind === 'transactions' && rejected.some(isMoneyMovement) });
@@ -834,6 +853,7 @@ const SisdelFinanzas = (() => {
                 else await writeSettings(items[0], prevSettings);
                 failures[kind] = null;
                 settlePending(kind, items);
+                if (kind === 'transactions') report(kind, items.map(docIdOf), 'saved');
             } catch (error) {
                 console.error('Sistema Financiero: no se pudo guardar', error);
                 const isDenied = (e) => String(e && e.code || '').includes('permission-denied');
@@ -851,6 +871,7 @@ const SisdelFinanzas = (() => {
                         catch (e) { failed.push(item); if (!isDenied(e)) other = true; }
                     }
                     settlePending(kind, saved);
+                    report(kind, saved.map(docIdOf), 'saved');
                     denied = !other;
                 }
                 failures[kind] = !failed.length ? null : denied ? 'denied' : 'error';
@@ -866,6 +887,7 @@ const SisdelFinanzas = (() => {
                 });
                 // La nube rechazo un movimiento: no se pierde (sigue en este equipo) y se dice claro, no con un aviso que se va solo
                 if (told.length) tell(onDenied, { kind, items: told, money: kind === 'transactions' && failed.some(isMoneyMovement) });
+                if (denied && kind === 'transactions') report(kind, failed.map(docIdOf), 'denied');
                 if (!disposed && failed.length && !denied) setTimeout(() => schedule(kind, 0), RETRY_MS);
             } finally {
                 flying.forEach((id) => inFlightIds[kind].delete(id));
@@ -1312,7 +1334,31 @@ const SisdelFinanzas = (() => {
             return [...pendingLocal.transactions.values()].map((item) => describe('transactions', item));
         }
 
-        return { ready: hydrate(), hasPending, hasUnsynced, unsyncedMovements, waitIdle, dispose, store, pendingIsSafe };
+        // ¿Ya esta en la nube este movimiento? Resuelve con 'saved', 'rejected', 'denied' o, si se agota la espera (sin
+        // conexion, la nube tarda), 'pending': sigue en este equipo y se subira solo. Nunca rechaza.
+        function whenSaved(id, timeoutMs = 12000) {
+            const key = String(id).replace(/\//g, '_');
+            return new Promise((resolve) => {
+                const known = outcomes.get(key);
+                const busy = pendingLocal.transactions.has(key) || inFlightIds.transactions.has(key);
+                if (!busy && (known === 'saved' || known === 'rejected')) { resolve(known); return; }
+                if (!busy && !known && cloud.transactions.has(key)) { resolve('saved'); return; }
+                let done = false;
+                const set = waiters.get(key) || new Set();
+                const finish = (state) => { if (done) return; done = true; clearTimeout(timer); set.delete(finish); resolve(state); };
+                const timer = setTimeout(() => finish(outcomes.get(key) === 'denied' ? 'denied' : 'pending'), timeoutMs);
+                set.add(finish);
+                waiters.set(key, set);
+            });
+        }
+        // Vuelve a intentar ahora lo que quedo sin subir (tambien lo que la nube habia rechazado: pudo vencer la sesion)
+        function retry() {
+            if (disposed || !ready) return;
+            deniedTold.clear();
+            KINDS.forEach((kind) => { if (pendingLocal[kind].size) schedule(kind, 0); });
+        }
+
+        return { ready: hydrate(), hasPending, hasUnsynced, unsyncedMovements, whenSaved, retry, waitIdle, dispose, store, pendingIsSafe };
     }
 
     return {

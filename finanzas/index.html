@@ -22,10 +22,10 @@
     <!-- SISDEL: meses pendientes en el pago (que se marca, cuanto suma y su descripcion) -->
     <script src="./sisdel-pago.js?v=20261204b"></script>
     <!-- SISDEL: las lineas del recibo de la SAT de un pago (que cuotas cubrio, la mora como "Gastos administrativos") -->
-    <script src="./sisdel-recibo.js?v=20261204b"></script>
+    <script src="./sisdel-recibo.js?v=20261209d"></script>
     <!-- SISDEL: calculos de los reportes (ingresos, egresos y saldo por mes) y su paso a Excel y WhatsApp con el modulo de
          reportes de SISDEL (reportes-export.js, el mismo del panel Reportes) -->
-    <script src="./sisdel-reportes.js?v=20261204a"></script>
+    <script src="./sisdel-reportes.js?v=20261209d"></script>
     <!-- SISDEL: bancos (que le toca a cada cuenta, libro y saldos) -->
     <script src="./sisdel-bancos.js?v=20261202a"></script>
     <script src="./sisdel-presupuesto.js?v=20261130a"></script>
@@ -598,6 +598,15 @@
                 <!-- VIEW 1: DASHBOARD -->
                 <div id="view-dashboard" class="space-y-8 fade-in">
                     <div class="dup-fee-banner hidden"></div>
+                    <!-- SISDEL (2026-12-09): control de recibos. Sale solo si hay un numero de recibo sin movimiento guardado o un intento
+                         de registro que nunca llego a la nube (paintReceiptAlert); abre la ventana Control de recibos -->
+                    <div id="dash-recibos" class="hidden rounded-2xl border-2 border-rose-500 bg-rose-50 dark:bg-rose-950/40 p-5 flex flex-col md:flex-row md:items-center md:justify-between gap-3" role="alert">
+                        <div>
+                            <p class="text-base font-extrabold text-rose-700 dark:text-rose-300"><i class="fas fa-exclamation-triangle mr-2"></i><span id="dash-recibos-title"></span></p>
+                            <p id="dash-recibos-text" class="mt-1 text-sm text-rose-900 dark:text-rose-100"></p>
+                        </div>
+                        <button type="button" onclick="openReceiptControl()" class="shrink-0 px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-lg font-bold transition">Revisar ahora</button>
+                    </div>
                     <!-- SISDEL: la barra roja "Residentes en Mora" se quito del Dashboard (pedido del usuario, 2026-11-16); lo que
                          deben esta en Reportes y el Envio de Recordatorios sigue en Residentes -->
                     <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
@@ -722,6 +731,8 @@
                     <div id="acc-moves-note" class="bg-white dark:bg-slate-800 rounded-2xl shadow-sm border border-slate-100 dark:border-slate-700 overflow-hidden">
                         <p class="px-5 pt-4 pb-2 text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">Últimos movimientos</p>
                         <div id="acc-last-list" class="divide-y divide-slate-100 dark:divide-slate-700/60"></div>
+                        <!-- SISDEL (2026-12-09): Control de recibos (numeros sin movimiento, anulados y revisados): openReceiptControl -->
+                        <button type="button" id="btn-recibos" onclick="openReceiptControl()" class="w-full flex items-center justify-center gap-2 px-5 py-3 border-t border-slate-100 dark:border-slate-700/60 text-sm font-semibold text-slate-700 hover:text-slate-900 hover:bg-slate-50 dark:text-slate-200 dark:hover:text-white dark:hover:bg-slate-700/40 transition"><i class="fas fa-list-ol text-slate-400"></i><span>Control de recibos</span><span id="btn-recibos-badge" class="hidden ml-1 px-2 py-0.5 rounded-full bg-rose-600 text-white text-xs font-bold"></span></button>
                         <button type="button" onclick="openMovementsReport()" class="w-full flex items-center justify-center gap-2 px-5 py-3 border-t border-slate-100 dark:border-slate-700/60 text-sm font-semibold text-slate-700 hover:text-slate-900 hover:bg-slate-50 dark:text-slate-200 dark:hover:text-white dark:hover:bg-slate-700/40 transition">Ver todos los movimientos<i class="fas fa-arrow-right text-[11px]"></i></button>
                     </div>
                     <!-- Panel "Cargos Emitidos (Pendientes de Cobro)" removido a
@@ -2071,6 +2082,9 @@
                     <p class="hidden mt-1 text-xs font-bold" id="inc-bal-after"></p>
                     <!-- SISDEL: a que meses llega el saldo a favor (el que ya tiene o el que deja este pago): se aplica solo -->
                     <p class="hidden mt-1 text-xs leading-snug text-emerald-800 dark:text-emerald-200" id="inc-bal-cover"></p>
+                    <!-- SISDEL (2026-12-09): a que se aplicara este pago (lo mas antiguo primero) y, si el concepto nombra otro mes, el aviso (paintIncApplied) -->
+                    <p class="hidden mt-1 text-xs leading-snug" id="inc-bal-applied"></p>
+                    <p class="hidden mt-2 rounded-lg border border-amber-400 bg-amber-50 text-amber-900 dark:bg-amber-900/30 dark:text-amber-100 px-3 py-2 text-xs font-bold leading-snug" id="inc-bal-mismatch" role="alert"></p>
                 </div>
                 <!-- SISDEL: dos pestanas: Pago (lo de siempre) y Detalle por concepto (de lo que debe, cuanto es de cada concepto, y
                      donde se anota cuanto del pago va a cada uno cuando el residente no paga todo). Ver "detalle del pago por concepto" -->
@@ -2161,7 +2175,7 @@
                 </div>
                 <select id="inc-concept-type" class="w-full px-4 py-2 bg-slate-50 dark:bg-slate-700 dark:text-white border border-slate-200 dark:border-slate-600 rounded-lg outline-none font-medium cursor-pointer" onchange="handleIncomeConceptChange()"><option value="fee" id="inc-opt-fee">Cuota del Mes</option><option value="custom">Personalizar...</option></select>
                 <!-- SISDEL: dos renglones (2026-12-04): la descripcion que llenan los meses pendientes se lee completa -->
-                <textarea id="inc-concept-custom" rows="2" maxlength="300" class="w-full px-4 py-2 bg-slate-50 dark:bg-slate-700 dark:text-white border border-slate-200 dark:border-slate-600 rounded-lg resize-none leading-snug hidden" placeholder="Concepto"></textarea>
+                <textarea id="inc-concept-custom" rows="2" maxlength="300" oninput="paintIncApplied()" class="w-full px-4 py-2 bg-slate-50 dark:bg-slate-700 dark:text-white border border-slate-200 dark:border-slate-600 rounded-lg resize-none leading-snug hidden" placeholder="Concepto"></textarea>
                 <input type="number" step="0.01" min="0.01" id="inc-amount" oninput="renderIncomeBalance()" class="w-full px-4 py-2 bg-slate-50 dark:bg-slate-700 dark:text-white border border-slate-200 dark:border-slate-600 rounded-lg" required placeholder="Monto">
                 <p id="inc-amount-hint" class="hidden -mt-2 text-xs font-semibold text-amber-700 dark:text-amber-300"></p>
                 <!-- SISDEL: fecha del pago (privilegio de gerente finanzas.pagos_fecha; sin el, finanzas-bloqueo.js lo oculta y el pago
@@ -2404,6 +2418,49 @@
             </div>
         </div>
     </div>
+    <!-- SISDEL (2026-12-09): Control de recibos. Cada pago y cada gasto lleva un numero de recibo seguido; un numero sin movimiento es
+         algo que se numero y no quedo guardado. La pinta paintReceiptControl con SisdelReportesOikos.receiptControl (todo con textContent) -->
+    <div id="modal-recibos" class="fixed inset-0 z-[60] flex items-center justify-center glass-overlay hidden-section opacity-0 p-4" onclick="if(event.target===this){closeModal('modal-recibos')}">
+        <div class="bg-white dark:bg-slate-800 rounded-2xl shadow-xl w-full max-w-4xl max-h-[92vh] overflow-y-auto p-6">
+            <div class="flex items-start justify-between mb-4">
+                <div><h3 class="text-xl font-bold dark:text-white">Control de recibos</h3><p class="text-xs text-slate-500 dark:text-slate-400 mt-1">Cada pago y cada gasto lleva un número de recibo seguido. Un número sin movimiento es un pago o un gasto que se numeró y no quedó guardado.</p></div>
+                <button type="button" onclick="closeModal('modal-recibos')" class="text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 p-2 -mt-2 -mr-2 rounded-lg transition" title="Cerrar" aria-label="Cerrar"><i class="fas fa-times sisdel-x-lg"></i></button>
+            </div>
+            <div id="rc-summary" class="grid grid-cols-2 md:grid-cols-5 gap-3 mb-4"></div>
+            <p id="rc-status" class="hidden mb-3 text-sm text-slate-500 dark:text-slate-400"></p>
+            <div id="rc-missing" class="space-y-3"></div>
+            <div class="flex flex-wrap items-center justify-between gap-2 mt-6 mb-2">
+                <h4 class="text-sm font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Todos los recibos</h4>
+                <label class="text-sm text-slate-600 dark:text-slate-300 flex items-center gap-2"><input type="checkbox" id="rc-only" onchange="paintReceiptControl()"> Solo los que no están registrados</label>
+            </div>
+            <div class="overflow-x-auto"><table class="w-full text-sm"><thead><tr class="text-left text-xs uppercase text-slate-400 border-b border-slate-200 dark:border-slate-700"><th class="py-2 pr-3">No.</th><th class="py-2 pr-3">Recibo</th><th class="py-2 pr-3">Fecha</th><th class="py-2 pr-3">Residente o gasto</th><th class="py-2 pr-3 text-right">Monto</th><th class="py-2">Estado</th></tr></thead><tbody id="rc-all"></tbody></table></div>
+            <div class="mt-2 text-center"><button type="button" id="rc-more" onclick="receiptControlMore()" class="hidden text-sm font-semibold text-indigo-600 dark:text-indigo-300 hover:underline">Ver más recibos</button></div>
+            <div class="mt-5 flex justify-end space-x-3"><button type="button" onclick="receiptControlRefresh()" class="px-4 py-2 text-slate-600 dark:text-slate-300">Actualizar</button><button type="button" onclick="closeModal('modal-recibos')" class="px-4 py-2 bg-slate-900 dark:bg-slate-100 dark:text-slate-900 text-white rounded-lg font-semibold">Cerrar</button></div>
+        </div>
+    </div>
+
+    <!-- SISDEL (2026-12-09): el comprobante de un pago o de un gasto sale cuando la NUBE ya lo tiene (sisdelAfterSaved). Mientras
+         tanto, "Guardando en la nube"; si no se pudo confirmar (sin conexion), PENDIENTE: no se entrega el comprobante todavia. -->
+    <div id="modal-saving" class="fixed inset-0 z-[90] flex items-center justify-center glass-overlay hidden-section opacity-0" role="alertdialog" aria-modal="true" aria-labelledby="saving-title">
+        <div id="saving-card" class="relative bg-white dark:bg-slate-800 rounded-2xl shadow-xl w-full max-w-md p-7 border-t-4 border-sky-500">
+            <!-- La X cierra el aviso; el movimiento sigue subiendo y se dice cuando la nube lo confirma (closeModal -> sisdelSavingClose) -->
+            <button type="button" onclick="closeModal('modal-saving')" class="absolute top-2 right-2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 p-2 rounded-lg transition" title="Cerrar" aria-label="Cerrar"><i class="fas fa-times sisdel-x-md"></i></button>
+            <div id="saving-wait" class="flex items-center pr-8">
+                <i class="fas fa-circle-notch fa-spin text-2xl text-sky-500 mr-4"></i>
+                <div><h3 id="saving-title" class="text-lg font-bold dark:text-white">Guardando en la nube...</h3><p class="text-sm text-slate-500 dark:text-slate-300 mt-1">Espere un momento: el comprobante sale cuando el movimiento ya quedó guardado.</p></div>
+            </div>
+            <div id="saving-pending" class="hidden">
+                <h3 class="text-lg font-extrabold text-amber-700 dark:text-amber-300 pr-8"><i class="fas fa-exclamation-triangle mr-2"></i>PENDIENTE: todavía NO está guardado en la nube</h3>
+                <p id="saving-what" class="mt-3 text-sm font-bold dark:text-white"></p>
+                <p class="mt-2 text-sm text-slate-600 dark:text-slate-300">Está guardado solo en este equipo y se subirá solo cuando vuelva la conexión. <strong>No cierre esta página, no cierre la sesión y no entregue el comprobante</strong> hasta que diga «Registrado».</p>
+                <div class="mt-5 flex justify-end space-x-3">
+                    <button type="button" id="saving-close" onclick="sisdelSavingClose()" class="px-4 py-2 text-slate-600 dark:text-slate-300">Cerrar aviso</button>
+                    <button type="button" id="saving-retry" onclick="sisdelSavingRetry()" class="px-4 py-2 bg-amber-600 hover:bg-amber-700 text-white rounded-lg font-semibold transition">Seguir esperando</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
     <div id="modal-fee-confirm" class="fixed inset-0 z-[60] flex items-center justify-center glass-overlay hidden-section opacity-0" onclick="if(event.target===this){closeFeeConfirm()}">
         <div class="bg-white dark:bg-slate-800 rounded-2xl shadow-xl w-full max-w-md p-8 border-t-4 border-amber-500">
             <div class="flex items-start justify-between mb-4">
@@ -2678,6 +2735,8 @@
                     <div>
                         <h3 class="text-base font-bold text-slate-800 dark:text-white" id="voucher-opts-title">Comprobante</h3>
                         <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5" id="voucher-opts-subtitle"></p>
+                        <!-- SISDEL (2026-12-09): a que se aplico el pago (lo mas antiguo primero) -->
+                        <p class="hidden text-xs text-slate-600 dark:text-slate-300 mt-1" id="voucher-opts-applied"></p>
                     </div>
                 </div>
                 <button onclick="closeModal('modal-voucher-options')" class="text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 p-1.5 rounded-lg transition" aria-label="Cerrar">
@@ -5670,6 +5729,7 @@
             document.getElementById('dash-expenses').innerText = formatMoney(exp);
             renderChart(txs);
             renderBudgetDashboard();   // SISDEL: el presupuesto del mes se actualiza con cada gasto
+            paintReceiptAlert();       // SISDEL: un recibo con numero y sin movimiento se avisa arriba del tablero
         }
 
         // SISDEL: Ingresos, egresos y saldo por mes, UNA GRAFICA POR MES (pedido del usuario, 2026-11-30: "graficas en barras
@@ -9228,16 +9288,228 @@
                 if (idx > -1) { res[idx].balance += amt; Store.set('residents', res); }
             }
             txs.push(tx); Store.set('transactions', txs);
+            sisdelLogAttempt(tx);   // SISDEL: lo que se intento guardar queda anotado en la nube, aparte del movimiento (control de recibos)
             if (type === 'income') window.sisdelIncSaved = true;   // el Ingreso se cierra porque el pago YA se registro (ver closeModal)
             if (type === 'income') { const regBtn = document.getElementById('btn-inc-reg'); if (regBtn) regBtn.disabled = true; }
             closeModal(`modal-${type}`); renderAccounting();
-            showToast('Registrado - Ref: ' + tx.receiptNum + (creditInfo ? ' · queda un saldo a favor de ' + formatMoney(creditInfo.after) + ' para las próximas cuotas' : ''));
-            // Tras guardar, abrimos el modal con opciones de Imprimir/Descargar
-            // del comprobante recién creado. El usuario decide qué hacer —
-            // YA NO auto-descargamos nada. Un pequeño timeout asegura que el
-            // modal anterior (modal-income / modal-expense) terminó de cerrar
-            // antes de mostrar el nuevo.
-            setTimeout(() => openVoucherOptions(tx.id), 200);
+            // Tras guardar, abrimos el modal con opciones de Imprimir/Descargar del comprobante recién creado (el usuario decide
+            // qué hacer). SISDEL (2026-12-09): "Registrado" y el comprobante salen cuando la NUBE ya tiene el movimiento
+            // (sisdelAfterSaved): antes salian de una vez y un pago que despues no subia ya tenia su comprobante entregado.
+            sisdelAfterSaved(tx, 'Registrado - Ref: ' + tx.receiptNum + (creditInfo ? ' · queda un saldo a favor de ' + formatMoney(creditInfo.after) + ' para las próximas cuotas' : ''));
+        }
+
+        // ========== SISDEL: CONTROL DE RECIBOS (2026-12-09) ==========
+        // Pedido del usuario: "un programa o un proceso para asegurar que no se pierda ningun ingreso o egreso". Dos pagos se
+        // perdieron despues de numerar su recibo; se encontraron porque faltaba su numero. Ahora (1) cada pago o gasto que se
+        // registra anota en la nube, APARTE del movimiento, lo que se intento guardar (finanzas_intentos, por el puente
+        // window.parent.sisdelIntentos de finanzas.html); (2) cada vez que se abre Finanzas se cruzan los numeros de recibo con
+        // los movimientos (SisdelReportesOikos.receiptControl) y, si falta alguno, sale el aviso rojo del tablero; (3) la
+        // ventana Control de recibos dice cual falta, que era (si hay intento anotado), entre cuales se perdio, y deja
+        // marcarlo como revisado con una nota (quien anula pagos). Las notas viven en window (el tablero se pinta al arrancar).
+        function receiptNotesBridge() {
+            try { const b = window.parent && window.parent !== window ? window.parent.sisdelIntentos : null; return b && typeof b.load === 'function' ? b : null; } catch (e) { return null; }
+        }
+        function sisdelLogAttempt(tx) {
+            try { const b = receiptNotesBridge(); if (b && typeof b.log === 'function') b.log(tx); } catch (e) { console.warn('Control de recibos: no se anoto el intento', e); }
+        }
+        function receiptControlNow() {
+            const notes = window.sisdelReceiptNotes || { attempts: [], reviews: [] };
+            return SisdelReportesOikos.receiptControl(Store.getRaw('transactions') || [], { counter: (Store.get('settings') || {}).receiptCounter, attempts: notes.attempts, reviews: notes.reviews });
+        }
+        // Los intentos y las revisiones de la nube (se piden una vez y despues cada minuto como mucho, o a pedido)
+        function loadReceiptNotes(force) {
+            const b = receiptNotesBridge();
+            if (!b) return Promise.resolve(null);
+            if (window.sisdelReceiptNotesBusy) return window.sisdelReceiptNotesBusy;
+            if (!force && window.sisdelReceiptNotes && Date.now() - window.sisdelReceiptNotes.at < 60000) return Promise.resolve(window.sisdelReceiptNotes);
+            window.sisdelReceiptNotesBusy = b.load().then((n) => {
+                window.sisdelReceiptNotes = { attempts: (n && n.attempts) || [], reviews: (n && n.reviews) || [], at: Date.now(), failed: false };
+            }).catch((e) => {
+                console.warn('Control de recibos: no se pudieron leer los intentos', e);
+                window.sisdelReceiptNotes = { attempts: [], reviews: [], ...(window.sisdelReceiptNotes || {}), at: Date.now(), failed: true };
+            }).then(() => { window.sisdelReceiptNotesBusy = null; paintReceiptAlert(); return window.sisdelReceiptNotes; });
+            return window.sisdelReceiptNotesBusy;
+        }
+        function paintReceiptAlert() {
+            const box = document.getElementById('dash-recibos'), badge = document.getElementById('btn-recibos-badge');
+            if (!box) return;
+            // Solo dentro de SISDEL y con las revisiones ya leidas (sin ellas avisaria de un numero que ya se reviso)
+            if (!receiptNotesBridge()) { box.classList.add('hidden'); return; }
+            if (!window.sisdelReceiptNotes) { box.classList.add('hidden'); loadReceiptNotes(); return; }
+            let control = null;
+            try { control = receiptControlNow(); } catch (e) { console.warn('Control de recibos', e); }
+            const n = control ? control.alert : 0;
+            box.classList.toggle('hidden', n === 0);
+            if (badge) { badge.classList.toggle('hidden', n === 0); badge.textContent = n ? String(n) : ''; }
+            if (!n) return;
+            const miss = control.counts.missing, lost = control.lostAttempts.length;
+            const parts = [];
+            if (miss) parts.push(miss === 1 ? 'Hay 1 recibo con número y SIN movimiento guardado (No. ' + control.missing[0].n + ')' : 'Hay ' + miss + ' recibos con número y SIN movimiento guardado (No. ' + control.missing.slice(0, 6).map((m) => m.n).join(', ') + (miss > 6 ? '...' : '') + ')');
+            if (lost) parts.push(lost === 1 ? '1 registro que se intentó y no quedó guardado' : lost + ' registros que se intentaron y no quedaron guardados');
+            document.getElementById('dash-recibos-title').textContent = parts.join(' y ') + '.';
+            document.getElementById('dash-recibos-text').textContent = 'Puede ser un pago o un gasto que se numeró y no llegó a guardarse: el estado de cuenta del residente no lo tiene. Revíselo en Control de recibos.';
+        }
+        function openReceiptControl() {
+            window.sisdelReceiptLimit = 200;
+            openModal('modal-recibos');
+            paintReceiptControl();
+            const status = document.getElementById('rc-status');
+            if (receiptNotesBridge()) { status.textContent = 'Leyendo el registro de intentos de la nube...'; status.classList.remove('hidden'); }
+            loadReceiptNotes(true).then(() => { if (!document.getElementById('modal-recibos').classList.contains('hidden-section')) paintReceiptControl(); });
+        }
+        function receiptControlRefresh() { openReceiptControl(); }
+        function receiptControlMore() { window.sisdelReceiptLimit = (window.sisdelReceiptLimit || 200) + 400; paintReceiptControl(); }
+        function paintReceiptControl() {
+            const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined && text !== null) e.textContent = text; return e; };
+            const control = receiptControlNow();
+            const notes = window.sisdelReceiptNotes;
+            const bridge = receiptNotesBridge();
+            const residents = new Map((Store.getRaw('residents') || []).map((r) => [String(r.id), r]));
+            const who = (id) => { const r = residents.get(String(id || '')); return r ? [r.unit, r.name].filter(Boolean).join(' - ') : (id ? 'Residente que ya no está en la lista' : ''); };
+            const when = (iso) => { const d = new Date(iso || ''); return Number.isNaN(d.getTime()) ? '' : d.toLocaleString('es-MX', { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' }); };
+            const whatOf = (t) => (t.type === 'expense' ? 'Gasto' : 'Pago') + ' de ' + formatMoney(t.amount);
+            const status = document.getElementById('rc-status');
+            status.textContent = !bridge ? '' : !notes ? 'Leyendo el registro de intentos de la nube...' : notes.failed ? 'No se pudo leer el registro de intentos de la nube: se muestran solo los números de recibo.' : '';
+            status.classList.toggle('hidden', !status.textContent);
+            // Las cifras
+            const k = control.counts, sum = document.getElementById('rc-summary');
+            sum.textContent = '';
+            [['Recibos emitidos', k.issued, ''], ['Registrados', k.registered, ''], ['Anulados', k.annulled, ''], ['SIN MOVIMIENTO', k.missing + control.lostAttempts.length, k.missing + control.lostAttempts.length ? 'border-rose-500 text-rose-600 dark:text-rose-300' : ''], ['Ya revisados', k.reviewed, '']].forEach(([label, value, tone]) => {
+                const card = el('div', 'rounded-xl border p-3 ' + (tone || 'border-slate-200 dark:border-slate-700 dark:text-white'));
+                card.appendChild(el('p', 'text-[11px] font-semibold uppercase tracking-wider opacity-70', label));
+                card.appendChild(el('p', 'text-2xl font-extrabold', String(value)));
+                sum.appendChild(card);
+            });
+            // Lo que hay que atender: numeros sin movimiento e intentos que nunca fueron un movimiento
+            const box = document.getElementById('rc-missing');
+            box.textContent = '';
+            const card = (title, lines, n) => {
+                const c = el('div', 'rounded-xl border-l-4 border-rose-500 bg-rose-50 dark:bg-rose-950/30 p-4');
+                c.appendChild(el('p', 'font-extrabold text-rose-700 dark:text-rose-300', title));
+                lines.filter(Boolean).forEach((text) => c.appendChild(el('p', 'text-sm text-slate-700 dark:text-slate-200 mt-1', text)));
+                if (n && bridge && bridge.canReview) {
+                    const btn = el('button', 'mt-3 px-3 py-1.5 bg-slate-900 dark:bg-slate-100 dark:text-slate-900 text-white rounded-lg text-sm font-semibold', 'Marcar como revisado');
+                    btn.type = 'button'; btn.dataset.n = String(n);
+                    btn.addEventListener('click', () => receiptReviewAsk(n));
+                    c.appendChild(btn);
+                } else if (n) {
+                    c.appendChild(el('p', 'text-xs text-slate-500 dark:text-slate-400 mt-2', 'Lo marca como revisado quien puede anular pagos, cuando ya se aclaró qué pasó.'));
+                }
+                return c;
+            };
+            const attemptLine = (a) => a ? 'Se intentó registrar: ' + whatOf(a) + [who(a.resiId), a.docNum ? 'Doc. ' + a.docNum : '', String(a.concept || '').slice(0, 80)].filter(Boolean).map((x) => ' · ' + x).join('') + (a.byName || a.at ? ' — ' + [a.byName, when(a.at)].filter(Boolean).join(', ') : '') : 'No hay datos de lo que se intentó registrar (es anterior al registro de intentos, del 9 de diciembre de 2026).';
+            const sideLine = (t) => t.ref + ' (' + [t.type === 'expense' ? 'gasto' : who(t.resiId), when(t.at)].filter(Boolean).join(', ') + ')';
+            const betweenLine = (m) => m.before && m.after ? 'Se perdió entre el recibo ' + sideLine(m.before) + ' y el ' + sideLine(m.after) + '.'
+                : m.before ? 'Se perdió después del recibo ' + sideLine(m.before) + ' (es el último número emitido).'
+                : m.after ? 'Se perdió antes del recibo ' + sideLine(m.after) + '.' : '';
+            const MAX_CARDS = 40;
+            control.missing.slice(0, MAX_CARDS).forEach((m) => box.appendChild(card('Recibo No. ' + m.n + ' — SIN MOVIMIENTO', [attemptLine(m.attempt), betweenLine(m), 'Qué hacer: busque la boleta de ese momento, registre de nuevo el pago o el gasto y después márquelo como revisado.'], m.n)));
+            if (control.missing.length > MAX_CARDS) box.appendChild(el('p', 'text-sm font-semibold text-rose-700 dark:text-rose-300', 'Y ' + (control.missing.length - MAX_CARDS) + ' números más sin movimiento: están en la lista de abajo (marque «Solo los que no están registrados»).'));
+            control.lostAttempts.slice(0, MAX_CARDS).forEach((a) => box.appendChild(card('Registro que se intentó y NO quedó guardado' + (a.receiptNum ? ' (Ref. ' + a.receiptNum + ')' : ''), [attemptLine(a), 'Qué hacer: revise si ese pago o gasto se registró después con otro recibo; si no, regístrelo de nuevo.'], SisdelReportesOikos.receiptNumber(a.receiptNum))));
+            if (!control.alert) box.appendChild(el('p', 'rounded-xl bg-emerald-50 dark:bg-emerald-950/30 text-emerald-800 dark:text-emerald-200 text-sm font-semibold p-4', k.issued ? 'Todo en orden: cada número de recibo tiene su movimiento guardado (o ya fue revisado).' : 'Todavía no hay recibos numerados.'));
+            // Todos los recibos, del mas nuevo al mas viejo
+            const only = document.getElementById('rc-only').checked;
+            const rows = control.rows.filter((r) => !only || r.state !== 'registrado').slice().reverse();
+            const limit = window.sisdelReceiptLimit || 200;
+            const body = document.getElementById('rc-all');
+            body.textContent = '';
+            const STATE = { registrado: ['Registrado', 'text-emerald-600 dark:text-emerald-400'], anulado: ['Anulado', 'text-slate-500'], falta: ['SIN MOVIMIENTO', 'text-rose-600 dark:text-rose-300 font-extrabold'], revisado: ['Revisado', 'text-amber-600 dark:text-amber-300'], salto: ['Salto de numeración', 'text-slate-400'] };
+            rows.slice(0, limit).forEach((r) => {
+                const tr = el('tr', 'border-b border-slate-100 dark:border-slate-700/60 dark:text-slate-200' + (r.state === 'falta' ? ' bg-rose-50 dark:bg-rose-950/30' : ''));
+                if (r.state === 'salto') {
+                    // La numeracion salto (una carga con sus propias referencias o un numero escrito a mano): no son recibos perdidos
+                    tr.appendChild(el('td', 'py-1.5 pr-3 font-mono', r.n + ' a ' + r.to));
+                    const td = el('td', 'py-1.5 pr-3 text-slate-500 dark:text-slate-400', r.count + ' números sin usar: la numeración saltó (no son recibos perdidos).'); td.colSpan = 4; tr.appendChild(td);
+                    tr.appendChild(el('td', 'py-1.5 whitespace-nowrap ' + STATE.salto[1], STATE.salto[0]));
+                    body.appendChild(tr);
+                    return;
+                }
+                const t = r.tx || r.attempt;
+                tr.appendChild(el('td', 'py-1.5 pr-3 font-mono', String(r.n)));
+                tr.appendChild(el('td', 'py-1.5 pr-3 font-mono', r.tx ? r.tx.ref : (r.attempt && r.attempt.receiptNum) || '—'));
+                tr.appendChild(el('td', 'py-1.5 pr-3 whitespace-nowrap', t ? when(t.at) : ''));
+                tr.appendChild(el('td', 'py-1.5 pr-3', r.review ? 'Revisado' + (r.review.byName ? ' por ' + r.review.byName : '') + ': ' + String(r.review.note || '') : t ? (t.type === 'expense' ? 'Gasto · ' + String(t.concept || '').slice(0, 60) : who(t.resiId)) : ''));
+                tr.appendChild(el('td', 'py-1.5 pr-3 text-right whitespace-nowrap', t ? formatMoney(t.amount) : ''));
+                tr.appendChild(el('td', 'py-1.5 whitespace-nowrap ' + STATE[r.state][1], STATE[r.state][0] + (r.count > 1 ? ' (' + r.count + ' con este número)' : '')));
+                if (r.tx) { tr.classList.add('cursor-pointer', 'hover:bg-slate-50', 'dark:hover:bg-slate-700/40'); tr.dataset.id = r.tx.id; tr.addEventListener('click', () => openTxDetail(r.tx.id)); }
+                body.appendChild(tr);
+            });
+            if (!rows.length) { const tr = el('tr'); const td = el('td', 'py-4 text-center text-slate-400', only ? 'Todos los recibos están registrados.' : 'Todavía no hay recibos numerados.'); td.colSpan = 6; tr.appendChild(td); body.appendChild(tr); }
+            document.getElementById('rc-more').classList.toggle('hidden', rows.length <= limit);
+        }
+        // Marcar como revisado un numero sin movimiento: pide la nota (que paso) y la guarda en la nube con quien y cuando
+        function receiptReviewAsk(n) {
+            const bridge = receiptNotesBridge();
+            if (!bridge || !bridge.canReview) { alert('Su usuario no puede marcar recibos como revisados (lo hace quien puede anular pagos).'); return; }
+            const note = String(prompt('Recibo No. ' + n + ': escriba qué pasó (por ejemplo, "Se volvió a registrar con el recibo AB0190" o "No hubo pago").') || '').replace(/\s+/g, ' ').trim();
+            if (!note) return;
+            if (note.length < 5 || note.length > 300) { alert('Escriba una nota de 5 a 300 letras.'); return; }
+            bridge.review(n, note).then((ok) => {
+                if (!ok) { alert('No se pudo guardar la revisión. Revise su conexión e intente de nuevo.'); return; }
+                showToast('Recibo No. ' + n + ' marcado como revisado.');
+                return loadReceiptNotes(true).then(() => { paintReceiptControl(); paintReceiptAlert(); });
+            });
+        }
+
+        // ========== SISDEL: EL COMPROBANTE SALE CUANDO LA NUBE CONFIRMA (2026-12-09) ==========
+        // finanzas.html ofrece window.sisdelSaved.when(id, ms): 'saved' (la nube lo tiene), 'rejected' o 'denied' (no se guardo:
+        // finanzas.html lo dice en su ventana roja) o 'pending' (sin conexion o la nube tarda: sigue en este equipo y se sube solo).
+        // Sin ese puente (OIKOS fuera de SISDEL) todo sigue como antes. savingTx: el movimiento que se esta esperando.
+        function sisdelSavedBridge() {
+            try { const b = window.parent && window.parent !== window ? window.parent.sisdelSaved : null; return b && typeof b.when === 'function' ? b : null; } catch (e) { return null; }
+        }
+        function sisdelAfterSaved(tx, doneText) {
+            if (!sisdelSavedBridge()) { showToast(doneText); setTimeout(() => openVoucherOptions(tx.id), 200); return; }
+            window.savingTx = { id: tx.id, text: doneText, what: (tx.type === 'income' ? 'Pago' : 'Gasto') + ' de ' + formatMoney(tx.amount) + ' · Ref. ' + (tx.receiptNum || '') };
+            sisdelSavingPaint('wait');
+            sisdelSavingWait(12000);
+        }
+        function sisdelSavingPaint(state) {
+            const box = document.getElementById('modal-saving');
+            if (!box) return;
+            document.getElementById('saving-wait').classList.toggle('hidden', state !== 'wait');
+            document.getElementById('saving-pending').classList.toggle('hidden', state !== 'pending');
+            const card = document.getElementById('saving-card');
+            card.classList.toggle('border-sky-500', state === 'wait'); card.classList.toggle('border-amber-500', state === 'pending');
+            document.getElementById('saving-what').textContent = (window.savingTx && window.savingTx.what) || '';
+            if (box.classList.contains('hidden-section')) { box.classList.remove('hidden-section'); setTimeout(() => box.classList.remove('opacity-0'), 10); }
+        }
+        function sisdelSavingHide() {
+            const box = document.getElementById('modal-saving');
+            if (box) { box.classList.add('opacity-0'); box.classList.add('hidden-section'); }
+        }
+        function sisdelSavingWait(ms) {
+            const cur = window.savingTx, bridge = sisdelSavedBridge();
+            if (!cur || !bridge) return;
+            bridge.when(cur.id, ms).then((state) => {
+                if (window.savingTx !== cur) return;   // ya se resolvio o se espera otro movimiento
+                if (state === 'saved') {
+                    window.savingTx = null; sisdelSavingHide();
+                    showToast(cur.text);
+                    setTimeout(() => openVoucherOptions(cur.id), 200);
+                } else if (state === 'rejected' || state === 'denied') {
+                    // No se guardo: lo dice finanzas.html en su ventana roja (con el motivo). Aqui no hay comprobante que dar.
+                    window.savingTx = null; sisdelSavingHide(); renderAccounting();
+                } else {
+                    sisdelSavingPaint('pending');
+                }
+            });
+        }
+        function sisdelSavingRetry() {
+            const bridge = sisdelSavedBridge();
+            sisdelSavingPaint('wait');
+            try { if (bridge && typeof bridge.retry === 'function') bridge.retry(); } catch (e) { /* se reintenta solo */ }
+            sisdelSavingWait(12000);
+        }
+        // Cierra el aviso y deja el movimiento pendiente (el aviso fijo de finanzas.html sigue arriba). Cuando la nube lo
+        // confirme se dice, sin abrir nada encima de lo que se este haciendo.
+        function sisdelSavingClose() {
+            const cur = window.savingTx, bridge = sisdelSavedBridge();
+            window.savingTx = null; sisdelSavingHide();
+            if (!cur || !bridge) return;
+            bridge.when(cur.id, 30 * 60 * 1000).then((state) => {
+                if (state === 'saved') showToast('Ya quedó guardado en la nube · ' + cur.what + '. El comprobante está en el detalle del movimiento.', 9000);
+            });
         }
 
         // ════════════════════════════════════════════════════════════════════
@@ -13693,8 +13965,15 @@
             const rUnit = tx.resiId ? (res.find(r => r.id === tx.resiId)?.unit || '') : '';
             const isInc = tx.type === 'income';
             // SISDEL: un pago dirigido a conceptos (alloc) lleva abajo "Aplicado a:" con cada concepto: la hoja crece lo que haga falta
-            const allocLines = isInc && tx.alloc ? allocLinesOf(tx.alloc) : [];
             const { jsPDF } = window.jspdf;
+            // SISDEL (2026-12-09): sin reparto dirigido dice a que se aplico el pago (lo mas antiguo primero: paymentAppliedLines);
+            // una linea larga baja a otro renglon (el monto va en el primero)
+            const allocLines = isInc && tx.alloc ? allocLinesOf(tx.alloc) : (isInc ? (() => {
+                const probe = new jsPDF({ unit: 'mm' }); probe.setFont('helvetica', 'normal'); probe.setFontSize(8);
+                const out = [];
+                paymentAppliedLines(tx).forEach(([label, value]) => probe.splitTextToSize(String(label), 148 - 20 - 4 - 30).forEach((piece, i) => out.push([piece, i === 0 ? value : ''])));
+                return out;
+            })() : []);
             // SISDEL: un pago que dejo saldo a favor lo dice, con a que meses llega (tx.creditAfter y tx.creditNote, anotados al pagar)
             const W = 148, pad = 10;
             const hasCredit = isInc && parseFloat(tx.creditAfter) > 0.004;
@@ -13731,7 +14010,7 @@
             rows.forEach(([label, value], i) => { doc.setFont('helvetica', 'bold'); doc.setFontSize(8); doc.setTextColor(120, 120, 140); doc.text(label, pad, y); doc.setFont('helvetica', i === rows.length - 1 ? 'bold' : 'normal'); doc.setFontSize(i === rows.length - 1 ? 14 : 9); doc.setTextColor(i === rows.length - 1 ? aR : 40, i === rows.length - 1 ? aG : 40, i === rows.length - 1 ? aB : 60); doc.text(value, pad + 25, y); y += i === rows.length - 1 ? 12 : 9; });
             if (allocLines.length) {
                 doc.setFont('helvetica', 'bold'); doc.setFontSize(8); doc.setTextColor(120, 120, 140); doc.text('Aplicado a:', pad, y);
-                allocLines.forEach(([label, value]) => { y += 5; doc.setFont('helvetica', 'normal'); doc.setFontSize(8); doc.setTextColor(40, 40, 60); doc.text(label, pad + 4, y); doc.text(value, W - pad, y, { align: 'right' }); });
+                allocLines.forEach(([label, value]) => { y += 5; doc.setFont('helvetica', 'normal'); doc.setFontSize(8); doc.setTextColor(40, 40, 60); doc.text(label, pad + 4, y); if (value) doc.text(value, W - pad, y, { align: 'right' }); });
             }
             if (hasCredit) {
                 if (allocLines.length) y += 7;
@@ -13775,6 +14054,12 @@
             if (closeBtn) closeBtn.textContent = reprint ? 'Cerrar' : 'Cerrar sin comprobante';
             document.getElementById('voucher-opts-subtitle').textContent =
                 tx.concept + ' · ' + formatMoney(tx.amount) + (isInc && parseFloat(tx.creditAfter) > 0.004 ? ' · deja un saldo a favor de ' + formatMoney(tx.creditAfter) : '');
+            const appliedEl = document.getElementById('voucher-opts-applied');
+            if (appliedEl) {
+                const applied = isInc ? (tx.alloc ? allocLinesOf(tx.alloc) : paymentAppliedLines(tx)) : [];
+                appliedEl.textContent = applied.length ? 'Aplicado a: ' + applied.map(([label, value]) => label + ' ' + value).join(' · ') : '';
+                appliedEl.classList.toggle('hidden', !applied.length);
+            }
             // SISDEL: el estado de cuenta del residente de este pago (ecQuick*), solo si es un pago de un residente que existe
             const ecBox = document.getElementById('voucher-ec');
             const ecRes = isInc && tx.resiId ? (Store.get('residents') || []).find(r => String(r.id) === String(tx.resiId)) : null;
@@ -15192,6 +15477,62 @@
             syncIncAlloc(r);
             syncIncMonths(r);   // SISDEL: las casillas de meses pendientes (y su reparto, si hay algo marcado)
             syncDisc(r);
+            paintIncApplied();  // SISDEL: a que se aplicara este pago, ya con el reparto de arriba
+        }
+
+        // ───────── SISDEL (2026-12-09): "Aplicado a" ─────────
+        // Un pago cubre primero lo mas antiguo que debe el residente: uno registrado como "cuota de noviembre" puede cubrir
+        // octubre. En Delco II un pago asi se dio por perdido: estaba, pero el vecino lo buscaba en otro mes. Ahora el Ingreso
+        // dice ANTES de registrar a que se aplicara (y avisa en ambar si el concepto nombra otro mes), y el comprobante y el
+        // detalle del movimiento dicen a que se aplico. La cuenta es la del motor de mora (SisdelRecibo.paidBy), la misma del
+        // recibo de la SAT; un pago dirigido (alloc) sigue diciendo sus conceptos.
+        function paymentPaid(tx) {
+            try {
+                if (!tx || tx.type !== 'income' || tx.deleted || tx.resiId === undefined || tx.resiId === null || tx.resiId === '') return null;
+                const own = (Store.get('transactions') || []).filter(t => t && String(t.resiId) === String(tx.resiId));
+                return SisdelRecibo.paidBy(tx, own, Store.get('settings') || {}, SisdelMora);
+            } catch (e) { console.warn('No se pudo calcular a que se aplico el pago', e); return null; }
+        }
+        function paymentAppliedLines(tx) {
+            return SisdelRecibo.applied(paymentPaid(tx)).map(a => [a.label, formatMoney(a.amount)]);
+        }
+        // El concepto como quedaria si se registrara ahora (lo mismo que arma handleTransactionSubmit)
+        function incConceptNow() {
+            const sel = document.getElementById('inc-concept-type');
+            const v = sel ? sel.value : '';
+            if (v === 'custom') return String((document.getElementById('inc-concept-custom') || {}).value || '');
+            if (v === 'fee') return (document.getElementById('inc-opt-fee') || {}).innerText || '';
+            return v || '';
+        }
+        // La fecha con que saldria el pago, sin avisos: un dia anterior elegido por quien ve la fecha, o ahora
+        function incPreviewDate() {
+            const el = document.getElementById('inc-date'), wrap = document.getElementById('inc-date-wrap');
+            const day = el && (!wrap || window.getComputedStyle(wrap).display !== 'none') ? String(el.value || '').trim() : '';
+            if (/^\d{4}-\d{2}-\d{2}$/.test(day) && day < localDayKey(new Date())) { const [y, m, d] = day.split('-').map(Number); return new Date(y, m - 1, d, 12, 0, 0).toISOString(); }
+            return new Date().toISOString();
+        }
+        function paintIncApplied() {
+            const el = document.getElementById('inc-bal-applied'), warn = document.getElementById('inc-bal-mismatch');
+            if (!el || !warn) return;
+            let text = '', alertText = '';
+            try {
+                const resId = (document.getElementById('inc-resident') || {}).value;
+                const amt = parseFloat((document.getElementById('inc-amount') || {}).value);
+                if (resId && amt > 0) {
+                    const fake = { id: '__pago_por_registrar__', type: 'income', resiId: resId, amount: amt, date: incPreviewDate() };
+                    if (incAlloc.manual) {
+                        const alloc = incAllocValues();
+                        if (Object.values(alloc).reduce((a, v) => a + Math.round(v * 100), 0) === Math.round(amt * 100)) fake.alloc = alloc;
+                    }
+                    const paid = paymentPaid(fake);
+                    const lines = SisdelRecibo.applied(paid);
+                    if (lines.length) text = 'Este pago se aplicará a: ' + lines.slice(0, 6).map(a => a.label + ' ' + formatMoney(a.amount)).join(' · ') + (lines.length > 6 ? ' · y ' + (lines.length - 6) + ' más' : '');
+                    const miss = SisdelRecibo.monthMismatch(incConceptNow(), paid);
+                    if (miss) alertText = 'ATENCIÓN: el concepto dice ' + miss.named + ', pero este residente debe cuotas anteriores y el pago cubre primero lo más antiguo: ' + miss.covers + '. Así quedará en su estado de cuenta.';
+                }
+            } catch (e) { console.warn('Ingreso: no se pudo calcular a que se aplica el pago', e); }
+            el.textContent = text; el.classList.toggle('hidden', !text);
+            warn.textContent = alertText; warn.classList.toggle('hidden', !alertText);
         }
 
         // ───────── SISDEL: detalle del pago por concepto (pestana "Detalle por concepto" del ingreso) ─────────
@@ -15840,6 +16181,7 @@
             if (id === 'modal-budget-edit') { if (!budCanClose()) return; budEdit = null; }
             if (id === 'modal-inc-doc') { paintIncDocSummary(); incDocCrop = null; paintIncDocCrop(); }   // SISDEL: verificado, o el aviso de que falta verificar; un recorte a medias se descarta
             if (id === 'modal-fel' && !felClosing()) return;   // SISDEL: el documento de la SAT no se cierra a medio certificar
+            if (id === 'modal-saving') { sisdelSavingClose(); return; }   // SISDEL: el movimiento sigue subiendo; se avisa cuando la nube lo confirma
             // SISDEL (2026-12-09): subir la boleta NO registra el pago. Si el Ingreso se cierra con una boleta subida y sin
             // pulsar Registrar, se dice claro (en Delco II una boleta subida se dio por registrada y el pago nunca existio)
             if (id === 'modal-income' && !window.sisdelIncSaved && receiptSrc && receiptSrc.inc && !document.getElementById(id).classList.contains('hidden-section')) {
@@ -17440,6 +17782,7 @@
                     ${isCharge && txFeePeriod(tx) ? `<p class="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5"><i class="fas fa-calendar-alt mr-1"></i>Cuota del período ${esc(feePeriodLongLabel(txFeePeriod(tx)))}${tx.manual ? ' · aplicada manualmente' : tx.auto ? ' · automática' : ''}</p>` : ''}
                     ${isCharge && tx.breakdown ? `<p class="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5"><i class="fas fa-layer-group mr-1"></i>${esc(SisdelCuotas.listParts(tx.breakdown, (Store.get('settings') || {}).currency))}</p>` : ''}
                     ${tx.type === 'income' && tx.alloc ? `<p class="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5"><i class="fas fa-layer-group mr-1"></i>Aplicado a: ${esc(allocLinesOf(tx.alloc).map(([label, value]) => label + ' ' + value).join(' · '))}</p>` : ''}
+                    ${tx.type === 'income' && !tx.alloc && !tx.deleted && paymentAppliedLines(tx).length ? `<p class="tx-applied text-[11px] text-slate-500 dark:text-slate-400 mt-0.5"><i class="fas fa-layer-group mr-1"></i>Aplicado a: ${esc(paymentAppliedLines(tx).map(([label, value]) => label + ' ' + value).join(' · '))}</p>` : ''}
                     ${txDateChanged(tx) ? `<p class="text-[11px] font-semibold text-amber-700 dark:text-amber-300 mt-0.5"><i class="fas fa-calendar-day mr-1"></i>Fecha del pago cambiada al registrarlo: se registró el ${esc(new Date(tx.created_at).toLocaleString('es-MX'))}</p>` : ''}
                     ${isOpeningCredit(tx) ? `<p class="tx-opening-note text-[11px] font-semibold text-sky-700 dark:text-sky-300 mt-0.5"><i class="fas fa-circle-info mr-1"></i>Saldo a favor que traía de antes (carga de saldos${tx.importedFrom ? ': ' + esc(tx.importedFrom) : ''}). Cuenta como pago del residente, pero no es dinero que entró a la caja: no sale en Contabilidad, el tablero ni los reportes de ingresos.</p>` : ''}
                     ${tx.type === 'income' && parseFloat(tx.creditAfter) > 0.004 ? `<p class="tx-credit-note text-[11px] text-emerald-700 dark:text-emerald-400 mt-0.5"><i class="fas fa-piggy-bank mr-1"></i>Dejó un saldo a favor de ${esc(formatMoney(tx.creditAfter))}${tx.creditNote ? '. ' + esc(tx.creditNote) : ''}</p>` : ''}

@@ -115,6 +115,8 @@
         [/^selectReport\('account-statement'\)/, ['reportes_libro']],
         // El boton "Ver los movimientos" de Contabilidad abre ese mismo reporte
         [/^openMovementsReport\(/, ['reportes_libro']],
+        // Control de recibos (numeros de recibo sin movimiento): quien ve todos los movimientos
+        [/^(openReceiptControl|receiptControlRefresh|receiptControlMore|receiptReviewAsk)\(/, ['reportes_libro']],
         [/^selectReport\('month-balance'\)/, ['reportes_resumen']],
         // "Ver el reporte" de las graficas del tablero abre ese mismo reporte
         [/^openDashMonthReport\(/, ['reportes_resumen']],
@@ -227,7 +229,7 @@
         ]],
         [['reportes_gastos'], ['#rep-tab-expense-cat']],
         [['reportes_presupuesto'], ['#rep-tab-budget', '#rep-budget-filters']],
-        [['reportes_libro'], ['#rep-tab-account-statement', '#acc-moves-note button[onclick="openMovementsReport()"]']],
+        [['reportes_libro'], ['#rep-tab-account-statement', '#acc-moves-note button[onclick="openMovementsReport()"]', '#btn-recibos', '#dash-recibos', '#modal-recibos']],
         [['reportes_descuentos'], ['#rep-tab-mora-discounts', '#disc-report-link']],
         [['reportes_marbetes'], ['#rep-tab-marbetes', 'button[onclick^="openMarbete("]', '#modal-marbete', 'button[onclick^="openVisitModal("]', '#modal-visita']],
         [['reportes_visitas'], ['#rep-tab-visitas', '#rep-visitas-filters']],

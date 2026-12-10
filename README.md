@@ -390,6 +390,7 @@ condominios/{condoId}
     finanzas_residentes/{userId}    datos financieros del vecino (DPI, NIT, direccion, agua del lote, mismo dueno, lote, notas, finiquito)
     finanzas_movimientos/{id}       cargos, pagos y egresos del Sistema Financiero (`server_at`: sello que pone el servidor en cada cambio)
     finanzas_respaldos/{id}         imagenes de respaldo de una Actualizacion de saldo (una por documento; no se cambian ni se borran)
+    finanzas_intentos/{id}          lo que se intento guardar de cada pago o gasto (aparte del movimiento, sin la foto) y las revisiones del Control de recibos (rev_<numero>); solo se agrega
     finanzas_config/oikos_settings  cuota, dia de cobro, moneda
     finanzas_config/bancos          historial de la cuenta favorita de Bancos (solo lo escribe el servidor: setFavoriteBank)
     finanzas_bancos/{id}            cuentas bancarias (banco, numero, tipo, moneda, saldo y fecha de apertura; el saldo no se guarda)

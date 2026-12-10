@@ -1712,6 +1712,59 @@ async function run() {
         equal('el Listado de propietarios de casa con lote trae una fila', await oikos(`(() => { repTypeFilter = 'casa'; const n = buildOwnersReport().rows.length; repTypeFilter = ''; return n; })()`), 1);
         equal('el filtro de los reportes aparece en los reportes por residente y no en los de dinero', await oikos(`(() => { const out = []; ['morosos', 'pay-map', 'owners', 'income', 'month-balance'].forEach(k => { selectReport(k); out.push(document.getElementById('rep-type-wrap').style.display !== 'none'); }); return out; })()`), [true, true, true, false, false]);
 
+        console.log('\nCasa en Airbnb: la casilla del formulario, la lista, el filtro, la busqueda y los reportes');
+        const airbnbVis = `const vis = (id) => !document.getElementById(id).classList.contains('hidden');`;
+        const airbnbOpen = await oikos(`(() => { ${airbnbVis} editResident('u-ana'); return [vis('res-airbnb-wrap'), vis('res-airbnb-more'), document.getElementById('res-airbnb').checked]; })()`);
+        equal('casa con lote: sale la casilla de Airbnb, sin marcar y sin los datos del encargado', airbnbOpen, [true, false, false]);
+        const airbnbSaved = await oikos(`(async () => {
+            ${airbnbVis}
+            document.getElementById('res-airbnb').click();
+            const more = vis('res-airbnb-more');
+            document.getElementById('res-airbnb-host').value = '  Lucía   <b>Prueba</b> ';
+            document.getElementById('res-airbnb-phone').value = '5555-1234 ext';
+            handleResidentSubmit({ preventDefault() {} });
+            await new Promise((r) => setTimeout(r, 400));
+            const r = Store.get('residents').find((x) => x.id === 'u-ana');
+            return [more, r.airbnb, r.airbnbHost, r.airbnbPhone, Store.get('residents').filter((x) => x.airbnb !== undefined).map((x) => x.id)];
+        })()`);
+        equal('al marcarla pide el encargado y su telefono (opcionales); se guarda limpio y solo en ese residente', airbnbSaved, [true, true, 'Lucía <b>Prueba</b>', '5555-1234', ['u-ana']]);
+        equal('se guarda en la nube', await idle(), 'ok');
+        equal('en finanzas_residentes (no en el vecino de SISDEL)', [(await finRef('u-ana').get()).get('airbnb'), (await finRef('u-ana').get()).get('airbnbHost'), (await condoRef.collection('usuarios').doc('u-ana').get()).get('airbnb')], [true, 'Lucía <b>Prueba</b>', undefined]);
+        const airbnbList = await oikos(`(() => {
+            resTypeChanged('airbnb'); const ids = visibleResidents().map((r) => r.id);
+            const opt = [...document.querySelectorAll('#res-type-filter option')].map((o) => o.textContent).find((t) => /Airbnb/.test(t));
+            const badge = document.querySelector('#residents-table-body .resident-airbnb');
+            const out = { ids, opt, badge: badge ? badge.textContent.trim() : null, title: badge ? badge.getAttribute('title') : null, html: badge ? !!badge.querySelector('b') : null };
+            resTypeChanged('');
+            const s = document.getElementById('res-search'); s.value = 'airbnb'; resSearchChanged(); out.search = visibleResidents().map((r) => r.id);
+            s.value = 'lucia prueba'; resSearchChanged(); out.host = visibleResidents().map((r) => r.id);
+            s.value = ''; resSearchChanged();
+            return out;
+        })()`);
+        equal('el filtro "Casa en Airbnb" trae solo a Ana, con su cuenta', [airbnbList.ids, airbnbList.opt], [['u-ana'], 'Casa en Airbnb (1)']);
+        equal('bajo la referencia dice Airbnb, con el encargado al pasar el raton (el nombre escapado: no se vuelve HTML)', [airbnbList.badge, airbnbList.title, airbnbList.html], ['Airbnb', 'Casa en Airbnb (se renta por días) · Encargado: Lucía <b>Prueba</b>, 5555-1234', false]);
+        equal('la busqueda la encuentra por "airbnb" y por el nombre del encargado', [airbnbList.search, airbnbList.host], [['u-ana'], ['u-ana']]);
+        equal('los reportes por residente se filtran por casas en Airbnb y lo dicen', await oikos(`(() => { repTypeFilter = 'airbnb'; const out = [buildOwnersReport().rows.length, buildOwnersReport().summary.includes('casas en Airbnb')]; repTypeFilter = ''; return out; })()`), [1, true]);
+        const airbnbLot = await oikos(`(async () => {
+            ${airbnbVis}
+            editResident('u-ana'); const on = document.getElementById('res-airbnb').checked && vis('res-airbnb-more');
+            document.getElementById('res-type-lote').click(); const hidden = !vis('res-airbnb-wrap');
+            document.getElementById('res-type-casa').click(); const back = vis('res-airbnb-wrap') && vis('res-airbnb-more');
+            closeModal('modal-resident'); await new Promise((r) => setTimeout(r, 400));
+            editResident('u-maria'); const lot = !vis('res-airbnb-wrap');
+            closeModal('modal-resident'); await new Promise((r) => setTimeout(r, 400));
+            return [on, hidden, back, lot];
+        })()`);
+        equal('al abrirla de nuevo sigue marcada; con Solo lote la casilla no sale (y vuelve con Casa con lote); un lote no la tiene', airbnbLot, [true, true, true, true]);
+        const airbnbOff = await oikos(`(async () => {
+            editResident('u-ana'); document.getElementById('res-airbnb').click(); handleResidentSubmit({ preventDefault() {} });
+            await new Promise((r) => setTimeout(r, 400));
+            const r = Store.get('residents').find((x) => x.id === 'u-ana');
+            return [r.airbnb, r.airbnbHost, r.airbnbPhone, isAirbnb(r)];
+        })()`);
+        equal('al desmarcarla deja de ser casa en Airbnb y se quitan el encargado y su telefono', airbnbOff, [false, '', '', false]);
+        equal('y se guarda en la nube', [await idle(), (await finRef('u-ana').get()).get('airbnb')], ['ok', false]);
+
         console.log('\nFases: la flecha de Por fase y asignarlas por sector');
         equal('la fase se nombra una sola vez y el sector sale de las letras de la referencia', await oikos(`[faseLabel('2'), faseLabel('Fase 3'), faseLabel('2A'), sectorOfUnit({ unit: 'A001' }), sectorOfUnit({ unit: 'ba12' }), sectorOfUnit({ unit: '024' })]`), ['Fase 2', 'Fase 3', 'Fase 2A', 'A', 'BA', '']);
         await oikos(`(() => { setReminderMode('varios'); openReminders(); renderRemindersList('fase'); })()`);

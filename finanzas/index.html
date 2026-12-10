@@ -1940,6 +1940,29 @@
                             <button type="button" id="res-type-casa" data-unit-type="casa" role="radio" aria-checked="false" onclick="setResUnitType('casa')" class="px-3 py-2.5 rounded-lg border text-sm font-bold transition bg-slate-50 dark:bg-slate-700 border-slate-200 dark:border-slate-600 text-slate-600 dark:text-slate-300"><i class="fas fa-home mr-2"></i>Casa con lote</button>
                         </div>
                         <p id="res-type-note" class="text-[11px] text-slate-500 dark:text-slate-400 mt-1">Elija uno: sirve para sacar por separado el reporte de lotes y el de casas.</p>
+                        <!-- SISDEL (2026-12-09): una casa con lote que se renta por dias en Airbnb (u otra plataforma). Solo sale con
+                             "Casa con lote" (paintResAirbnb); con la casilla marcada, el encargado o anfitrion y su telefono (opcionales:
+                             a quien llamar por los huespedes). Se guarda en finanzas_residentes (airbnb, airbnbHost, airbnbPhone) -->
+                        <div id="res-airbnb-wrap" class="hidden mt-3 rounded-lg border border-slate-200 dark:border-slate-600 bg-slate-50 dark:bg-slate-700/40 p-3">
+                            <label for="res-airbnb" class="flex items-start gap-3 cursor-pointer select-none">
+                                <input type="checkbox" id="res-airbnb" onchange="paintResAirbnb()" class="mt-0.5 w-5 h-5 shrink-0 accent-rose-500 cursor-pointer">
+                                <span>
+                                    <span class="block text-sm font-bold text-slate-800 dark:text-white"><i class="fas fa-suitcase-rolling mr-1.5 text-rose-500"></i>Casa en Airbnb (se renta por días)</span>
+                                    <span class="block text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">Márquela si la casa se alquila a huéspedes por noches o días, en Airbnb u otra plataforma.</span>
+                                </span>
+                            </label>
+                            <div id="res-airbnb-more" class="hidden mt-3 grid grid-cols-1 sm:grid-cols-2 gap-2">
+                                <div>
+                                    <label for="res-airbnb-host" class="block text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase mb-1">Encargado o anfitrión (opcional)</label>
+                                    <input type="text" id="res-airbnb-host" maxlength="80" class="w-full px-3 py-2 bg-white dark:bg-slate-700 dark:text-white border border-slate-200 dark:border-slate-600 rounded-lg outline-none" placeholder="Quien recibe a los huéspedes" autocomplete="off">
+                                </div>
+                                <div>
+                                    <label for="res-airbnb-phone" class="block text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase mb-1">Teléfono del encargado (opcional)</label>
+                                    <input type="tel" id="res-airbnb-phone" maxlength="20" inputmode="tel" class="w-full px-3 py-2 bg-white dark:bg-slate-700 dark:text-white border border-slate-200 dark:border-slate-600 rounded-lg outline-none" placeholder="Ej. 5555 1234" autocomplete="off">
+                                </div>
+                                <p class="sm:col-span-2 text-[11px] text-slate-500 dark:text-slate-400">A quién llamar por los huéspedes cuando el propietario no vive ahí. Con esta marca la casa se puede buscar y filtrar en Residentes y en los reportes («Casa en Airbnb»).</p>
+                            </div>
+                        </div>
                     </div>
                     <div>
                         <label class="block text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase mb-1">Teléfono</label>
@@ -5991,7 +6014,7 @@
         }
         // SISDEL: busqueda inteligente de residentes (sisdel-busqueda.js): por el principio de cada palabra, sin importar
         // acentos ni mayusculas, en cualquier orden y con los mejores resultados primero. El primer campo es el nombre.
-        function residentSearchFields(r) { return [r.name, r.unit, r.fase, r.contact, r.email, r.propietario, r.nit, r.dpi, unitTypeLabel(r)]; }
+        function residentSearchFields(r) { return [r.name, r.unit, r.fase, r.contact, r.email, r.propietario, r.nit, r.dpi, unitTypeLabel(r), isAirbnb(r) ? ['Airbnb renta por dias', r.airbnbHost, r.airbnbPhone].filter(Boolean).join(' ') : '']; }
 
         // ─── SISDEL: fases ───
         // La fase se escribe como "2", "2A" o "Fase 2": el nombre que se muestra siempre dice "Fase" una sola vez
@@ -6062,6 +6085,27 @@
             return typeof SisdelCuotas !== 'undefined' && SisdelCuotas.waterUnits(r) > 0 ? 'casa' : 'lote';
         }
         function unitTypeLabel(r) { return unitTypeOf(r) === 'casa' ? 'Casa con lote' : 'Solo lote'; }
+        // SISDEL (2026-12-09): casa con lote que se renta por dias en Airbnb (airbnb: true; solo vale si el tipo es casa con lote)
+        function isAirbnb(r) { return !!r && r.airbnb === true && unitTypeOf(r) === 'casa'; }
+        // El tipo que tomaria el formulario abierto: el elegido o, en un residente que ya existia sin elegir, el que dice el agua
+        function resFormUnitType() {
+            const v = (document.getElementById('res-unit-type') || {}).value;
+            if (isUnitType(v)) return v;
+            if (!residentBeingEditedId) return '';
+            return SisdelCuotas.waterUnits({ waterUnits: (document.getElementById('res-water') || {}).value }) > 0 ? 'casa' : 'lote';
+        }
+        // La casilla de Airbnb solo con "Casa con lote"; el encargado y su telefono solo con la casilla marcada
+        function paintResAirbnb() {
+            const wrap = document.getElementById('res-airbnb-wrap');
+            if (!wrap) return;
+            const house = resFormUnitType() === 'casa';
+            wrap.classList.toggle('hidden', !house);
+            const box = document.getElementById('res-airbnb');
+            const on = house && !!(box && box.checked);
+            const more = document.getElementById('res-airbnb-more');
+            if (more) more.classList.toggle('hidden', !on);
+            wrap.classList.toggle('border-rose-300', on); wrap.classList.toggle('dark:border-rose-800', on);
+        }
         // Los dos botones del formulario: el campo oculto guarda el valor y los botones se pintan segun el
         function setResUnitType(type) {
             const el = document.getElementById('res-unit-type');
@@ -6080,6 +6124,7 @@
                     ? 'bg-blue-600 border-blue-600 text-white shadow'
                     : 'bg-slate-50 dark:bg-slate-700 border-slate-200 dark:border-slate-600 text-slate-600 dark:text-slate-300 hover:border-blue-400');
             });
+            paintResAirbnb();   // SISDEL: la casilla de Airbnb solo con "Casa con lote"
             // Un residente que ya existia y no se ha marcado se toma por el agua: la nota lo dice
             const note = document.getElementById('res-type-note');
             if (note) {
@@ -6092,11 +6137,12 @@
         function unitTypeMatches(r, filter) {
             if (!filter) return true;
             if (filter === 'none') return !unitTypeMarked(r);
+            if (filter === 'airbnb') return isAirbnb(r);
             return !!r && unitTypeOf(r) === filter;
         }
         // "solo lote", "casa con lote" o "los sin marcar"; vacio con todos (para el texto de la lista y de los reportes)
         function unitTypeFilterText(filter) {
-            return filter === 'lote' ? 'solo lote (sin casa)' : filter === 'casa' ? 'casa con lote' : filter === 'none' ? 'sin marcar el tipo (se toman por el agua)' : '';
+            return filter === 'lote' ? 'solo lote (sin casa)' : filter === 'casa' ? 'casa con lote' : filter === 'airbnb' ? 'casas en Airbnb' : filter === 'none' ? 'sin marcar el tipo (se toman por el agua)' : '';
         }
         // Marcar de una vez a todos los que no se han marcado (a los que ya tienen tipo no se les toca nada): segun el agua (los que
         // pagan agua son casa con lote y los demas solo lote), todos solo lote o todos casa con lote. Se puede deshacer
@@ -6127,26 +6173,26 @@
                 : `${targets.length} residente(s) marcado(s) como ${type === 'lote' ? 'solo lote' : 'casa con lote'}.`);
         }
         function resTypeChanged(value) {
-            resTypeFilter = ['lote', 'casa', 'none'].includes(value) ? value : '';
+            resTypeFilter = ['lote', 'casa', 'airbnb', 'none'].includes(value) ? value : '';
             resPage = 0;
             renderResidents();
         }
         function repTypeChanged(value) {
-            repTypeFilter = ['lote', 'casa', 'none'].includes(value) ? value : '';
+            repTypeFilter = ['lote', 'casa', 'airbnb', 'none'].includes(value) ? value : '';
             renderCurrentReport();
         }
         // Los residentes de un reporte por residente: todos, o solo los del tipo elegido en el reporte
         function reportResidents() { return (Store.get('residents') || []).filter(r => unitTypeMatches(r, repTypeFilter)); }
         // Los textos de las opciones del filtro con cuantos hay de cada uno (se actualizan al pintar la lista y los reportes)
         function unitTypeCounts(residents) {
-            const counts = { all: 0, lote: 0, casa: 0, none: 0 };
-            (residents || []).forEach(r => { counts.all++; counts[unitTypeOf(r)]++; if (!unitTypeMarked(r)) counts.none++; });
+            const counts = { all: 0, lote: 0, casa: 0, airbnb: 0, none: 0 };
+            (residents || []).forEach(r => { counts.all++; counts[unitTypeOf(r)]++; if (isAirbnb(r)) counts.airbnb++; if (!unitTypeMarked(r)) counts.none++; });
             return counts;
         }
         function unitTypeOptions(select, counts, current) {
             if (!select) return;
-            const label = { '': 'Todos', lote: 'Solo lote', casa: 'Casa con lote', none: 'Sin marcar' };
-            const n = { '': counts.all, lote: counts.lote, casa: counts.casa, none: counts.none };
+            const label = { '': 'Todos', lote: 'Solo lote', casa: 'Casa con lote', airbnb: 'Casa en Airbnb', none: 'Sin marcar' };
+            const n = { '': counts.all, lote: counts.lote, casa: counts.casa, airbnb: counts.airbnb || 0, none: counts.none };
             select.innerHTML = Object.keys(label).map(k => `<option value="${k}">${label[k]} (${n[k]})</option>`).join('');
             select.value = current;
         }
@@ -6335,7 +6381,7 @@
                 <tr class="hover:bg-slate-50 dark:hover:bg-slate-700/50 ${closed ? 'opacity-60' : ''}" ${r.notes ? `title="${esc(r.notes)}"` : ''}>
                     <td class="py-4 px-6 font-mono font-bold text-center">
                         <button onclick="openEstadoCuenta('${r.id}')" class="text-indigo-600 dark:text-indigo-400 hover:underline" title="Ver estado de cuenta">${esc(r.unit)}</button>
-                        <span class="block font-sans text-[10px] font-semibold uppercase tracking-wide ${unitTypeMarked(r) ? 'text-slate-500 dark:text-slate-400' : 'text-slate-400/70 dark:text-slate-500 italic'}" ${unitTypeMarked(r) ? '' : 'title="Sin marcar: se toma por el agua. Márquelo en su formulario o con Marcar tipo"'}>${unitTypeLabel(r)}</span>
+                        <span class="block font-sans text-[10px] font-semibold uppercase tracking-wide ${unitTypeMarked(r) ? 'text-slate-500 dark:text-slate-400' : 'text-slate-400/70 dark:text-slate-500 italic'}" ${unitTypeMarked(r) ? '' : 'title="Sin marcar: se toma por el agua. Márquelo en su formulario o con Marcar tipo"'}>${unitTypeLabel(r)}</span>${isAirbnb(r) ? `<span class="resident-airbnb inline-block mt-1 px-1.5 py-0.5 rounded font-sans text-[10px] font-bold uppercase tracking-wide bg-rose-100 text-rose-700 dark:bg-rose-900/40 dark:text-rose-300" title="${esc('Casa en Airbnb (se renta por días)' + (r.airbnbHost || r.airbnbPhone ? ' · Encargado: ' + [r.airbnbHost, r.airbnbPhone].filter(Boolean).join(', ') : ''))}"><i class="fas fa-suitcase-rolling mr-1"></i>Airbnb</span>` : ''}
                     </td>
                     <td class="py-4 px-6">
                         <button onclick="openEstadoCuenta('${r.id}')" class="text-left font-medium text-slate-800 dark:text-white hover:text-indigo-600 dark:hover:text-indigo-400 hover:underline transition" title="Ver estado de cuenta">${esc(r.name)}</button>${closedBadge}${moraBadge}${codeLine}
@@ -6767,6 +6813,12 @@
             opt('direccion', val('res-direccion'));
             opt('waterUnits', SisdelCuotas.waterUnits({ waterUnits: val('res-water') }));
             opt('unitType', isUnitType(val('res-unit-type')) ? val('res-unit-type') : '');   // SISDEL: 'lote' o 'casa'
+            // SISDEL: casa en Airbnb, solo si es casa con lote. Sin marcar no se escribe nada en los residentes que nunca la tuvieron;
+            // al desmarcarla se borran el encargado y su telefono (el cambio queda en la bitacora)
+            const airbnb = resFormUnitType() === 'casa' && !!(document.getElementById('res-airbnb') || {}).checked;
+            if (airbnb || (prev && prev.airbnb !== undefined)) data.airbnb = airbnb;
+            opt('airbnbHost', airbnb ? val('res-airbnb-host').replace(/\s+/g, ' ').slice(0, 80) : '');
+            opt('airbnbPhone', airbnb ? val('res-airbnb-phone').replace(/[^0-9+ -]/g, '').replace(/\s+/g, ' ').trim().slice(0, 20) : '');
             let newResidentId = null;
             if (id) {
                 const idx = res.findIndex(r => String(r.id) === String(id));
@@ -7713,6 +7765,9 @@
             setVal('res-nit', r.nit || ''); setVal('res-direccion', r.direccion || '');
             resOwnerMirror = !r.propietario; setVal('res-owner', r.propietario || r.name || '');
             setVal('res-water', String(SisdelCuotas.waterUnits(r)));
+            // SISDEL: casa en Airbnb con su encargado (paintResUnitType muestra la casilla solo con casa con lote)
+            const airbnbEl = document.getElementById('res-airbnb'); if (airbnbEl) airbnbEl.checked = r.airbnb === true;
+            setVal('res-airbnb-host', r.airbnbHost || ''); setVal('res-airbnb-phone', r.airbnbPhone || '');
             paintResUnitType();   // la nota de "sin marcar" depende del agua
             resOwnerNote();
             resVehLoad(r.id);   // SISDEL: los vehiculos de este vecino (pestana Vehiculos)
@@ -16537,6 +16592,8 @@
                 const unitEl = document.getElementById('res-unit'); if (unitEl) unitEl.value = nextResidentRef();
                 // SISDEL: un residente nuevo tiene que decir si es lote o casa (los reportes se sacan por separado)
                 const typeEl = document.getElementById('res-unit-type'); if (typeEl) typeEl.value = '';
+                const airbnbEl = document.getElementById('res-airbnb'); if (airbnbEl) airbnbEl.checked = false;   // SISDEL: casa en Airbnb
+                ['res-airbnb-host', 'res-airbnb-phone'].forEach(fid => { const el = document.getElementById(fid); if (el) el.value = ''; });
                 paintResUnitType();
                 const nameEl = document.getElementById('res-name'); if (nameEl) nameEl.value = '';
                 const dpiEl = document.getElementById('res-dpi'); if (dpiEl) dpiEl.value = '';

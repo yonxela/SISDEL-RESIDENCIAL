@@ -49,8 +49,8 @@
     };
     const VIEW_ORDER = ['dashboard', 'residents', 'chats', 'accounting', 'banks', 'budget', 'reports', 'settings'];
 
-    const REPORT_TABS = { income: 'reportes_ingresos', morosos: 'reportes_morosos', 'expense-cat': 'reportes_gastos', budget: 'reportes_presupuesto', 'account-statement': 'reportes_libro', 'month-balance': 'reportes_resumen', 'mora-list': 'reportes_morosos', 'pay-map': 'reportes_morosos', adelantados: 'reportes_morosos', historial: 'reportes_morosos', owners: 'reportes_morosos', marbetes: 'reportes_marbetes', visitas: 'reportes_visitas', 'mora-discounts': 'reportes_descuentos' };
-    const REPORT_TAB_ORDER = ['income', 'expense-cat', 'budget', 'month-balance', 'morosos', 'mora-list', 'pay-map', 'adelantados', 'historial', 'owners', 'marbetes', 'visitas', 'mora-discounts', 'account-statement'];
+    const REPORT_TABS = { income: 'reportes_ingresos', morosos: 'reportes_morosos', 'expense-cat': 'reportes_gastos', budget: 'reportes_presupuesto', 'account-statement': 'reportes_libro', 'month-balance': 'reportes_resumen', 'mora-list': 'reportes_morosos', 'pay-map': 'reportes_morosos', adelantados: 'reportes_morosos', historial: 'reportes_morosos', owners: 'reportes_morosos', marbetes: 'reportes_marbetes', visitas: 'reportes_visitas', 'mora-discounts': 'reportes_descuentos', anulados: 'reportes_libro' };
+    const REPORT_TAB_ORDER = ['income', 'expense-cat', 'budget', 'month-balance', 'morosos', 'mora-list', 'pay-map', 'adelantados', 'historial', 'owners', 'marbetes', 'visitas', 'mora-discounts', 'account-statement', 'anulados'];
 
     // Atributo onclick / onsubmit (cada sentencia) -> privilegios de los que basta UNO.
     const ACTIONS = [
@@ -93,6 +93,10 @@
         [/^(openModal\('modal-income'\)|handleTransactionSubmit\(\s*event\s*,\s*'income'\s*\))/, ['pagos_registrar']],
         [/^(openModal\('modal-expense'\)|handleTransactionSubmit\(\s*event\s*,\s*'expense'\s*\))/, ['egresos_registrar']],
         [/deleteTransaction\(/, ANNUL_KEYS],
+        // Anular un ingreso o un egreso (2026-12-04): la busqueda de Contabilidad pide anular pagos o anular egresos; confirmar,
+        // cualquier privilegio de anular (el tipo lo revisa deleteTransaction, mas abajo)
+        [/^(openAnnulSearch|annulSetType|annulSearch)\(/, ['pagos_anular', 'egresos_anular']],
+        [/^annulConfirm\(/, ANNUL_KEYS],
         [/^openTxDetail\(/, ['contabilidad_ver', 'residentes_estado', 'reportes_libro', 'reportes_ingresos']],
         [/^(openVoucherOptions|printVoucher|downloadVoucher|viewReceiptImage|downloadReceiptImage)\(/, ['comprobantes']],
         // Reimprimir el ultimo pago de un residente y mandar su comprobante por WhatsApp (2026-12-04): el privilegio de los comprobantes
@@ -113,6 +117,8 @@
         [/^(budSetView|budYearChanged|budMonthChanged)\(/, ['presupuesto_ver']],
         [/^(openBudgetEditor|saveBudget|budAddLine|budAddSpent|budRemoveLine|budEditName|budEditTotal|budEditMonth|openBudgetCopy|applyBudgetCopy)\(/, ['presupuesto_editar']],
         [/^selectReport\('account-statement'\)/, ['reportes_libro']],
+        // Ingresos y egresos anulados (2026-12-04): el del libro de movimientos
+        [/^selectReport\('anulados'\)/, ['reportes_libro']],
         // El boton "Ver los movimientos" de Contabilidad abre ese mismo reporte
         [/^openMovementsReport\(/, ['reportes_libro']],
         // Control de recibos (numeros de recibo sin movimiento): quien ve todos los movimientos
@@ -214,7 +220,11 @@
         // La fecha del pago (privilegio de gerente): sin el, el pago queda con la fecha y la hora en que se registra
         [['pagos_fecha'], ['#inc-date-wrap']],
         [['egresos_registrar'], ['#view-accounting button[onclick="openModal(\'modal-expense\')"]', '#modal-expense']],
-        [ANNUL_KEYS, ['#tx-detail-footer button[onclick*="deleteTransaction("]', '#ec-table-body button[onclick*="deleteTransaction("]']],
+        [ANNUL_KEYS, ['#tx-detail-footer button[onclick*="deleteTransaction("]', '#ec-table-body button[onclick*="deleteTransaction("]', '#modal-annul']],
+        // Anular un ingreso o un egreso: el boton de Contabilidad con cualquiera de los dos; cada tipo (y sus filas) con el suyo
+        [['pagos_anular', 'egresos_anular'], ['#btn-annul-open', '#annul-search-pane']],
+        [['pagos_anular'], ['#annul-type-income', '#annul-results [data-type="income"]']],
+        [['egresos_anular'], ['#annul-type-expense', '#annul-results [data-type="expense"]']],
         [['contabilidad_ver'], ['#view-accounting > div:has(#accounting-table-body)', '#filter-all', '#filter-income', '#filter-expense']],
         [['comprobantes'], [
             '#tx-detail-footer button[onclick*="openVoucherOptions("]', '#modal-voucher-options', '#btn-voucher-print', '#btn-voucher-download', '#btn-voucher-whatsapp',
@@ -229,7 +239,7 @@
         ]],
         [['reportes_gastos'], ['#rep-tab-expense-cat']],
         [['reportes_presupuesto'], ['#rep-tab-budget', '#rep-budget-filters']],
-        [['reportes_libro'], ['#rep-tab-account-statement', '#acc-moves-note button[onclick="openMovementsReport()"]', '#btn-recibos', '#dash-recibos', '#modal-recibos']],
+        [['reportes_libro'], ['#rep-tab-account-statement', '#rep-tab-anulados', '#acc-moves-note button[onclick="openMovementsReport()"]', '#btn-recibos', '#dash-recibos', '#modal-recibos']],
         [['reportes_descuentos'], ['#rep-tab-mora-discounts', '#disc-report-link']],
         [['reportes_marbetes'], ['#rep-tab-marbetes', 'button[onclick^="openMarbete("]', '#modal-marbete', 'button[onclick^="openVisitModal("]', '#modal-visita']],
         [['reportes_visitas'], ['#rep-tab-visitas', '#rep-visitas-filters']],

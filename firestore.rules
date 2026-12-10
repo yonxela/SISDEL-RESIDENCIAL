@@ -673,6 +673,12 @@ service cloud.firestore {
       function stampUntouched() {
         return !('server_at' in request.resource.data) || request.resource.data.server_at == resource.data.get('server_at', null);
       }
+      // Quien anula (2026-12-04, ventana Anular de OIKOS): si se anota, es la sesion (nadie anota a otro) y su nombre es un texto
+      // corto. Una anulacion del front anterior no lo anota y sigue valiendo.
+      function annulByOk() {
+        return (!finChanged().hasAny(['deleted_by']) || request.resource.data.get('deleted_by', '') == request.auth.uid)
+          && (!finChanged().hasAny(['deleted_by_name']) || (request.resource.data.get('deleted_by_name', '') is string && request.resource.data.get('deleted_by_name', '').size() <= 120));
+      }
       function movementUpdateOk() {
         return finChanged().hasOnly(['updated_at', 'server_at'])
           // OIKOS le pone periodo y tipo a un cargo viejo que no lo tiene (migracion); uno que ya lo tiene no se reasigna
@@ -680,7 +686,8 @@ service cloud.firestore {
           // Anular: el mismo documento con deleted:true (nunca se borra). Anular pagos y egresos es privilegio de gerente:
           // "deshacer" solo quita el alta de un cargo o una cuota recien hecha, nunca un pago ni un egreso
           || (request.resource.data.get('deleted', false) == true && resource.data.get('deleted', false) != true
-              && finChanged().hasOnly(['deleted', 'deleted_at', 'deleted_reason', 'updated_at', 'server_at'])
+              && finChanged().hasOnly(['deleted', 'deleted_at', 'deleted_reason', 'deleted_by', 'deleted_by_name', 'updated_at', 'server_at'])
+              && annulByOk()
               && (resource.data.get('saldoAjuste', false) == true ? pFinanzasSaldosAjustar(condoId) :
                  ((resource.data.get('type', '') == 'charge' && undoWindow('created_at') && pFinanzasDeshacer(condoId))
                   || (resource.data.get('type', '') == 'income' && pFinanzasPagosAnular(condoId))

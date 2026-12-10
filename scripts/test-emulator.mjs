@@ -1302,6 +1302,14 @@ async function run() {
         await updateDoc(mref(admin, 'adm-eg'), annul());
         await updateDoc(mref(admin, 'adm-ch'), annul());
     });
+    // Quien anula (2026-12-04, ventana Anular de OIKOS): se anota la sesion; nadie anota a otro y no se cambia despues
+    for (const id of ['adm-in-by', 'adm-in-by2', 'adm-eg-by']) await setDoc(mref(admin, id), mv(id, id === 'adm-eg-by' ? { type: 'expense', resiId: null } : { type: 'income' }));
+    await denied('nadie anota que anulo otro usuario', () => updateDoc(mref(admin, 'adm-in-by'), { ...annul(), deleted_by: 'u-otro', deleted_by_name: 'Otro' }));
+    await denied('el nombre de quien anula es un texto corto', () => updateDoc(mref(admin, 'adm-in-by2'), { ...annul(), deleted_by: admin.auth.currentUser.uid, deleted_by_name: 'x'.repeat(121) }));
+    await allowed('admin anula un pago anotando que fue el', () => updateDoc(mref(admin, 'adm-in-by'), { ...annul(), deleted_by: admin.auth.currentUser.uid, deleted_by_name: 'Admin' }));
+    await allowed('admin anula un egreso anotando que fue el', () => updateDoc(mref(admin, 'adm-eg-by'), { ...annul(), deleted_by: admin.auth.currentUser.uid, deleted_by_name: 'Admin' }));
+    await denied('quien anulo no se cambia despues', () => updateDoc(mref(admin, 'adm-in-by'), { deleted_by_name: 'Otro nombre', updated_at: ts() }));
+    await allowed('una anulacion sin quien (la version anterior de OIKOS) sigue valiendo', () => updateDoc(mref(admin, 'adm-in-by2'), annul()));
     await allowed('admin cambia la cuota y los datos generales', () => patchCfg(admin, { fee: 300, chargeDay: 2, currency: 'GTQ', customIncomeConcepts: ['Parqueo'], customExpenseConcepts: ['Jardin'] }));
     await allowed('admin edita y finiquita residentes', async () => {
         await updateDoc(xref(admin, 'res-t4'), { dpi: '444', updated_at: ts() });

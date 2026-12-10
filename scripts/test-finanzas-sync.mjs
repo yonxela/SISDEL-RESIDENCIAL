@@ -154,6 +154,13 @@ const reciente = { ...income, created_at: hoy };
 // Anular pagos y egresos es privilegio de gerente: "deshacer" ya no los anula, ni recientes (2026-11-18)
 equal('anular un pago exige anular pagos (deshacer ya no alcanza, aunque sea reciente)', [ok(F.movementNeeds(annulled(reciente), reciente), 'finanzas.pagos_anular'), ok(F.movementNeeds(annulled(reciente), reciente), 'finanzas.deshacer'), ok(F.movementNeeds(annulled(reciente), reciente), 'finanzas.egresos_anular', 'finanzas.cargos_anular')], [true, false, false]);
 const cargoReciente = { ...extraCharge, created_at: hoy };
+// Quien anula (2026-12-04): deleted_by y deleted_by_name viajan con la anulacion y piden lo mismo que anularlo
+equal('anular con quien lo anulo pide anular pagos o anular egresos segun el tipo (no otra cosa)', [
+    ok(F.movementNeeds(annulled(reciente, { deleted_by: 'u-ana', deleted_by_name: 'Ana' }), reciente), 'finanzas.pagos_anular'),
+    ok(F.movementNeeds(annulled(reciente, { deleted_by: 'u-ana', deleted_by_name: 'Ana' }), reciente), 'finanzas.egresos_anular'),
+    ok(F.movementNeeds(annulled(expense, { deleted_by: 'u-ana', deleted_by_name: 'Ana' }), expense), 'finanzas.egresos_anular'),
+    F.changedData(annulled(reciente, { deleted_by: 'u-ana', deleted_by_name: 'Ana' }), reciente).deleted_by
+], [true, false, true, 'u-ana']);
 equal('deshacer si quita el alta de un cargo reciente', [ok(F.movementNeeds(annulled(cargoReciente), cargoReciente), 'finanzas.deshacer'), ok(F.movementNeeds(annulled({ ...expense, created_at: hoy }), { ...expense, created_at: hoy }), 'finanzas.deshacer')], [true, false]);
 const viejo = { ...income, created_at: '2026-01-01T10:00:00.000Z' };
 equal('deshacer no anula un movimiento viejo (pasaron mas de 2 horas)', [ok(F.movementNeeds(annulled(viejo), viejo), 'finanzas.deshacer'), ok(F.movementNeeds(annulled(viejo), viejo), 'finanzas.pagos_anular')], [false, true]);

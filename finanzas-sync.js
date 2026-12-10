@@ -322,7 +322,8 @@ const SisdelFinanzas = (() => {
     const TOUCH_KEYS = ['updated_at', 'created_at', 'createdAt', 'id'];
     const RESIDENT_STATE_KEYS = ['status', 'closedAt', 'closeReason', 'closeNotes', 'reactivatedAt', 'feeFrom'];
     const RESIDENT_DELETE_KEYS = ['deleted', 'deleted_at', 'restored_at'];
-    const MOVEMENT_ANNUL_KEYS = ['deleted', 'deleted_at', 'deleted_reason', 'restored_at', 'updated_at'];
+    // Quien anulo (deleted_by, deleted_by_name: la sesion, desde el 2026-12-04) viaja con la anulacion; las reglas exigen que sea el mismo usuario
+    const MOVEMENT_ANNUL_KEYS = ['deleted', 'deleted_at', 'deleted_reason', 'deleted_by', 'deleted_by_name', 'restored_at', 'updated_at'];
     // "Deshacer" solo alcanza lo hecho hace poco (igual que firestore.rules): la pila de deshacer vive en la memoria de la pagina
     const UNDO_WINDOW_MS = 2 * 60 * 60 * 1000;
     // Un pago sin el privilegio de cambiar su fecha (finanzas.pagos_fecha) lleva la de su registro (created_at), con este

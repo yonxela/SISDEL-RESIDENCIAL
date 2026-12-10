@@ -674,6 +674,39 @@ console.log('\nHistorial de pagos por residente (kardex)');
     equal('los nombres de cada tipo', [R.HISTORY_KINDS.pago, R.HISTORY_KINDS.cuota, R.HISTORY_KINDS.ajuste_sube], ['Pago', 'Cuota', 'Actualización de saldo (sube)']);
 }
 
+// ───────── Ingresos y egresos anulados (pedido del usuario el 2026-12-04: anular un ingreso o un egreso) ─────────
+console.log('\nIngresos y egresos anulados');
+{
+    const a = (over) => Object.assign({ deleted: true, created_at: '2026-11-02T15:00:00Z', date: '2026-11-02T15:00:00Z' }, over);
+    const txs = [
+        a({ id: 'p1', type: 'income', amount: 300, resiId: 'v1', receiptNum: 'AN0001', docNum: '7788', deleted_at: '2026-11-02T18:00:00Z', deleted_by: 'u-ana', deleted_by_name: 'Ana Admin', deleted_reason: 'Residente equivocado' }),
+        a({ id: 'e1', type: 'expense', amount: 125.5, concept: 'Jardinería', deleted_at: '2026-11-20T16:00:00Z', deleted_by: 'u-ana', deleted_by_name: 'Ana Admin', deleted_reason: 'Gasto duplicado' }),
+        a({ id: 'p2', type: 'income', amount: 50, resiId: 'v2', deleted_at: '2026-12-01T16:00:00Z', deleted_by: 'u-luis', deleted_by_name: 'Luis Cajero', deleted_reason: 'Monto equivocado' }),
+        a({ id: 'viejo', type: 'income', amount: 10, resiId: 'v1', created_at: '2026-09-02T15:00:00Z', date: '2026-09-02T15:00:00Z', updated_at: '2026-10-05T12:00:00Z', deleted_reason: 'Sin motivo' }),
+        a({ id: 'vivo', type: 'income', amount: 999, resiId: 'v1', deleted: false }),
+        a({ id: 'cuota', type: 'charge', kind: 'fee', amount: 300, resiId: 'v1', deleted_at: '2026-11-05T12:00:00Z' }),
+        a({ id: 'inicial', type: 'income', openingCredit: true, amount: 80, resiId: 'v1', deleted_at: '2026-11-05T12:00:00Z' }),
+        a({ id: 'ajuste', type: 'income', saldoAjuste: true, amount: 40, resiId: 'v1', deleted_at: '2026-11-05T12:00:00Z' })
+    ];
+    const names = { v1: 'A001 - Ana Pérez', v2: 'B002 - Luis Díaz' };
+    const all = R.annulledList(txs, { residentName: (id) => names[id] });
+    equal('solo pagos y gastos de dinero anulados (no lo vivo, las cuotas, el saldo a favor inicial ni una actualizacion de saldo), del mas reciente al mas viejo', all.rows.map((x) => x.id), ['p2', 'e1', 'p1', 'viejo']);
+    equal('de un pago, el residente; de un gasto, su categoria', all.rows.map((x) => x.who), ['B002 - Luis Díaz', 'Jardinería', 'A001 - Ana Pérez', 'A001 - Ana Pérez']);
+    equal('quien, por que y su documento', [all.rows[2].by, all.rows[2].reason, all.rows[2].receiptNum, all.rows[2].docNum], ['Ana Admin', 'Residente equivocado', 'AN0001', '7788']);
+    equal('una anulacion de antes, sin quien: sin nombre y con la fecha de su ultimo cambio', [all.rows[3].by, all.rows[3].day], ['', '2026-10-05']);
+    equal('cuantos dias pasaron desde que se registro', all.rows.map((x) => x.days), [29, 18, 0, 32]);
+    equal('totales por tipo y en total', all.totals, { income: { count: 3, amount: 360 }, expense: { count: 1, amount: 125.5 }, count: 4, amount: 485.5 });
+    equal('quienes anularon (el que mas primero; sin dato el de antes)', all.people, [{ name: 'Ana Admin', count: 2 }, { name: 'Luis Cajero', count: 1 }, { name: 'Sin dato', count: 1 }]);
+    equal('por mes de la anulacion, para la grafica', all.months.map((m) => [m.key, m.income, m.expense]), [['2026-10', 10, 0], ['2026-11', 300, 125.5], ['2026-12', 50, 0]]);
+    const nov = R.annulledList(txs, { from: '2026-11-01', to: '2026-11-30' });
+    equal('el periodo es el de la anulacion (no el del movimiento)', nov.rows.map((x) => x.id), ['e1', 'p1']);
+    equal('solo un tipo', R.annulledList(txs, { type: 'expense' }).rows.map((x) => x.id), ['e1']);
+    equal('sin anulados: vacio', R.annulledList([txs[4]], {}).totals.count, 0);
+    // Una anulacion a las 9 de la noche de Guatemala del 30/11 es del 30/11 (en UTC ya es el 1/12)
+    equal('el dia de la anulacion es el que dice dayKey', R.annulledList([a({ id: 'x', type: 'income', amount: 1, deleted_at: '2026-12-01T03:00:00Z' })], { to: '2026-11-30', dayKey: gtDay }).rows.length, 1);
+    equal('los dias en palabras', [R.daysLabel(0), R.daysLabel(1), R.daysLabel(12), R.daysLabel(null)], ['el mismo día', '1 día', '12 días', '']);
+}
+
 const sandbox = { self: {} };
 vm.createContext(sandbox);
 vm.runInContext(read('finanzas/sisdel-reportes.js'), sandbox);

@@ -1166,7 +1166,7 @@
             return {
                 id: t.id, day, kind: kindOf(t), concept: String(t.concept || ''), receiptNum: String(t.receiptNum || ''), docNum: String(t.docNum || ''),
                 charge: value >= 0 ? fromCents(value) : 0, payment: value < 0 ? fromCents(-value) : 0,
-                balance: dead ? null : fromCents(running), deleted: dead, deletedReason: String(t.deleted_reason || '')
+                balance: dead ? null : fromCents(running), deleted: dead, deletedReason: String(t.deleted_reason || ''), deletedBy: String(t.deleted_by_name || '')
             };
         });
         return {
@@ -1269,5 +1269,62 @@
         cuota: 'Cuota', cargo: 'Cargo', mora: 'Mora', egreso: 'Egreso'
     };
 
-    return { MAX_MONTHS, NO_FASE, monthBalance, cashMonths, periodSummary, paymentMap, moraList, ownersList, advancedList, marbetesList, visitsReport, VISIT_STATUS, dayLabel, hourLabel, localStamp, stampLabel, stayLabel, periodLabel, accountDebt, pendingRows, withDueDates, pendingByYear, plain, moneyValue, slug, exportModel, addMonths, monthLong, creditCoverage, isOpeningCredit, paymentHistory, HISTORY_KINDS, receiptControl, receiptNumber };
+    // ─── Ingresos y egresos anulados (pedido del usuario el 2026-12-04: "crear opcion para anular un ingreso o egreso..."; el
+    // reporte es la mejora para control: quien anulo que, cuando y por que) ───
+    // Cada pago o gasto de dinero ANULADO (no el saldo a favor inicial ni una actualizacion de saldo, que no son dinero) cuya
+    // ANULACION cae en el periodo, de la mas reciente a la mas vieja. De cada uno: cuando y quien lo anulo, el tipo, la fecha del
+    // movimiento, su comprobante y documento, el residente (de un pago) o la categoria (de un gasto), el monto, el motivo y cuantos
+    // dias pasaron entre registrarlo y anularlo (anular mucho despues es lo que conviene revisar).
+    // opts: { from, to (AAAA-MM-DD, sobre el dia de la anulacion), dayKey (iso -> dia local), residentName(id) -> texto, type ('income' | 'expense') }
+    function annulledList(txs, opts) {
+        const options = opts || {};
+        const dayOf = dayKeyOf(options);
+        const from = validDay(options.from) ? options.from : '';
+        const to = validDay(options.to) ? options.to : '';
+        const nameOf = typeof options.residentName === 'function' ? options.residentName : () => '';
+        const rows = [];
+        const totals = { income: { count: 0, amount: 0 }, expense: { count: 0, amount: 0 }, count: 0, amount: 0 };
+        const people = new Map();
+        const months = new Map();
+        (txs || []).forEach((t) => {
+            if (!t || t.deleted !== true || (t.type !== 'income' && t.type !== 'expense') || isOpeningCredit(t) || t.saldoAjuste === true) return;
+            if (options.type && t.type !== options.type) return;
+            const at = String(t.deleted_at || t.updated_at || t.date || '');
+            const day = dayOf(at);
+            if (from && day < from) return;
+            if (to && day > to) return;
+            const amount = cents(t.amount);
+            const created = Date.parse(t.created_at || t.date || '');
+            const annulled = Date.parse(at);
+            const days = Number.isFinite(created) && Number.isFinite(annulled) ? Math.max(0, Math.floor((annulled - created) / 86400000)) : null;
+            const by = String(t.deleted_by_name || t.deleted_by || '');
+            rows.push({
+                id: t.id, type: t.type, at, day, by, movementDay: dayOf(t.date), receiptNum: String(t.receiptNum || ''), docNum: String(t.docNum || ''),
+                who: t.type === 'income' ? String(nameOf(t.resiId) || (t.resiId ? 'Residente ' + t.resiId : '')) : String(t.concept || 'Sin categoría'),
+                concept: String(t.concept || ''), amount: fromCents(amount), reason: String(t.deleted_reason || ''), days
+            });
+            const bucket = totals[t.type];
+            bucket.count++; bucket.amount += amount;
+            totals.count++; totals.amount += amount;
+            const key = by || 'Sin dato';
+            people.set(key, (people.get(key) || 0) + 1);
+            const m = monthOf(day);
+            const sums = months.get(m) || { income: 0, expense: 0 };
+            sums[t.type] += amount;
+            months.set(m, sums);
+        });
+        rows.sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0));
+        totals.income.amount = fromCents(totals.income.amount);
+        totals.expense.amount = fromCents(totals.expense.amount);
+        totals.amount = fromCents(totals.amount);
+        return {
+            from, to, rows, totals,
+            people: Array.from(people.entries()).map(([name, count]) => ({ name, count })).sort((a, b) => b.count - a.count || a.name.localeCompare(b.name)),
+            months: Array.from(months.keys()).sort().map((key) => ({ key, label: periodLabel(key), income: fromCents(months.get(key).income), expense: fromCents(months.get(key).expense) }))
+        };
+    }
+    // "el mismo día" / "1 día" / "12 días" (lo que paso entre registrar el movimiento y anularlo)
+    const daysLabel = (days) => (days == null ? '' : days === 0 ? 'el mismo día' : days === 1 ? '1 día' : `${days} días`);
+
+    return { MAX_MONTHS, NO_FASE, monthBalance, cashMonths, periodSummary, paymentMap, moraList, ownersList, advancedList, marbetesList, visitsReport, VISIT_STATUS, dayLabel, hourLabel, localStamp, stampLabel, stayLabel, periodLabel, accountDebt, pendingRows, withDueDates, pendingByYear, plain, moneyValue, slug, exportModel, addMonths, monthLong, creditCoverage, isOpeningCredit, paymentHistory, HISTORY_KINDS, receiptControl, receiptNumber, annulledList, daysLabel };
 });

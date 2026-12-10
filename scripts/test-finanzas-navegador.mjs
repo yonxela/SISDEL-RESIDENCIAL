@@ -164,7 +164,7 @@ async function run() {
         })()`), [true, false]);
 
         console.log('\nAnular, deshacer y rehacer');
-        await oikos(`deleteTransaction(${JSON.stringify(payment.id)})`);
+        await oikos(`deleteTransaction(${JSON.stringify(payment.id)}, { reason: 'prueba' })`);
         equal('anulado en OIKOS (no borrado)', await oikos(`(() => { const t = Store.getRaw('transactions').find(x => x.id === ${JSON.stringify(payment.id)}); return [t.deleted, Store.get('transactions').some(x => x.id === t.id)]; })()`), [true, false]);
         await idle();
         equal('anulado en la nube, con su motivo', await (async () => { const d = (await txRef(payment.id).get()).data(); return [d.deleted, d.deleted_reason, d.amount]; })(), [true, 'prueba', 500]);
@@ -1219,6 +1219,124 @@ async function run() {
             await oikos(`showReportCatalog()`);
         }
 
+        // ───────── Anular un ingreso o un egreso (pedido del usuario el 2026-12-04) ─────────
+        console.log('\nAnular un ingreso o un egreso (Contabilidad > Anular, con Bancos y el reporte de anulados)');
+        {
+            // Un pago y un gasto de hoy, y una cuenta de Bancos de prueba (favorita desde 2020) para ver lo que pasa en el banco
+            const prep = await oikos(`(() => {
+                const now = new Date().toISOString();
+                const txs = Store.get('transactions');
+                txs.push({ id: 'an-pay-1', type: 'income', amount: 275, resiId: 'u-maria', date: now, concept: 'Pago de cuota', receiptNum: 'AN7001', docNum: 'BOL-99881', created_at: now, updated_at: now });
+                txs.push({ id: 'an-exp-1', type: 'expense', amount: 140.5, resiId: null, date: now, concept: 'Jardinería', notes: 'Corte de grama', receiptNum: 'EG7001', docNum: 'F-5521', created_at: now, updated_at: now });
+                Store.set('transactions', txs);
+                window.__anReal = { banks: window.parent.sisdelBancos };
+                window.parent.sisdelBancos = { available: true, subscribe: () => () => {}, state: { ready: true, error: null, movements: [], favorites: [], accounts: [{ id: 'bk-prueba', bankName: 'Banco de Prueba', accountNumber: '300-1234', accountType: 'monetaria', currency: 'GTQ', openingBalance: 1000, openedAt: '2020-01-01T00:00:00.000Z', active: true }] } };
+                navigate('accounting');
+                const btn = document.getElementById('btn-annul-open');
+                return { bank: SisdelBancos.balances(bankData().accounts, [], Store.get('transactions'), []).get('bk-prueba'), btn: !!btn && getComputedStyle(btn).display !== 'none' };
+            })()`);
+            equal('el pago y el gasto de prueba se guardan', await idle(), 'ok');
+            record('Contabilidad trae el boton Anular', prep.btn, JSON.stringify(prep));
+            const bankNow = () => oikos(`SisdelBancos.balances(bankData().accounts, [], Store.get('transactions'), []).get('bk-prueba')`);
+            const search = await oikos(`(() => {
+                openAnnulSearch();
+                const ids = () => [...document.querySelectorAll('#annul-results .annul-row')].map((b) => b.dataset.id);
+                const first = ids();
+                const q = document.getElementById('annul-q');
+                q.value = 'BOL-99881'; annulSearch();
+                const byDoc = ids();
+                q.value = '99881'; annulSearch();
+                const byPart = ids();
+                q.value = 'maria 275'; annulSearch();
+                const byName = ids();
+                return { open: !document.getElementById('modal-annul').classList.contains('hidden-section'), search: !document.getElementById('annul-search-pane').classList.contains('hidden'),
+                    pressed: document.getElementById('annul-type-income').getAttribute('aria-pressed'), first: first[0], onlyIncome: first.every((id) => Store.get('transactions').find((t) => t.id === id).type === 'income'),
+                    byDoc, byPart: byPart.includes('an-pay-1'), byName: byName.includes('an-pay-1'), count: document.getElementById('annul-count').textContent };
+            })()`);
+            equal('la ventana abre en la busqueda de pagos, con el mas reciente primero', [search.open, search.search, search.pressed, search.first, search.onlyIncome], [true, true, 'true', 'an-pay-1', true]);
+            equal('busca por el No. de documento', search.byDoc, ['an-pay-1']);
+            record('tambien por parte del documento y por residente y monto', search.byPart && search.byName, JSON.stringify(search));
+            const conf = await oikos(`(() => {
+                document.querySelector('#annul-results .annul-row[data-id="an-pay-1"]').click();
+                return { confirm: !document.getElementById('annul-confirm-pane').classList.contains('hidden'), title: document.getElementById('annul-title').textContent,
+                    card: document.getElementById('annul-tx').textContent, effects: document.getElementById('annul-effects').textContent,
+                    disabled: document.getElementById('annul-confirm').disabled, back: document.getElementById('annul-back-label').textContent };
+            })()`);
+            equal('tocar el pago abre su confirmacion', [conf.confirm, conf.title, conf.disabled, conf.back], [true, 'Anular pago (ingreso)', true, 'Volver a la búsqueda']);
+            record('la confirmacion trae el pago (residente, comprobante y documento)', /AN7001/.test(conf.card) && /BOL-99881/.test(conf.card) && /Mar/.test(conf.card) && /275/.test(conf.card), conf.card);
+            const money = (v) => oikos(`formatMoney(${v})`);
+            const expected = 'Su saldo pasa de ' + (await money(prep.bank)) + ' a ' + (await money(Math.round((prep.bank - 275) * 100) / 100));
+            record('dice lo que cambia: el saldo del residente, el comprobante y la cuenta de Bancos con su saldo antes y despues',
+                /hoy .*; al anularlo /.test(conf.effects) && /AN7001 queda ANULADO/.test(conf.effects) && conf.effects.includes('Banco de Prueba · 300-1234') && conf.effects.includes(expected), conf.effects);
+            const chip = await oikos(`(() => { [...document.querySelectorAll('#annul-chips .annul-chip')].find((b) => b.textContent.trim() === 'Pago duplicado').click(); return [document.getElementById('annul-reason').value, document.getElementById('annul-confirm').disabled]; })()`);
+            equal('elegir un motivo rapido lo escribe y deja anular', chip, ['Pago duplicado', false]);
+            const done = await oikos(`(() => {
+                annulConfirm();
+                const t = Store.getRaw('transactions').find((x) => x.id === 'an-pay-1');
+                return { deleted: t.deleted, reason: t.deleted_reason, by: t.deleted_by, byName: t.deleted_by_name, search: !document.getElementById('annul-search-pane').classList.contains('hidden'),
+                    msg: document.getElementById('annul-done').textContent, q: document.getElementById('annul-q').value, listed: [...document.querySelectorAll('#annul-results .annul-row')].some((b) => b.dataset.id === 'an-pay-1') };
+            })()`);
+            record('anula el pago con su motivo y quien lo hizo, y vuelve a la busqueda diciendo que se quito del banco',
+                done.deleted === true && done.reason === 'Pago duplicado' && !!done.by && !!done.byName && done.search && /^El pago No\. AN7001 por .* quedó anulado\. Se quitó de la cuenta Banco de Prueba · 300-1234\.$/.test(done.msg.trim()) && done.q === '' && !done.listed, JSON.stringify(done));
+            equal('la cuenta de Bancos ya no lo cuenta', await bankNow(), Math.round((prep.bank - 275) * 100) / 100);
+            equal('la anulacion llega a la nube', await idle(), 'ok');
+            const cloudPay = (await txRef('an-pay-1').get()).data();
+            equal('en la nube: anulado, con el motivo y quien lo anulo (nada se borra)', [cloudPay.deleted, cloudPay.deleted_reason, cloudPay.deleted_by, cloudPay.deleted_by_name, cloudPay.amount], [true, 'Pago duplicado', done.by, done.byName, 275]);
+            // El egreso: el motivo corto no deja anular; se devuelve a la cuenta
+            const exp = await oikos(`(() => {
+                annulSetType('expense');
+                const rows = [...document.querySelectorAll('#annul-results .annul-row')];
+                const onlyExp = rows.every((b) => b.dataset.type === 'expense');
+                rows.find((b) => b.dataset.id === 'an-exp-1').click();
+                const effects = document.getElementById('annul-effects').textContent;
+                const r = document.getElementById('annul-reason');
+                r.value = 'abc'; annulReasonInput();
+                const shortOff = document.getElementById('annul-confirm').disabled;
+                r.value = 'Se registró dos veces'; annulReasonInput();
+                annulConfirm();
+                const t = Store.getRaw('transactions').find((x) => x.id === 'an-exp-1');
+                return { onlyExp, pressed: document.getElementById('annul-type-expense').getAttribute('aria-pressed'), effects, shortOff, deleted: t.deleted, reason: t.deleted_reason, msg: document.getElementById('annul-done').textContent };
+            })()`);
+            record('el egreso: solo gastos en la lista, se devuelve a la cuenta, el motivo corto no deja anular', exp.onlyExp && exp.pressed === 'true' && /se devuelve a la cuenta/.test(exp.effects) && exp.shortOff && exp.deleted && exp.reason === 'Se registró dos veces' && /Se devolvió a la cuenta Banco de Prueba/.test(exp.msg), JSON.stringify(exp));
+            equal('la cuenta de Bancos recupera el gasto', await bankNow(), Math.round((prep.bank - 275 + 140.5) * 100) / 100);
+            // Desde el detalle de un movimiento: abre la misma confirmacion y Cancelar no anula nada
+            const fromDetail = await oikos(`(async () => {
+                closeModal('modal-annul');
+                await new Promise((r) => setTimeout(r, 350));
+                const t = Store.get('transactions').filter((x) => x.type === 'income' && isCashTx(x)).pop();
+                openTxDetail(t.id);
+                document.querySelector('#tx-detail-footer button[onclick*="deleteTransaction("]').click();
+                await new Promise((r) => setTimeout(r, 450));
+                const shown = { open: !document.getElementById('modal-annul').classList.contains('hidden-section'), confirm: !document.getElementById('annul-confirm-pane').classList.contains('hidden'), back: document.getElementById('annul-back-label').textContent };
+                annulBack();
+                await new Promise((r) => setTimeout(r, 350));
+                return Object.assign(shown, { closed: document.getElementById('modal-annul').classList.contains('hidden-section'), alive: !Store.getRaw('transactions').find((x) => x.id === t.id).deleted });
+            })()`);
+            equal('desde el detalle del movimiento abre la confirmacion; Cancelar la cierra sin anular', [fromDetail.open, fromDetail.confirm, fromDetail.back, fromDetail.closed, fromDetail.alive], [true, true, 'Cancelar', true, true]);
+            const detail = await oikos(`(() => { openTxDetail('an-pay-1'); const t = document.getElementById('tx-detail-body').textContent; closeModal('modal-tx-detail'); return t; })()`);
+            record('el detalle del pago anulado dice quien lo anulo y por que', /ANULADO/.test(detail) && detail.includes(' por ' + done.byName) && /Pago duplicado/.test(detail), detail.slice(0, 240));
+            // El reporte de anulados
+            const rep = await oikos(`(() => {
+                navigate('reports');
+                const today = localDayKey(new Date());
+                document.getElementById('rep-from').value = today; document.getElementById('rep-to').value = today;
+                selectReport('anulados');
+                const d = currentReportData;
+                const rows = d.rows.map((r) => r.map(stripCellHtml));
+                const pay = rows[d.rowsMeta.findIndex((m) => m.txId === 'an-pay-1')];
+                const exp = rows[d.rowsMeta.findIndex((m) => m.txId === 'an-exp-1')];
+                const wa = SisdelReportExport.whatsappText(currentReportModel(false));
+                const x = currentReportModel(true);
+                return { title: document.getElementById('rep-current').textContent, headers: d.headers, pay, exp, hl: d.highlights.map((h) => h.label), wa: /anulados/i.test(wa), file: x.fileName };
+            })()`);
+            equal('el reporte de anulados (Reportes > Ingresos y gastos) con sus columnas', [rep.title, rep.headers], ['Ingresos y egresos anulados', ['Anulado el', 'Anuló', 'Tipo', 'Fecha del movimiento', 'Comprobante', 'Documento', 'Residente o categoría', 'Monto', 'Motivo', 'Anulado después de']]);
+            record('trae el pago y el gasto con quien, el motivo y que se anularon el mismo dia', !!rep.pay && !!rep.exp && rep.pay[1] === done.byName && rep.pay[2] === 'Pago' && rep.pay[4] === 'AN7001' && rep.pay[5] === 'BOL-99881' && rep.pay[8] === 'Pago duplicado' && rep.pay[9] === 'el mismo día'
+                && rep.exp[2] === 'Egreso' && rep.exp[6] === 'Jardinería' && rep.exp[8] === 'Se registró dos veces', JSON.stringify({ pay: rep.pay, exp: rep.exp }));
+            record('cifras grandes, WhatsApp y Excel', rep.hl.some((l) => /pagos? anulados?/.test(l)) && rep.wa && /anulados/i.test(rep.file), JSON.stringify({ hl: rep.hl, file: rep.file }));
+            await oikos(`(() => { showReportCatalog(); window.parent.sisdelBancos = window.__anReal.banks; navigate('accounting'); })()`);
+            equal('todo queda guardado', await idle(), 'ok');
+        }
+
         console.log('\nClave del residente bajo el nombre (solo con el privilegio de ver codigos)');
         const anaCode = (await db.collection('codigos').where('userId', '==', 'u-ana').get()).docs[0].id;
         await oikos(`(() => { navigate('residents'); const s = document.getElementById('res-search'); if (s) { s.value = ''; resSearchChanged(); } resTypeChanged(''); renderResidents(); })()`);
@@ -1684,10 +1802,10 @@ async function run() {
         record('el reporte Descuentos de mora lo lista con residente, meses, monto, motivo y quien lo hizo', discRep.title === 'Descuentos de mora' && discRep.n >= 1 && discRep.row[1].includes('Ana') && discRep.row[6] === 'Acuerdo de pago de prueba' && discRep.row[8] === 'Vigente' && discRep.meta.kind === 'tx', JSON.stringify(discRep));
         equal('con la mora descontada arriba y su salida a WhatsApp y Excel', [discRep.high === await oikos(`formatMoney(${byAmount})`), /Descuentos de mora/i.test(discRep.wa), !!discRep.xlsx], [true, true, true]);
         // Anularlo: la mora vuelve y el reporte lo muestra anulado
-        const annulDisc = await oikos(`(() => { deleteTransaction(${JSON.stringify(applied.tx.id)}); const r = Store.get('residents').find((x) => x.id === 'u-ana'); selectReport('mora-discounts'); const d = currentReportData; return [sisdelOwedOf(r).total, stripCellHtml(d.rows[d.rows.length - 1][8]).startsWith('Anulado'), d.highlights[3].value]; })()`);
+        const annulDisc = await oikos(`(() => { deleteTransaction(${JSON.stringify(applied.tx.id)}, { reason: 'prueba' }); const r = Store.get('residents').find((x) => x.id === 'u-ana'); selectReport('mora-discounts'); const d = currentReportData; return [sisdelOwedOf(r).total, stripCellHtml(d.rows[d.rows.length - 1][8]).startsWith('Anulado'), d.highlights[3].value]; })()`);
         equal('anular el descuento devuelve la mora y el reporte lo muestra anulado', annulDisc, [discStart.owed.total, true, '1']);
         // Limpieza: se anulan las cuotas de prueba y se quita la regla de mora de la pantalla
-        await oikos(`(() => { deleteTransaction('disc-test-07'); deleteTransaction('disc-test-08'); Store.get = window.__real.get; window.alert = window.__real.alert; window.confirm = window.__real.confirm; window.prompt = window.__real.prompt; navigate('accounting'); })()`);
+        await oikos(`(() => { deleteTransaction('disc-test-07', { reason: 'prueba' }); deleteTransaction('disc-test-08', { reason: 'prueba' }); Store.get = window.__real.get; window.alert = window.__real.alert; window.confirm = window.__real.confirm; window.prompt = window.__real.prompt; navigate('accounting'); })()`);
         equal('todo queda guardado en la nube', await idle(), 'ok');
 
         // ───────── Actualizar saldo (pedido del usuario el 2026-11-27) ─────────
@@ -1774,7 +1892,7 @@ async function run() {
         record('el detalle dice que es una actualización de saldo, su motivo y quien lo hizo', /Actualización de saldo/.test(sajDetail) && /Saldo segun la hoja/.test(sajDetail) && /Lo hizo/.test(sajDetail), sajDetail.slice(0, 200));
         // Anular los dos (quien ajusta saldos): todo queda como al principio
         await sleep(400);
-        const sajAnnul = await oikos(`(() => { deleteTransaction(${JSON.stringify(sajSaved.tx.id)}); deleteTransaction(${JSON.stringify(sajDown.tx.id)}); const r = Store.get('residents').find((x) => x.id === 'u-ana'); return sisdelOwedOf(r).total; })()`);
+        const sajAnnul = await oikos(`(() => { deleteTransaction(${JSON.stringify(sajSaved.tx.id)}, { reason: 'prueba de anulacion' }); deleteTransaction(${JSON.stringify(sajDown.tx.id)}, { reason: 'prueba de anulacion' }); const r = Store.get('residents').find((x) => x.id === 'u-ana'); return sisdelOwedOf(r).total; })()`);
         equal('anular los dos ajustes deja a Ana como estaba', sajAnnul, sajStart.owed);
         await oikos(`(() => { window.alert = window.__sajReal.alert; window.confirm = window.__sajReal.confirm; window.prompt = window.__sajReal.prompt; })()`);
         equal('las anulaciones llegan a la nube', await idle(), 'ok');
@@ -1855,7 +1973,7 @@ async function run() {
         const lastDayAgo1 = new Date(Date.UTC(gtNow.getUTCFullYear(), gtNow.getUTCMonth(), 0)).toISOString().slice(0, 10);
         equal('"Ver el reporte" abre Ingresos, egresos y saldo por mes de esos mismos meses', dashRep, { view: 'reports', key: 'month-balance', title: 'Ingresos, egresos y saldo por mes', from: `${monthKeyAgo(3)}-01`, to: lastDayAgo1 });
         // Limpieza: el gasto de prueba se anula (nada se borra)
-        await oikos(`deleteTransaction('dash-test-old')`);
+        await oikos(`deleteTransaction('dash-test-old', { reason: 'prueba' })`);
         equal('el gasto de prueba se anula y queda guardado en la nube', [await idle(), (await txRef('dash-test-old').get()).get('deleted')], ['ok', true]);
 
         console.log('\nPlazo de pago de 35 dias: el mes y hasta el dia 5 del siguiente (en pantalla)');
@@ -2700,7 +2818,7 @@ async function run() {
         equal('conserva las mismas listas', await oikos(`[Store.getRaw('transactions').length, Store.get('residents').length]`), beforeRemount);
         // Un registro creado por el OIKOS anterior (su iframe ya no existe) se sigue pudiendo leer, anular y subir
         const feeId = `fee_u-maria_${period}`;
-        await oikos(`deleteTransaction(${JSON.stringify(feeId)})`);
+        await oikos(`deleteTransaction(${JSON.stringify(feeId)}, { reason: 'prueba' })`);
         await idle();
         equal('anular una cuota creada antes de actualizar funciona y llega a la nube', await (async () => { const d = (await txRef(feeId).get()).data(); return [d.deleted, d.deleted_reason, d.amount, d.period]; })(), [true, 'prueba', 500, period]);
         equal('y deshacer la devuelve, tambien en la nube', [await oikos(`(() => { History.undo(); return Store.get('transactions').some(x => x.id === ${JSON.stringify(feeId)}); })()`), await (async () => { await idle(); return (await txRef(feeId).get()).data().deleted; })()], [true, false]);
@@ -2710,7 +2828,7 @@ async function run() {
         const SNAPSHOT = `(() => {
             // El rastro de una anulacion devuelta (restored_at y, en un registro vivo, el motivo y la fecha de la
             // anulacion) lo conserva la nube y llega al volver a abrir: no es un cambio del movimiento
-            const trace = (o, k) => k === 'restored_at' || (o.deleted !== true && ['deleted', 'deleted_at', 'deleted_reason'].includes(k));
+            const trace = (o, k) => k === 'restored_at' || (o.deleted !== true && ['deleted', 'deleted_at', 'deleted_reason', 'deleted_by', 'deleted_by_name'].includes(k));
             // Las claves de los mapas de adentro (antes y despues de un descuento de mora, sus cuotas, alloc, breakdown) tambien
             // en orden: la nube no guarda el orden en que se escribieron
             const deep = (v) => (Array.isArray(v) ? v.map(deep) : v && typeof v === 'object' ? Object.keys(v).sort().reduce((out, k) => { out[k] = deep(v[k]); return out; }, {}) : v);

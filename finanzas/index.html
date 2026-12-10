@@ -25,7 +25,7 @@
     <script src="./sisdel-recibo.js?v=20261209d"></script>
     <!-- SISDEL: calculos de los reportes (ingresos, egresos y saldo por mes) y su paso a Excel y WhatsApp con el modulo de
          reportes de SISDEL (reportes-export.js, el mismo del panel Reportes) -->
-    <script src="./sisdel-reportes.js?v=20261209d"></script>
+    <script src="./sisdel-reportes.js?v=20261209e"></script>
     <!-- SISDEL: bancos (que le toca a cada cuenta, libro y saldos) -->
     <script src="./sisdel-bancos.js?v=20261202a"></script>
     <script src="./sisdel-presupuesto.js?v=20261130a"></script>
@@ -733,6 +733,10 @@
                         <div id="acc-last-list" class="divide-y divide-slate-100 dark:divide-slate-700/60"></div>
                         <!-- SISDEL (2026-12-09): Control de recibos (numeros sin movimiento, anulados y revisados): openReceiptControl -->
                         <button type="button" id="btn-recibos" onclick="openReceiptControl()" class="w-full flex items-center justify-center gap-2 px-5 py-3 border-t border-slate-100 dark:border-slate-700/60 text-sm font-semibold text-slate-700 hover:text-slate-900 hover:bg-slate-50 dark:text-slate-200 dark:hover:text-white dark:hover:bg-slate-700/40 transition"><i class="fas fa-list-ol text-slate-400"></i><span>Control de recibos</span><span id="btn-recibos-badge" class="hidden ml-1 px-2 py-0.5 rounded-full bg-rose-600 text-white text-xs font-bold"></span></button>
+                        <!-- SISDEL (2026-12-04): anular un ingreso o un egreso registrado por error (Contabilidad > Anular; solo con
+                             "Anular ingresos" o "Anular egresos": finanzas-bloqueo.js). Va con los movimientos y no junto a Ingreso y
+                             Gasto: en el celular no caben cuatro botones en una fila -->
+                        <button type="button" id="btn-annul-open" onclick="openAnnulSearch()" class="w-full flex items-center justify-center gap-2 px-5 py-3 border-t border-slate-100 dark:border-slate-700/60 text-sm font-semibold text-slate-700 hover:text-rose-700 hover:bg-rose-50 dark:text-slate-200 dark:hover:text-rose-300 dark:hover:bg-rose-900/30 transition" title="Anular un ingreso o un egreso registrado por error"><i class="fas fa-ban text-slate-400"></i><span>Anular un ingreso o un egreso</span></button>
                         <button type="button" onclick="openMovementsReport()" class="w-full flex items-center justify-center gap-2 px-5 py-3 border-t border-slate-100 dark:border-slate-700/60 text-sm font-semibold text-slate-700 hover:text-slate-900 hover:bg-slate-50 dark:text-slate-200 dark:hover:text-white dark:hover:bg-slate-700/40 transition">Ver todos los movimientos<i class="fas fa-arrow-right text-[11px]"></i></button>
                     </div>
                     <!-- Panel "Cargos Emitidos (Pendientes de Cobro)" removido a
@@ -978,6 +982,7 @@
                                 <li><button type="button" onclick="selectReport('budget')" id="rep-tab-budget" class="rep-tab w-full flex items-center justify-between gap-3 px-3 py-2.5 rounded-lg text-left text-[15px] font-medium text-slate-800 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-400/10 hover:text-blue-600 dark:hover:text-blue-400 transition" title="Lo gastado de cada categoría contra su presupuesto, por mes o por año, con semáforo (verde, amarillo y rojo)."><span>Gastos contra el presupuesto</span><span class="text-lg leading-none text-slate-400 dark:text-slate-500">&rsaquo;</span></button></li>
                                 <li><button type="button" onclick="selectReport('month-balance')" id="rep-tab-month-balance" class="rep-tab w-full flex items-center justify-between gap-3 px-3 py-2.5 rounded-lg text-left text-[15px] font-medium text-slate-800 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-400/10 hover:text-blue-600 dark:hover:text-blue-400 transition" title="Por cada mes: lo que entró, lo que salió y el saldo, con el total de cada año."><span>Ingresos, egresos y saldo por mes</span><span class="text-lg leading-none text-slate-400 dark:text-slate-500">&rsaquo;</span></button></li>
                                 <li><button type="button" onclick="selectReport('account-statement')" id="rep-tab-account-statement" class="rep-tab w-full flex items-center justify-between gap-3 px-3 py-2.5 rounded-lg text-left text-[15px] font-medium text-slate-800 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-400/10 hover:text-blue-600 dark:hover:text-blue-400 transition" title="El libro de ingresos y egresos con el saldo acumulado y el saldo anterior al período."><span>Estado de cuenta general</span><span class="text-lg leading-none text-slate-400 dark:text-slate-500">&rsaquo;</span></button></li>
+                                <li><button type="button" onclick="selectReport('anulados')" id="rep-tab-anulados" class="rep-tab w-full flex items-center justify-between gap-3 px-3 py-2.5 rounded-lg text-left text-[15px] font-medium text-slate-800 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-400/10 hover:text-blue-600 dark:hover:text-blue-400 transition" title="Cada pago o gasto anulado: quién lo anuló, cuándo y por qué."><span>Ingresos y egresos anulados</span><span class="text-lg leading-none text-slate-400 dark:text-slate-500">&rsaquo;</span></button></li>
                                 <li><button type="button" onclick="openReportModal()" id="rep-tab-resumen" class="rep-tab w-full flex items-center justify-between gap-3 px-3 py-2.5 rounded-lg text-left text-[15px] font-medium text-slate-800 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-400/10 hover:text-blue-600 dark:hover:text-blue-400 transition" title="Ingresos netos, gastos y balance, con el resumen listo para enviar por WhatsApp."><span>Reporte financiero mensual o por período</span><span class="text-lg leading-none text-slate-400 dark:text-slate-500">&rsaquo;</span></button></li>
                             </ul>
                         </div>
@@ -2914,8 +2919,66 @@
         </div>
     </div>
 
+    <!-- SISDEL: Anular un ingreso o un egreso (pedido del usuario el 2026-12-04: "crear opcion para anular un ingreso o egreso...
+         eso revierte tambien lo que agrego o debito en modulo de bancos... solo la tenga el usuario con el privilegio asignado").
+         Dos pasos: buscar el movimiento (#annul-search-pane, desde Contabilidad > Anular) y confirmar (#annul-confirm-pane: lo que
+         cambia en el saldo del residente y en la cuenta de Bancos, y el motivo). Nada se borra: queda anulado con su motivo,
+         quien y cuando. La confirmacion la usan tambien el detalle del movimiento y el estado de cuenta (deleteTransaction). -->
+    <div id="modal-annul" class="fixed inset-0 z-[80] flex items-center justify-center glass-overlay hidden-section opacity-0 p-3" onclick="if(event.target===this){closeModal('modal-annul')}">
+        <div class="bg-white dark:bg-slate-800 rounded-2xl shadow-2xl w-full max-w-3xl max-h-[92vh] overflow-y-auto border-t-4 border-rose-500" id="annul-card">
+            <div class="sticky top-0 z-10 bg-white dark:bg-slate-800 border-b border-slate-200 dark:border-slate-700 px-6 py-4 flex items-start gap-3 rounded-t-2xl">
+                <div class="min-w-0">
+                    <h3 class="text-lg font-bold text-slate-800 dark:text-white"><i class="fas fa-ban text-rose-500 mr-2"></i><span id="annul-title">Anular un ingreso o un egreso</span></h3>
+                    <p id="annul-subtitle" class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Busque el pago o el gasto que se registró por error.</p>
+                </div>
+                <button type="button" onclick="closeModal('modal-annul')" class="ml-auto -mr-2 -mt-1 shrink-0 text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 p-2 rounded-lg transition" title="Cerrar" aria-label="Cerrar"><i class="fas fa-times sisdel-x-lg"></i></button>
+            </div>
+            <!-- Paso 1: buscar -->
+            <div id="annul-search-pane" class="p-6 space-y-4">
+                <div id="annul-done" class="hidden p-3 rounded-lg bg-emerald-50 dark:bg-emerald-900/30 border border-emerald-200 dark:border-emerald-800 text-sm text-emerald-800 dark:text-emerald-200"></div>
+                <div class="flex flex-wrap items-center gap-2" role="group" aria-label="Tipo de movimiento">
+                    <button type="button" id="annul-type-income" data-annul-type="income" onclick="annulSetType('income')" aria-pressed="false" class="annul-type px-4 py-2 rounded-xl text-sm font-semibold border transition"><i class="fas fa-arrow-down mr-1.5"></i>Ingresos (pagos)</button>
+                    <button type="button" id="annul-type-expense" data-annul-type="expense" onclick="annulSetType('expense')" aria-pressed="false" class="annul-type px-4 py-2 rounded-xl text-sm font-semibold border transition"><i class="fas fa-arrow-up mr-1.5"></i>Egresos (gastos)</button>
+                    <select id="annul-range" onchange="annulSearch()" class="ml-auto px-3 py-2 bg-slate-50 dark:bg-slate-700 dark:text-white border border-slate-200 dark:border-slate-600 rounded-lg text-sm outline-none" aria-label="Período">
+                        <option value="30">Últimos 30 días</option>
+                        <option value="90" selected>Últimos 3 meses</option>
+                        <option value="365">Último año</option>
+                        <option value="all">Todo</option>
+                    </select>
+                </div>
+                <div class="relative">
+                    <i class="fas fa-search absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-sm"></i>
+                    <input id="annul-q" type="search" oninput="annulSearch()" autocomplete="off" placeholder="Buscar por No. de documento, comprobante, residente, lote, concepto o monto" class="w-full pl-9 pr-3 py-2.5 bg-slate-50 dark:bg-slate-700 dark:text-white border border-slate-200 dark:border-slate-600 rounded-lg text-sm outline-none focus:ring-2 focus:ring-rose-400">
+                </div>
+                <p id="annul-count" class="text-xs text-slate-500 dark:text-slate-400"></p>
+                <div id="annul-results" class="divide-y divide-slate-100 dark:divide-slate-700 border border-slate-100 dark:border-slate-700 rounded-xl overflow-hidden"></div>
+                <p class="text-xs text-slate-500 dark:text-slate-400"><i class="fas fa-circle-info mr-1"></i>Anular no borra nada: el movimiento queda marcado como ANULADO, con su motivo, quién lo anuló y cuándo, y sale en Reportes &rsaquo; Ingresos y egresos anulados.</p>
+            </div>
+            <!-- Paso 2: confirmar -->
+            <div id="annul-confirm-pane" class="hidden p-6 space-y-4">
+                <input type="hidden" id="annul-id">
+                <div id="annul-tx" class="rounded-xl border border-slate-200 dark:border-slate-700 p-4"></div>
+                <div>
+                    <p class="text-xs font-bold uppercase text-slate-500 dark:text-slate-400 mb-2">Qué cambia al anularlo</p>
+                    <ul id="annul-effects" class="space-y-2 text-sm text-slate-700 dark:text-slate-200"></ul>
+                </div>
+                <div>
+                    <label class="block text-xs font-bold uppercase text-slate-500 dark:text-slate-400 mb-1" for="annul-reason">Motivo de la anulación <span class="text-rose-500">*</span></label>
+                    <div id="annul-chips" class="flex flex-wrap gap-1.5 mb-2"></div>
+                    <textarea id="annul-reason" rows="2" maxlength="200" oninput="annulReasonInput()" placeholder="Explique por qué se anula (por ejemplo: se registró al residente equivocado)" class="w-full px-3 py-2 bg-slate-50 dark:bg-slate-700 dark:text-white border border-slate-200 dark:border-slate-600 rounded-lg outline-none text-sm focus:ring-2 focus:ring-rose-400"></textarea>
+                    <p id="annul-reason-msg" class="text-xs text-slate-500 dark:text-slate-400 mt-1">Al menos 5 letras. Queda guardado con el movimiento.</p>
+                </div>
+                <p class="text-xs text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-900/30 border border-amber-200 dark:border-amber-800 rounded-lg px-3 py-2"><i class="fas fa-triangle-exclamation mr-1"></i>Una anulación no se deshace. Si después hace falta, el movimiento se registra de nuevo.</p>
+                <div class="flex flex-wrap justify-end gap-2 pt-1">
+                    <button type="button" id="annul-back" onclick="annulBack()" class="px-4 py-2 rounded-lg text-sm font-semibold bg-slate-100 dark:bg-slate-700 text-slate-700 dark:text-white"><i class="fas fa-arrow-left mr-1"></i><span id="annul-back-label">Volver</span></button>
+                    <button type="button" id="annul-confirm" onclick="annulConfirm()" disabled class="px-4 py-2 rounded-lg text-sm font-bold bg-rose-600 hover:bg-rose-700 text-white disabled:opacity-50 disabled:cursor-not-allowed"><i class="fas fa-ban mr-1.5"></i><span id="annul-confirm-label">Anular</span></button>
+                </div>
+            </div>
+        </div>
+    </div>
+
     <!-- Toast -->
-    <div id="toast" class="fixed bottom-6 right-6 bg-slate-900 dark:bg-slate-100 dark:text-slate-900 text-white px-5 py-3 rounded-xl shadow-xl transition-all duration-300 transform translate-y-20 opacity-0 z-50"><i class="fas fa-check-circle text-emerald-400 mr-2"></i><span id="toast-msg">Exito</span></div>
+    <div id="toast"class="fixed bottom-6 right-6 bg-slate-900 dark:bg-slate-100 dark:text-slate-900 text-white px-5 py-3 rounded-xl shadow-xl transition-all duration-300 transform translate-y-20 opacity-0 z-50"><i class="fas fa-check-circle text-emerald-400 mr-2"></i><span id="toast-msg">Exito</span></div>
 
     <!-- SISDEL: memoria compartida con finanzas.html y copias de registros (misma version que en finanzas.html) -->
     <script src="../finanzas-datos.js?v=20261112a"></script>
@@ -6373,26 +6436,287 @@
 
         // ========== TRANSACTION & RESIDENT ACTIONS ==========
         // ANULAR un movimiento (cargo, pago o egreso). No se borra físicamente:
-        // queda como tombstone (`deleted:true` + motivo + fecha) para que la
+        // queda como tombstone (`deleted:true` + motivo + fecha + quien) para que la
         // anulación viaje a la nube y no "resucite" en otra PC. El saldo del
-        // residente se recalcula solo (saldo derivado). Ctrl+Z lo deshace.
+        // residente se recalcula solo (saldo derivado) y Bancos deja de contar un pago o un gasto anulado.
+        // SISDEL (2026-12-04, pedido del usuario: "crear opcion para anular un ingreso o egreso..."): sin motivo abre la ventana de
+        // confirmar (#modal-annul: lo que cambia en el saldo del residente y en la cuenta de Bancos, y el motivo); con opts.reason
+        // anula de una vez (lo que hace esa ventana). Antes pedia el motivo con prompt() del navegador. finanzas-bloqueo.js
+        // revisa el privilegio por tipo (anular pagos, egresos, cargos...) y las reglas y finanzas-sync.js tambien.
         function deleteTransaction(id, opts) {
             const raw = Store.getRaw('transactions');
             const tx = raw.find(t => t && String(t.id) === String(id));
-            if (!tx || tx.deleted) return;
-            const what = tx.type === 'charge' ? 'el cargo' : tx.type === 'income' ? 'el pago' : tx.type === 'mora_discount' ? 'el descuento de mora' : 'el egreso';
-            const reason = prompt(`Anular ${what} "${tx.concept}" por ${formatMoney(tx.amount)}.\n\nEscriba el motivo (ej. "agregado por error") y presione Aceptar para confirmar.\nCancelar = no anular.`, (opts && opts.reason) || '');
-            if (reason === null) return;
+            if (!tx || tx.deleted) return false;
+            const reason = opts && typeof opts.reason === 'string' ? opts.reason.trim().replace(/\s+/g, ' ') : null;
+            if (reason === null) { openAnnul(tx.id); return false; }
+            // Quien lo anula: la sesion de SISDEL (las reglas exigen que sea la misma cuenta). Sin SISDEL no hay a quien anotar.
+            let who = null;
+            try { who = window.parent && window.parent !== window ? window.parent.sisdelWho : null; } catch (e) { who = null; }
             History.push();
             tx.deleted = true;
             tx.deleted_at = new Date().toISOString();
-            tx.deleted_reason = String(reason || '').trim() || 'Sin motivo';
+            tx.deleted_reason = reason.slice(0, 200) || 'Sin motivo';
+            if (who && who.id) { tx.deleted_by = String(who.id); tx.deleted_by_name = String(who.name || '').slice(0, 120); }
             Store.set('transactions', raw);
             scanDuplicateFees();
             renderAccounting(); renderResidents(); renderDashboard();
             const ecModal = document.getElementById('modal-estado-cuenta');
             if (ecResidentId && ecModal && !ecModal.classList.contains('hidden-section')) renderEstadoCuenta();
-            showToast('Movimiento anulado (Ctrl+Z para deshacer)');
+            if (typeof refreshBanks === 'function') refreshBanks();
+            if (!(opts && opts.quiet)) showToast('Movimiento anulado');
+            return true;
+        }
+
+        // ── SISDEL: ventana Anular un ingreso o un egreso (#modal-annul) ──────────────────────────────────────────────
+        // Con var y function: se usan desde botones de pantallas que se pintan al arrancar
+        var annulType = 'income';     // lo que se busca: pagos (income) o gastos (expense)
+        var annulFrom = null;         // 'search' si la confirmacion se abrio desde la busqueda (Volver regresa a ella)
+        function annulEsc(v) { return String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;'); }
+        // Que es (para los textos): el pago, el egreso, la cuota...
+        function annulKindOf(tx) {
+            if (!tx) return { what: 'el movimiento', title: 'Anular movimiento', fem: false };
+            if (isBalanceAdjust(tx)) return { what: 'la actualización de saldo', title: 'Anular actualización de saldo', fem: true };
+            if (isOpeningCredit(tx)) return { what: 'el saldo a favor inicial', title: 'Anular saldo a favor inicial', fem: false };
+            if (tx.type === 'income') return { what: 'el pago', title: 'Anular pago (ingreso)', fem: false };
+            if (tx.type === 'expense') return { what: 'el egreso', title: 'Anular egreso (gasto)', fem: false };
+            if (tx.type === 'mora_discount') return { what: 'el descuento de mora', title: 'Anular descuento de mora', fem: false };
+            if (tx.type === 'charge' && txFeePeriod(tx)) return { what: 'la cuota', title: 'Anular cuota', fem: true };
+            return { what: 'el cargo', title: 'Anular cargo', fem: false };
+        }
+        // Si el usuario puede anular ese tipo: finanzas-bloqueo.js esconde el boton del tipo que no puede
+        function annulTypeAllowed(type) {
+            const b = document.getElementById(type === 'expense' ? 'annul-type-expense' : 'annul-type-income');
+            try { return !!b && getComputedStyle(b).display !== 'none'; } catch (e) { return !!b; }
+        }
+        function openAnnulSearch() {
+            const types = ['income', 'expense'].filter(annulTypeAllowed);
+            if (!types.length) { alert('Su usuario no tiene el privilegio para anular ingresos ni egresos.'); return; }
+            if (!types.includes(annulType)) annulType = types[0];
+            document.getElementById('annul-q').value = '';
+            document.getElementById('annul-done').classList.add('hidden');
+            annulShowSearch();
+            openModal('modal-annul');
+            annulSearch();
+            setTimeout(() => { try { if (window.matchMedia('(pointer: fine)').matches) document.getElementById('annul-q').focus(); } catch (e) { /* sin foco */ } }, 60);
+        }
+        function annulShowSearch() {
+            document.getElementById('annul-search-pane').classList.remove('hidden');
+            document.getElementById('annul-confirm-pane').classList.add('hidden');
+            document.getElementById('annul-title').textContent = 'Anular un ingreso o un egreso';
+            document.getElementById('annul-subtitle').textContent = 'Busque el pago o el gasto que se registró por error y tóquelo.';
+        }
+        function annulSetType(type) {
+            annulType = type === 'expense' ? 'expense' : 'income';
+            document.getElementById('annul-done').classList.add('hidden');
+            annulSearch();
+        }
+        function annulResident(id) {
+            if (id == null || id === '') return null;
+            return (Store.getRaw('residents') || []).find(r => r && String(r.id) === String(id)) || null;
+        }
+        function annulResidentLabel(id) {
+            const r = annulResident(id);
+            return r ? [r.unit, r.name].filter(Boolean).join(' - ') : (id ? 'Residente ' + id : '');
+        }
+        // Lo que se busca de cada movimiento: documento (tambien sin guiones ni ceros), comprobante, residente, concepto, monto
+        function annulSearchFields(t) {
+            const amount = parseFloat(t.amount) || 0;
+            return [t.docNum || '', normDocNum(t.docNum || ''), t.receiptNum || '', annulResidentLabel(t.resiId), t.concept || '', t.notes || '',
+                amount.toFixed(2), formatMoney(amount), localDayKey(t.date).split('-').reverse().join('/')];
+        }
+        function annulSearch() {
+            document.querySelectorAll('#modal-annul .annul-type').forEach(b => {
+                const on = b.dataset.annulType === annulType;
+                b.setAttribute('aria-pressed', on ? 'true' : 'false');
+                b.classList.toggle('bg-rose-600', on); b.classList.toggle('text-white', on); b.classList.toggle('border-rose-600', on);
+                b.classList.toggle('bg-white', !on); b.classList.toggle('dark:bg-slate-700', !on); b.classList.toggle('text-slate-700', !on);
+                b.classList.toggle('dark:text-slate-200', !on); b.classList.toggle('border-slate-200', !on); b.classList.toggle('dark:border-slate-600', !on);
+            });
+            const range = document.getElementById('annul-range').value;
+            const text = document.getElementById('annul-q').value || '';
+            const since = range === 'all' ? '' : localDayKey(new Date(Date.now() - (parseInt(range, 10) || 90) * 86400000));
+            let list = (Store.get('transactions') || []).filter(t => t && t.type === annulType && isCashTx(t) && t.date && (!since || localDayKey(t.date) >= since));
+            list.sort((a, b) => String(b.date).localeCompare(String(a.date)) || String(b.created_at || '').localeCompare(String(a.created_at || '')));
+            if (text.trim()) list = SisdelBusqueda.filter(list, text, annulSearchFields);
+            const MAX = 60;
+            const shown = list.slice(0, MAX);
+            const isInc = annulType === 'income';
+            const label = { '30': ' en los últimos 30 días', '90': ' en los últimos 3 meses', '365': ' en el último año' }[range] || '';
+            document.getElementById('annul-count').textContent = list.length
+                ? `${list.length} ${isInc ? (list.length === 1 ? 'pago' : 'pagos') : (list.length === 1 ? 'egreso' : 'egresos')}${label}${text.trim() ? ' que coinciden' : ''}${list.length > MAX ? ` · se muestran los ${MAX} primeros: escriba para buscar` : ''}. Toque el que quiere anular.`
+                : '';
+            const box = document.getElementById('annul-results');
+            if (!shown.length) {
+                box.innerHTML = `<p class="p-6 text-center text-sm text-slate-500 dark:text-slate-400"><i class="fas fa-inbox text-2xl block mb-2 opacity-50"></i>${text.trim() ? 'Ningún ' + (isInc ? 'pago' : 'egreso') + ' coincide con lo que escribió' + (range === 'all' ? '.' : ': pruebe con el período «Todo».') : 'No hay ' + (isInc ? 'pagos' : 'egresos') + label + '.'}</p>`;
+                return;
+            }
+            const hl = (v) => text.trim() ? SisdelBusqueda.highlight(String(v == null ? '' : v), text) : annulEsc(v);
+            box.innerHTML = shown.map(t => {
+                const main = isInc ? (annulResidentLabel(t.resiId) || 'Sin residente') : (t.concept || 'Sin categoría');
+                const bits = [annulEsc(new Date(t.date).toLocaleDateString('es-MX'))];
+                if (t.receiptNum) bits.push('Comprobante ' + hl(t.receiptNum));
+                if (t.docNum) bits.push('Doc. ' + hl(t.docNum));
+                if (isInc && t.concept) bits.push(hl(t.concept));
+                if (!isInc && t.notes) bits.push(hl(String(t.notes).slice(0, 80)));
+                return `<button type="button" class="annul-row w-full text-left px-4 py-3 flex items-center gap-3 hover:bg-rose-50 dark:hover:bg-rose-900/20 transition" data-type="${annulEsc(t.type)}" data-id="${annulEsc(t.id)}" onclick="deleteTransaction(this.dataset.id)">
+                    <span class="min-w-0 flex-1"><span class="block text-sm font-semibold text-slate-800 dark:text-white truncate">${hl(main)}</span><span class="block text-xs text-slate-500 dark:text-slate-400 truncate">${bits.join(' · ')}</span></span>
+                    <span class="shrink-0 font-mono font-bold text-sm ${isInc ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'}">${isInc ? '+' : '-'}${annulEsc(formatMoney(t.amount))}</span>
+                    <span class="shrink-0 text-xs font-semibold text-rose-600 dark:text-rose-400"><i class="fas fa-ban mr-1"></i>Anular</span>
+                </button>`;
+            }).join('');
+        }
+        // "debe Q680.00" / "tiene Q20.00 a favor" / "está al día" (total: lo que se muestra en Residentes; negativo = debe)
+        function annulBalanceText(total) {
+            const v = Math.round((parseFloat(total) || 0) * 100) / 100;
+            if (v < -0.004) return 'debe ' + formatMoney(-v);
+            if (v > 0.004) return 'tiene ' + formatMoney(v) + ' a favor';
+            return 'está al día';
+        }
+        // El saldo del residente si se anula el movimiento: el libro sin el y, con regla de mora, la mora vuelta a calcular sin el
+        function annulResidentAfter(r, tx) {
+            const amt = parseFloat(tx.amount) || 0;
+            const delta = tx.type === 'income' ? -amt : tx.type === 'charge' ? amt : 0;
+            const ledger = Math.round(((parseFloat(r.balance) || 0) + delta) * 100) / 100;
+            const s = Store.get('settings');
+            if (typeof SisdelMora === 'undefined' || !SisdelMora.enabled(s)) return ledger;
+            const mine = (Store.get('transactions') || []).filter(t => t && String(t.resiId) === String(r.id) && String(t.id) !== String(tx.id));
+            const ms = SisdelMora.statesByResident(mine, s, localDayKey(new Date()))[String(r.id)] || {};
+            return Math.round((ledger - (ms.moraDaily || 0) + (ms.moraWaived || 0) + Number.EPSILON) * 100) / 100;
+        }
+        // La cuenta de Bancos donde entro (o de donde salio) un pago o un gasto, y su saldo antes y despues de anularlo.
+        // { account, before, after } | { none: true } (no entro a ninguna) | { unknown: 'privilegio' | 'cargando' } | null (no es dinero)
+        function annulBankPreview(tx) {
+            if (!isCashTx(tx)) return null;
+            const api = sisdelBanks();
+            if (!api) return { unknown: 'privilegio' };
+            const d = bankData();
+            if (!d.ready) return { unknown: 'cargando' };
+            const map = SisdelBancos.automaticByAccount(d.accounts, d.favorites, [tx]);
+            const accountId = Array.from(map.keys())[0];
+            if (!accountId) return { none: true };
+            const account = d.accounts.find(a => a.id === accountId);
+            if (!account) return { none: true };
+            const before = SisdelBancos.balances(d.accounts, d.favorites, d.txs, d.manual).get(accountId) || 0;
+            const amt = parseFloat(tx.amount) || 0;
+            const after = Math.round((before + (tx.type === 'income' ? -amt : amt)) * 100) / 100;
+            return { account, before, after };
+        }
+        function annulTxCard(tx) {
+            const kind = annulKindOf(tx);
+            const isInc = tx.type === 'income';
+            const cell = (label, value, extra) => value ? `<div class="min-w-0"><p class="text-[11px] uppercase font-semibold text-slate-400">${label}</p><p class="text-sm font-semibold text-slate-800 dark:text-slate-100 break-words ${extra || ''}">${value}</p></div>` : '';
+            const d = new Date(tx.date);
+            return `<div class="flex items-start justify-between gap-3 pb-3 mb-3 border-b border-slate-100 dark:border-slate-700">
+                    <div class="min-w-0"><p class="text-[11px] uppercase font-semibold text-slate-400">${annulEsc(kind.what.replace(/^(el|la) /, '').replace(/^./, c => c.toUpperCase()))}</p><p class="text-base font-bold text-slate-900 dark:text-white break-words">${annulEsc(tx.concept || (tx.type === 'expense' ? 'Sin categoría' : ''))}</p></div>
+                    <p class="shrink-0 text-xl font-black font-mono ${isInc ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'}">${isInc ? '+' : '-'}${annulEsc(formatMoney(tx.amount))}</p>
+                </div>
+                <div class="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                    ${cell('Fecha', annulEsc(d.toLocaleDateString('es-MX', { day: 'numeric', month: 'long', year: 'numeric' }) + ' · ' + d.toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit', hour12: true })))}
+                    ${cell('Residente', annulEsc(annulResidentLabel(tx.resiId)))}
+                    ${cell('Comprobante', annulEsc(tx.receiptNum || ''), 'font-mono')}
+                    ${cell('No. de documento', annulEsc(tx.docNum || ''), 'font-mono')}
+                    ${cell('Registrado', tx.created_at ? annulEsc(new Date(tx.created_at).toLocaleString('es-MX')) : '')}
+                    ${cell('Observaciones', annulEsc(tx.notes ? String(tx.notes).slice(0, 160) : ''))}
+                </div>`;
+        }
+        // Lo que cambia al anularlo, en frases (HTML ya escapado)
+        function annulEffects(tx) {
+            const out = [];
+            const item = (icon, cls, html) => out.push(`<li class="flex gap-2.5"><i class="fas ${icon} ${cls} mt-0.5 w-4 text-center shrink-0"></i><span>${html}</span></li>`);
+            const kind = annulKindOf(tx);
+            const r = annulResident(tx.resiId);
+            if (r && (tx.type === 'income' || tx.type === 'charge' || tx.type === 'mora_discount')) {
+                const before = residentShownBalance(r).shown;
+                const after = annulResidentAfter(r, tx);
+                const name = annulEsc([r.unit, r.name].filter(Boolean).join(' - '));
+                item('fa-user', 'text-blue-500', `<b>${name}</b>: hoy ${annulEsc(annulBalanceText(before))}; al anular${kind.fem ? 'la' : 'lo'} <b>${annulEsc(annulBalanceText(after))}</b>.${tx.type === 'income' ? ' Vuelve a deber lo que este pago cubría (con su mora, si aplica).' : ''}`);
+            }
+            if (tx.type === 'income' && isCashTx(tx) && tx.receiptNum) item('fa-receipt', 'text-slate-500', `El comprobante <b>No. ${annulEsc(tx.receiptNum)}</b> queda ANULADO: si el residente lo tiene impreso, ya no vale.`);
+            const bank = annulBankPreview(tx);
+            if (bank) {
+                const verb = tx.type === 'income' ? 'se quita de' : 'se devuelve a';
+                if (bank.account) {
+                    const a = bank.account;
+                    item('fa-building-columns', 'text-amber-500', `<b>Bancos</b>: ${annulEsc(kind.what)} ${verb} la cuenta <b>${annulEsc([a.bankName, a.accountNumber].filter(Boolean).join(' · '))}</b>. Su saldo pasa de ${annulEsc(bankMoney(bank.before, a.currency))} a <b>${annulEsc(bankMoney(bank.after, a.currency))}</b>.`);
+                } else if (bank.none) {
+                    item('fa-building-columns', 'text-slate-400', '<b>Bancos</b>: no había entrado a ninguna cuenta (se registró antes de abrir la cuenta favorita): Bancos no cambia.');
+                } else {
+                    item('fa-building-columns', 'text-amber-500', `<b>Bancos</b>: si había entrado a una cuenta, ${verb} ella sola${bank.unknown === 'cargando' ? ' (las cuentas todavía se están cargando)' : ''}.`);
+                }
+            }
+            if (isCashTx(tx)) item('fa-chart-column', 'text-slate-500', tx.type === 'income'
+                ? 'Deja de contar en los ingresos: Contabilidad, el tablero y los reportes de dinero.'
+                : 'Deja de contar en los gastos: Contabilidad, el tablero, Gastos por categoría y el presupuesto.');
+            item('fa-shield-halved', 'text-emerald-500', 'No se borra: queda marcado como ANULADO con el motivo, quién lo anuló y cuándo' + (isCashTx(tx) ? ' (Reportes › Ingresos y egresos anulados).' : '.'));
+            return out;
+        }
+        function annulChips(tx) {
+            if (tx.type === 'income') return ['Se registró por error', 'Residente equivocado', 'Monto equivocado', 'Pago duplicado', 'Cheque o depósito rechazado'];
+            if (tx.type === 'expense') return ['Se registró por error', 'Monto equivocado', 'Gasto duplicado', 'Categoría equivocada'];
+            if (tx.type === 'charge') return ['Se cargó por error', 'Monto equivocado', 'Cargo duplicado'];
+            return ['Se registró por error'];
+        }
+        // Paso 2: la confirmacion de un movimiento (desde la busqueda, el detalle del movimiento o el estado de cuenta)
+        function openAnnul(id) {
+            const tx = (Store.getRaw('transactions') || []).find(t => t && String(t.id) === String(id));
+            if (!tx || tx.deleted) return;
+            const modal = document.getElementById('modal-annul');
+            const open = !modal.classList.contains('hidden-section');
+            annulFrom = open && !document.getElementById('annul-search-pane').classList.contains('hidden') ? 'search' : null;
+            const kind = annulKindOf(tx);
+            document.getElementById('annul-id').value = tx.id;
+            document.getElementById('annul-title').textContent = kind.title;
+            document.getElementById('annul-subtitle').textContent = 'Revise lo que cambia, escriba el motivo y confirme.';
+            document.getElementById('annul-tx').innerHTML = annulTxCard(tx);
+            document.getElementById('annul-effects').innerHTML = annulEffects(tx).join('');
+            document.getElementById('annul-chips').innerHTML = annulChips(tx).map(c => `<button type="button" onclick="annulChip(this)" class="annul-chip px-2.5 py-1 rounded-full text-xs font-semibold bg-slate-100 hover:bg-rose-100 text-slate-700 hover:text-rose-700 dark:bg-slate-700 dark:text-slate-200 dark:hover:bg-rose-900/40 border border-slate-200 dark:border-slate-600 transition">${annulEsc(c)}</button>`).join('');
+            document.getElementById('annul-reason').value = '';
+            document.getElementById('annul-back-label').textContent = annulFrom === 'search' ? 'Volver a la búsqueda' : 'Cancelar';
+            document.getElementById('annul-confirm-label').textContent = kind.title.replace(/ \(.*\)$/, '');
+            document.getElementById('annul-search-pane').classList.add('hidden');
+            document.getElementById('annul-confirm-pane').classList.remove('hidden');
+            annulReasonInput();
+            if (!open) openModal('modal-annul');
+            document.getElementById('annul-card').scrollTop = 0;
+        }
+        function annulChip(btn) {
+            const el = document.getElementById('annul-reason');
+            el.value = btn.textContent.trim();
+            annulReasonInput();
+            try { el.focus(); el.setSelectionRange(el.value.length, el.value.length); } catch (e) { /* sin foco */ }
+        }
+        function annulReasonInput(strict) {
+            const text = document.getElementById('annul-reason').value.trim();
+            const ok = text.length >= 5;
+            document.getElementById('annul-confirm').disabled = !ok;
+            const msg = document.getElementById('annul-reason-msg');
+            msg.textContent = ok ? 'Queda guardado con el movimiento.' : 'Al menos 5 letras. Queda guardado con el movimiento.';
+            msg.classList.toggle('text-rose-600', !ok && !!strict);
+        }
+        function annulBack() {
+            if (annulFrom === 'search') { annulShowSearch(); annulSearch(); return; }
+            closeModal('modal-annul');
+        }
+        function annulConfirm() {
+            const id = document.getElementById('annul-id').value;
+            const reason = document.getElementById('annul-reason').value.trim().replace(/\s+/g, ' ');
+            if (reason.length < 5) { annulReasonInput(true); document.getElementById('annul-reason').focus(); return; }
+            const tx = (Store.getRaw('transactions') || []).find(t => t && String(t.id) === String(id));
+            if (!tx || tx.deleted) { closeModal('modal-annul'); return; }
+            const kind = annulKindOf(tx);
+            const bank = annulBankPreview(tx);
+            if (!deleteTransaction(id, { reason, quiet: true })) return;   // sin el privilegio, finanzas-bloqueo.js ya aviso
+            const done = `${kind.what.replace(/^./, c => c.toUpperCase())}${tx.receiptNum ? ' No. ' + tx.receiptNum : ''} por ${formatMoney(tx.amount)} quedó ${kind.fem ? 'anulada' : 'anulado'}.`
+                + (bank && bank.account ? ` ${tx.type === 'income' ? 'Se quitó de' : 'Se devolvió a'} la cuenta ${bank.account.bankName}${bank.account.accountNumber ? ' · ' + bank.account.accountNumber : ''}.` : '');
+            showToast(done);
+            if (annulFrom === 'search') {
+                const box = document.getElementById('annul-done');
+                box.innerHTML = '<i class="fas fa-circle-check mr-1.5"></i>' + annulEsc(done);
+                box.classList.remove('hidden');
+                document.getElementById('annul-q').value = '';   // lo buscado ya se anulo: vuelve la lista de los recientes
+                annulShowSearch();
+                annulSearch();
+            } else closeModal('modal-annul');
         }
 
         function nextResidentRef() {
@@ -9858,7 +10182,8 @@
             marbetes: 'Impresión de marbetes por fase',
             visitas: 'Visitas autorizadas por residente',
             'mora-discounts': 'Descuentos de mora',
-            'account-statement': 'Estado de cuenta general'
+            'account-statement': 'Estado de cuenta general',
+            anulados: 'Ingresos y egresos anulados'
         };
 
         // SISDEL: muestra la lista de reportes o el reporte abierto (uno a la vez)
@@ -9924,7 +10249,7 @@
             // El filtro de fechas aplica a todos menos 'morosos'.
             const periodWrap = document.getElementById('rep-period-wrap');
             const periodWrapTo = document.getElementById('rep-period-wrap-to');
-            const showPeriod = key === 'income' || key === 'expense-cat' || key === 'account-statement' || key === 'month-balance' || key === 'mora-discounts' || key === 'visitas' || key === 'historial';
+            const showPeriod = key === 'income' || key === 'expense-cat' || key === 'account-statement' || key === 'month-balance' || key === 'mora-discounts' || key === 'visitas' || key === 'historial' || key === 'anulados';
             if (periodWrap) periodWrap.style.display = showPeriod ? '' : 'none';
             if (periodWrapTo) periodWrapTo.style.display = showPeriod ? '' : 'none';
             // SISDEL: el Listado general de propietarios trae sus propios filtros (periodo por meses, fase, orden y a quienes mostrar)
@@ -9969,6 +10294,7 @@
             else if (currentReportKey === 'expense-cat') currentReportData = buildExpenseByCategoryReport();
             else if (currentReportKey === 'budget') currentReportData = buildBudgetReport();
             else if (currentReportKey === 'account-statement') currentReportData = buildAccountStatementReport();
+            else if (currentReportKey === 'anulados') currentReportData = buildAnnulledReport();
             else if (currentReportKey === 'month-balance') currentReportData = buildMonthBalanceReport();
             else if (currentReportKey === 'mora-list') currentReportData = buildMoraListReport();
             else if (currentReportKey === 'pay-map') currentReportData = buildPayMapReport();
@@ -11958,7 +12284,7 @@
             }
             h.rows.forEach(x => {
                 const docs = [x.receiptNum ? 'Ref. ' + x.receiptNum : '', x.docNum ? 'Doc. ' + x.docNum : ''].filter(Boolean).join(' · ');
-                const concept = esc(x.concept || R.HISTORY_KINDS[x.kind] || '') + (x.deleted ? ' — <b>ANULADO</b>' + (x.deletedReason ? ': ' + esc(x.deletedReason) : '') : '');
+                const concept = esc(x.concept || R.HISTORY_KINDS[x.kind] || '') + (x.deleted ? ' — <b>ANULADO</b>' + (x.deletedBy ? ' por ' + esc(x.deletedBy) : '') + (x.deletedReason ? ': ' + esc(x.deletedReason) : '') : '');
                 rows.push([day(x.day), esc(docs || '—'), concept, esc(R.HISTORY_KINDS[x.kind] || x.kind), money(x.charge), money(x.payment), x.deleted ? '—' : formatMoney(x.balance)]);
                 meta.push({ kind: 'tx', txId: x.id, title: 'Ver el detalle del movimiento (y reimprimir su comprobante)' });
             });
@@ -11994,6 +12320,59 @@
                     { label: 'Pagos y abonos', data: h.months.map(m => m.payments), color: 'rgba(16,185,129,0.7)', border: '#059669' }
                 ]
             });
+        }
+
+        // ─── SISDEL: Ingresos y egresos anulados (2026-12-04, con la ventana Anular de Contabilidad) ───
+        // Cada pago o gasto anulado cuya anulacion cae en el periodo: quien lo anulo, cuando y por que, y cuantos dias pasaron desde
+        // que se registro (anular mucho despues es lo que conviene revisar). El calculo es annulledList de finanzas/sisdel-reportes.js.
+        function buildAnnulledReport() {
+            const esc = (v) => String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+            const R = SisdelReportesOikos;
+            const settings = Store.get('settings') || {};
+            const from = (document.getElementById('rep-from') || {}).value || '';
+            const to = (document.getElementById('rep-to') || {}).value || '';
+            const list = R.annulledList(Store.getRaw('transactions') || [], { from, to, dayKey: localDayKey, residentName: annulResidentLabel });
+            const t = list.totals;
+            const day = (d) => (d ? R.dayLabel(d) : '');
+            const when = (iso) => { const d = new Date(iso); return isNaN(d) ? '' : d.toLocaleDateString('es-MX') + ' ' + d.toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit' }); };
+            const periodText = from || to ? 'anulados del ' + (from ? day(from) : 'inicio') + ' al ' + day(to || localDayKey(new Date())) : 'todos los anulados';
+            const late = list.rows.filter(x => x.days != null && x.days > 7).length;
+            const typeLabel = (x) => (x.type === 'income' ? 'Pago' : 'Egreso');
+            return {
+                title: 'Ingresos y egresos anulados',
+                summary: periodText + ' · ' + t.count + (t.count === 1 ? ' anulación' : ' anulaciones') + ' por ' + formatMoney(t.amount),
+                hideSummary: true,
+                kpisFromTotals: false,
+                highlights: [
+                    { tone: 'paid', value: formatMoney(t.income.amount), label: t.income.count + (t.income.count === 1 ? ' pago anulado' : ' pagos anulados') },
+                    { tone: 'owed', value: formatMoney(t.expense.amount), label: t.expense.count + (t.expense.count === 1 ? ' egreso anulado' : ' egresos anulados') },
+                    { tone: 'total', value: String(list.people.length), label: list.people.length === 1 ? 'usuario anuló' : 'usuarios anularon' },
+                    { tone: late ? 'mora' : 'none', value: String(late), label: 'anulados más de 7 días después de registrarlos' }
+                ],
+                highlightsNote: (settings.name ? settings.name + ' · ' : '') + periodText + (list.people.length ? ' · ' + list.people.map(p => p.name + ' (' + p.count + ')').join(', ') : ''),
+                hint: 'Toque una fila para ver el movimiento anulado con su motivo',
+                notice: 'Un movimiento anulado no se borra: deja de contar en los saldos, la caja, Bancos y los reportes de dinero, y queda aquí con su motivo. El período es el de la fecha en que se anuló.',
+                emptyText: from || to ? 'No se anuló ningún pago ni egreso en este período.' : 'Todavía no se ha anulado ningún pago ni egreso.',
+                headers: ['Anulado el', 'Anuló', 'Tipo', 'Fecha del movimiento', 'Comprobante', 'Documento', 'Residente o categoría', 'Monto', 'Motivo', 'Anulado después de'],
+                leftCols: [1, 2, 6, 8],
+                nowrapCols: [0, 3, 4, 5, 7],
+                numericCols: [7],
+                rows: list.rows.map(x => [when(x.at), esc(x.by || '—'), typeLabel(x), day(x.movementDay), esc(x.receiptNum || '—'), esc(x.docNum || '—'), esc(x.who), formatMoney(x.amount), esc(x.reason), esc(R.daysLabel(x.days))]),
+                rowsMeta: list.rows.map(x => ({ kind: 'tx', txId: x.id, title: 'Ver el movimiento anulado' })),
+                totals: ['TOTAL', String(list.people.length) + (list.people.length === 1 ? ' usuario' : ' usuarios'), t.count + (t.count === 1 ? ' anulado' : ' anulados'), '', '', '', '', formatMoney(t.amount), '', ''],
+                compact: {
+                    headers: ['Anulado', 'Tipo', 'Residente o categoría', 'Monto', 'Anuló'],
+                    rows: list.rows.map(x => [day(x.day), typeLabel(x), esc(x.who), formatMoney(x.amount), esc(x.by || '—')]),
+                    totals: ['TOTAL', t.count + ' anulados', '', formatMoney(t.amount), ''],
+                    numericCols: [3]
+                },
+                chartType: 'bar',
+                chartLabels: list.months.map(m => m.label),
+                chartDatasets: [
+                    { label: 'Pagos anulados', data: list.months.map(m => m.income), color: 'rgba(16,185,129,0.7)', border: '#059669' },
+                    { label: 'Egresos anulados', data: list.months.map(m => m.expense), color: 'rgba(244,63,94,0.7)', border: '#E11D48' }
+                ]
+            };
         }
 
         // ─── SISDEL: Impresion de marbetes por fase (pedido del usuario el 2026-11-20) ───
@@ -17291,7 +17670,7 @@
                 else { tipo = t.type; monto = amt; cls = ''; }
                 // Incluimos `id` para que la fila pueda abrir el detalle del
                 // documento de pago al hacer click (navegación en cascada).
-                return { id: t.id, date: t.date, concept: t.concept, tipo, monto, cls, runBal, deleted: dead, deletedReason: t.deleted_reason || '', deletedAt: t.deleted_at || '' };
+                return { id: t.id, date: t.date, concept: t.concept, tipo, monto, cls, runBal, deleted: dead, deletedReason: t.deleted_reason || '', deletedAt: t.deleted_at || '', deletedBy: t.deleted_by_name || '' };
             });
             return { r, rows, totInc, totChg, opening, balance: Math.round((opening + totInc - totChg + Number.EPSILON) * 100) / 100 };
         }
@@ -17355,7 +17734,7 @@
                 if (row.deleted) {
                     return `<tr onclick="openTxDetail('${idJs}')" class="opacity-50 cursor-pointer" title="Anulado${row.deletedReason ? ': ' + esc(row.deletedReason) : ''}">
                     <td class="py-3 px-4 text-xs line-through"><i class="fas fa-ban text-slate-300 mr-2 text-[10px]"></i>${new Date(row.date).toLocaleDateString('es-MX')}</td>
-                    <td class="py-3 px-4 font-medium line-through">${esc(row.concept)}<span class="block text-[10px] no-underline text-slate-400">Anulado${row.deletedAt ? ' el ' + new Date(row.deletedAt).toLocaleDateString('es-MX') : ''}${row.deletedReason ? ' · ' + esc(row.deletedReason) : ''}</span></td>
+                    <td class="py-3 px-4 font-medium line-through">${esc(row.concept)}<span class="block text-[10px] no-underline text-slate-400">Anulado${row.deletedAt ? ' el ' + new Date(row.deletedAt).toLocaleDateString('es-MX') : ''}${row.deletedBy ? ' por ' + esc(row.deletedBy) : ''}${row.deletedReason ? ' · ' + esc(row.deletedReason) : ''}</span></td>
                     <td class="py-3 px-4"><span class="px-2 py-0.5 rounded text-xs font-bold bg-slate-200 text-slate-600 dark:bg-slate-700 dark:text-slate-300">Anulado</span></td>
                     <td class="py-3 px-4 text-right font-bold line-through text-slate-400">${row.tipo === 'Pago' ? '+' : '-'}${formatMoney(row.monto)}</td>
                     <td class="py-3 px-4 text-right font-mono text-xs text-slate-400">—</td>
@@ -17779,7 +18158,7 @@
             // Anulado: banda de aviso con motivo y fecha.
             if (tx.deleted) {
                 html += `<div class="p-3 rounded-lg bg-slate-100 dark:bg-slate-700/60 border border-slate-300 dark:border-slate-600 text-sm">
-                    <p class="font-bold text-slate-700 dark:text-slate-200"><i class="fas fa-ban mr-1"></i> Movimiento ANULADO${tx.deleted_at ? ' el ' + new Date(tx.deleted_at).toLocaleString('es-MX') : ''}</p>
+                    <p class="font-bold text-slate-700 dark:text-slate-200"><i class="fas fa-ban mr-1"></i> Movimiento ANULADO${tx.deleted_at ? ' el ' + new Date(tx.deleted_at).toLocaleString('es-MX') : ''}${tx.deleted_by_name ? ' por ' + esc(tx.deleted_by_name) : ''}</p>
                     <p class="text-xs text-slate-500 dark:text-slate-400 mt-1">Motivo: ${esc(tx.deleted_reason || 'Sin motivo')}. No afecta saldos ni reportes.</p>
                 </div>`;
             }

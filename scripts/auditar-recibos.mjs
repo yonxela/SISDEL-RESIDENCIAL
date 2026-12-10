@@ -43,7 +43,7 @@ for (const c of condos) {
     const k = control.counts;
     console.log(`\n== ${c.name} (${c.id})`);
     if (!k.issued) { console.log('   sin recibos numerados'); continue; }
-    console.log(`   recibos emitidos ${k.issued}: ${k.registered} registrados, ${k.annulled} anulados, ${k.missing} SIN MOVIMIENTO, ${k.reviewed} ya revisados, ${k.repeated} numeros repetidos; intentos sin movimiento: ${control.lostAttempts.length}`);
+    console.log(`   recibos emitidos ${k.issued}: ${k.registered} registrados, ${k.annulled} anulados, ${k.missing} SIN MOVIMIENTO, ${k.reviewed} ya revisados, ${k.fixed || 0} corregidos solos, ${k.repeated} numeros repetidos; intentos sin movimiento: ${control.lostAttempts.length}`);
     alerts += control.alert;
     let moves = null;
     if (control.missing.length && args.quien) {
@@ -56,6 +56,7 @@ for (const c of condos) {
             + (m.attempt ? ` | intento anotado ${when(m.attempt.at)} (${m.attempt.type === 'expense' ? 'gasto' : m.attempt.resiId || 'pago'})` : ' | sin intento anotado')
             + (hit ? ` | el contador paso ${when(hit.at)} (${hit.actorRole || hit.actorType || ''})` : ''));
     }
+    for (const f of control.fixed || []) console.log(`   corregido solo: ${f.n ? 'el ' + f.n : 'un intento sin numero'} se registro como ${f.fix.tx.ref} (${f.fix.how})`);
     for (const a of control.lostAttempts) console.log(`   INTENTO sin movimiento: ${a.receiptNum || 'sin numero'} del ${when(a.at)} (${a.type === 'expense' ? 'gasto' : a.resiId || 'pago'})`);
     for (const j of control.jumps) console.log(`   salto de numeracion: del ${j.from} al ${j.to} (${j.count} numeros sin usar; no se cuentan como perdidos)`);
     for (const r of control.repeated) console.log(`   numero repetido ${r.n}: ${r.items.map((t) => t.ref + (t.deleted ? ' anulado' : '')).join(', ')}`);

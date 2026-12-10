@@ -1352,6 +1352,17 @@ const SisdelFinanzas = (() => {
                 waiters.set(key, set);
             });
         }
+        // ¿Se podra guardar este movimiento NUEVO? (2026-12-10) OIKOS lo pregunta ANTES de darle numero de recibo: si el
+        // usuario no puede registrarlo, no se gasta el numero ni se guarda nada (antes el numero quedaba usado y el Control de
+        // recibos lo mostraba como un recibo "sin movimiento"). null = se puede (tambien si solo se corregira la fecha, como en
+        // gate); si no, lo que se le diria al descartarlo (describeItem, con el privilegio que falta).
+        function checkNew(item) {
+            if (!can || !item) return null;
+            const needs = movementNeeds(item, null);
+            if (satisfied(needs, can)) return null;
+            if (salvagePayment(item, can)) return null;
+            return describeItem('transactions', item, null, needs, can);
+        }
         // Vuelve a intentar ahora lo que quedo sin subir (tambien lo que la nube habia rechazado: pudo vencer la sesion)
         function retry() {
             if (disposed || !ready) return;
@@ -1359,7 +1370,7 @@ const SisdelFinanzas = (() => {
             KINDS.forEach((kind) => { if (pendingLocal[kind].size) schedule(kind, 0); });
         }
 
-        return { ready: hydrate(), hasPending, hasUnsynced, unsyncedMovements, whenSaved, retry, waitIdle, dispose, store, pendingIsSafe };
+        return { ready: hydrate(), hasPending, hasUnsynced, unsyncedMovements, whenSaved, checkNew, retry, waitIdle, dispose, store, pendingIsSafe };
     }
 
     return {

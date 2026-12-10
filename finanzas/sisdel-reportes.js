@@ -1191,7 +1191,7 @@
     function receiptControl(txs, opts) {
         const o = opts || {};
         const now = Number.isFinite(o.now) ? o.now : Date.now();
-        const grace = Number.isFinite(o.graceMs) ? o.graceMs : 3 * 60 * 1000;
+        const grace = Number.isFinite(o.graceMs) ? o.graceMs : 15 * 60 * 1000;   // (2026-12-10: antes 3 minutos)
         const byNumber = new Map();
         const ids = new Set();
         (txs || []).forEach((t) => {
@@ -1210,13 +1210,55 @@
         attempts.forEach((a) => { const n = receiptNumber(a.receiptNum); if (n && !attemptsByNumber.has(n)) attemptsByNumber.set(n, a); });
         const reviews = new Map();
         (o.reviews || []).forEach((r) => { const n = parseInt(r && r.n, 10); if (n > 0) reviews.set(n, r); });
+        // SE CORRIGE SOLO (2026-12-10, pedido del usuario: "esos errores se deben corregir en automatico, no mostrarlos"): un
+        // intento que no llego a ser movimiento, pero cuyo dinero SI quedo registrado en otro pago o gasto, no es un recibo
+        // perdido: el numero se gasto en un intento y el mismo pago entro con otro numero (asi fueron el 187 de Delco II y el
+        // 74 de La Perla). Cuenta como corregido (no avisa) si hay otro movimiento vivo del mismo tipo (de un pago, del mismo
+        // residente) con la MISMA boleta (en cualquier momento: ya estaba registrada), o con una boleta parecida (una le
+        // agrega cifras a la otra: la costumbre de cambiar el numero para que el sistema la acepte) o el mismo monto, sin que
+        // las dos boletas digan cosas distintas, registrado desde un minuto antes hasta 7 dias despues del intento (de un
+        // gasto, ademas con la misma categoria si no es la misma boleta). Cada movimiento explica un solo intento, el mas viejo.
+        const docKey = (v) => String(v || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().replace(/[^A-Z0-9]/g, '').replace(/^0+/, '');
+        const money = (txs || []).filter((t) => t && !t.deleted && (t.type === 'income' || t.type === 'expense'));
+        const used = new Set();
+        function redoneOf(a) {
+            if (!a || (a.type !== 'income' && a.type !== 'expense')) return null;
+            const at = Date.parse(a.at || a.date || '');
+            const doc = docKey(a.docNum);
+            const amount = cents(a.amount);
+            let best = null, bestRank = 0, bestAt = Infinity;
+            money.forEach((t) => {
+                const id = String(t.id);
+                if (used.has(id) || id === String(a.id) || t.type !== a.type) return;
+                if (a.type === 'income' && String(t.resiId || '') !== String(a.resiId || '')) return;
+                const tDoc = docKey(t.docKey || t.docNum);
+                const tAt = Date.parse(t.created_at || t.date || '');
+                const inWindow = !Number.isFinite(at) || (Number.isFinite(tAt) && tAt >= at - 60000 && tAt <= at + 7 * 86400000);
+                let rank = 0;
+                if (doc && tDoc && doc === tDoc) rank = 3;
+                else if (inWindow && doc.length >= 4 && tDoc.length >= 4 && (tDoc.startsWith(doc) || doc.startsWith(tDoc))) rank = 2;
+                else if (inWindow && cents(t.amount) === amount && !(doc && tDoc) && (a.type === 'income' || String(t.concept || '').trim().toLowerCase() === String(a.concept || '').trim().toLowerCase())) rank = 1;
+                if (!rank) return;
+                const when = Number.isFinite(tAt) ? Math.abs(tAt - (Number.isFinite(at) ? at : tAt)) : Infinity;
+                if (rank > bestRank || (rank === bestRank && when < bestAt)) { best = t; bestRank = rank; bestAt = when; }
+            });
+            if (best) used.add(String(best.id));
+            return best ? { tx: brief(best), how: bestRank === 3 ? 'misma-boleta' : bestRank === 2 ? 'boleta-parecida' : 'mismo-monto' } : null;
+        }
+        const redone = new Map();
+        attempts.slice().sort((x, y) => String(x.at || '').localeCompare(String(y.at || ''))).forEach((a) => {
+            if (ids.has(String(a.id))) return;
+            const fix = redoneOf(a);
+            if (fix) redone.set(String(a.id), fix);
+        });
         const numbers = Array.from(byNumber.keys());
         const top = Math.max(parseInt(o.counter, 10) || 0, numbers.length ? Math.max.apply(null, numbers) : 0);
         const rows = [];
         const missing = [];
         const repeated = [];
         const jumps = [];
-        const counts = { issued: top, registered: 0, annulled: 0, missing: 0, reviewed: 0, repeated: 0, skipped: 0 };
+        const counts = { issued: top, registered: 0, annulled: 0, missing: 0, reviewed: 0, fixed: 0, repeated: 0, skipped: 0 };
+        const fixed = [];
         // Mas de `maxRun` numeros SEGUIDOS sin movimiento no son recibos perdidos: la numeracion salto (una carga con sus
         // propias referencias, un numero escrito a mano). Se cuentan aparte y no avisan; los que tengan un intento anotado
         // o una revision si salen uno por uno.
@@ -1243,8 +1285,12 @@
                 const review = reviews.get(k) || null;
                 const attempt = attemptsByNumber.get(k) || null;
                 if (jump && !review && !attempt) { folded++; continue; }
-                const row = { n: k, state: review ? 'revisado' : 'falta', attempt, review, before, after };
-                if (review) counts.reviewed++; else { counts.missing++; missing.push(row); }
+                const fix = !review && attempt ? redone.get(String(attempt.id)) || null : null;
+                const row = { n: k, state: review ? 'revisado' : fix ? 'corregido' : 'falta', attempt, review, before, after };
+                if (fix) row.fix = fix;
+                if (review) counts.reviewed++;
+                else if (fix) { counts.fixed++; fixed.push(row); }
+                else { counts.missing++; missing.push(row); }
                 rows.push(row);
             }
             if (folded) { jumps.push({ from: n, to: end, count: folded }); rows.push({ n, to: end, state: 'salto', count: folded }); counts.skipped += folded; }
@@ -1255,13 +1301,15 @@
         // Intentos que nunca llegaron a ser un movimiento y cuyo numero SI existe (lo tomo otro pago) o no tienen numero
         const lost = attempts.filter((a) => {
             if (ids.has(String(a.id))) return false;
-            const at = Date.parse(a.at || '');
-            if (Number.isFinite(at) && now - at < grace) return false;   // recien hecho: todavia puede estar subiendo
             const n = receiptNumber(a.receiptNum);
+            if (n && !byNumber.has(n) && n <= top) return false;          // el que falta ya esta en `missing` (o corregido)
             if (n && reviews.has(n)) return false;
-            return !(n && !byNumber.has(n) && n <= top);                 // el que falta ya esta en `missing`
+            const fix = redone.get(String(a.id));
+            if (fix) { counts.fixed++; fixed.push({ n: n || null, state: 'corregido', attempt: a, fix }); return false; }
+            const at = Date.parse(a.at || '');
+            return !(Number.isFinite(at) && now - at < grace);            // recien hecho: todavia puede estar subiendo
         });
-        return { top, rows, missing, repeated, jumps, lostAttempts: lost, counts, alert: counts.missing + lost.length };
+        return { top, rows, missing, fixed, repeated, jumps, lostAttempts: lost, counts, alert: counts.missing + lost.length };
     }
 
     const HISTORY_KINDS = {

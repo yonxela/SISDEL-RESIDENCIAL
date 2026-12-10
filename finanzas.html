@@ -248,8 +248,8 @@
     <script src="sisdel-core.js?v=20261209b"></script>
     <script src="vecino-config.js?v=20261202a"></script>
     <script src="finanzas-datos.js?v=20261112a"></script>
-    <script src="finanzas-sync.js?v=20261209f"></script>
-    <script src="finanzas-bloqueo.js?v=20261209f"></script>
+    <script src="finanzas-sync.js?v=20261210a"></script>
+    <script src="finanzas-bloqueo.js?v=20261210a"></script>
     <script src="finanzas-bancos.js?v=20261202a"></script>
     <script src="finanzas/sisdel-presupuesto.js?v=20261130a"></script>
     <script src="finanzas-presupuesto.js?v=20261130a"></script>
@@ -1019,7 +1019,18 @@
 
             // OIKOS espera aqui a que la nube confirme un pago o un gasto antes de decir "Registrado" y de dar el comprobante
             // (al saber que paso con el movimiento, el aviso fijo de arriba se pone al dia sin esperar a su reloj)
-            window.sisdelSaved = { when: (id, ms) => sync.whenSaved(id, ms).then((state) => { try { paintUnsynced(); } catch { /* todavia no hay aviso que pintar */ } return state; }), retry: () => sync.retry() };
+            // check (2026-12-10): OIKOS pregunta ANTES de numerar el recibo si este usuario podra guardar el movimiento; si no,
+            // no se registra nada y el numero de recibo no se gasta (asi no quedan recibos "sin movimiento")
+            window.sisdelSaved = {
+                when: (id, ms) => sync.whenSaved(id, ms).then((state) => { try { paintUnsynced(); } catch { /* todavia no hay aviso que pintar */ } return state; }),
+                retry: () => sync.retry(),
+                check(tx) {
+                    try {
+                        const found = sync.checkNew(tx);
+                        return found ? { blocked: true, why: lostWhy(found) || 'Su usuario no puede registrarlo.' } : null;
+                    } catch (error) { console.warn('Sistema Financiero: no se pudo comprobar el movimiento', error); return null; }
+                }
+            };
 
             // ── Registro de intentos y control de recibos (condominios/{c}/finanzas_intentos) ──
             // OIKOS anota aqui, en una escritura APARTE de la del movimiento, cada pago o gasto que registra (sin la foto):

@@ -326,6 +326,23 @@ console.log('\nOIKOS espera a que la nube confirme antes de decir "Registrado" (
     a.close();
 }
 
+console.log('\nAntes de numerar el recibo, OIKOS pregunta si se podra guardar (checkNew)');
+{
+    const server = createServer(); seed(server, 3);
+    const a = await open(server, { can: privileges('finanzas.pagos_registrar') });
+    const now = new Date().toISOString();
+    equal('un pago que la cajera puede registrar: se puede', a.sync.checkNew({ id: 'p', type: 'income', amount: 10, resiId: 'r1', date: now, created_at: now }), null);
+    const y = new Date(Date.now() - 86400000).toISOString();
+    equal('con la fecha de ayer tambien (se guardara con la de hoy, como en la subida)', a.sync.checkNew({ id: 'p', type: 'income', amount: 10, resiId: 'r1', date: y, created_at: now }), null);
+    const no = a.sync.checkNew({ id: 'g', type: 'expense', amount: 90, concept: 'Luz', date: now, created_at: now });
+    equal('un gasto que no puede registrar: dice el privilegio que falta', [!!no, no && no.missing], [true, [['finanzas.egresos_registrar']]]);
+    equal('preguntar no guarda nada ni deja nada pendiente', [live(a).includes('g'), a.sync.hasUnsynced()], [false, false]);
+    a.close();
+    const b = await open(createServer(), {});
+    equal('sin privilegios que mirar (OIKOS fuera de SISDEL) siempre se puede', b.sync.checkNew({ id: 'g', type: 'expense', amount: 90, date: now, created_at: now }), null);
+    b.close();
+}
+
 console.log(`\nResultado: ${passed} correctas, ${failures.length} fallas`);
 if (failures.length) failures.forEach((f) => console.log('  - ' + f));
 process.exit(failures.length ? 1 : 0);

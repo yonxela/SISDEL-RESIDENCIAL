@@ -719,10 +719,10 @@ console.log('\nControl de recibos');
     const NOW = Date.parse('2026-12-09T12:00:00.000Z');
     equal('el numero del recibo es el correlativo del final (las letras son del nombre)', [R.receiptNumber('ER0187'), R.receiptNumber('EG0042'), R.receiptNumber('XX12345'), R.receiptNumber('S/N'), R.receiptNumber(''), R.receiptNumber('A-045')], [187, 42, 12345, 0, 0, 0]);
     const clean = R.receiptControl([rc(1), rc(2), rc(3)], { counter: 3, now: NOW });
-    equal('todo en orden: cada numero tiene su movimiento y no hay nada que avisar', [clean.counts, clean.alert, clean.missing, clean.lostAttempts], [{ issued: 3, registered: 3, annulled: 0, missing: 0, reviewed: 0, repeated: 0, skipped: 0 }, 0, [], []]);
+    equal('todo en orden: cada numero tiene su movimiento y no hay nada que avisar', [clean.counts, clean.alert, clean.missing, clean.lostAttempts], [{ issued: 3, registered: 3, annulled: 0, missing: 0, reviewed: 0, fixed: 0, repeated: 0, skipped: 0 }, 0, [], []]);
     // El caso de Delco II: el contador llego al 5 y el 4 no tiene pago
     const lost = R.receiptControl([rc(1), rc(2, { deleted: true }), rc(3), rc(5), { id: 'c1', type: 'charge', kind: 'fee', amount: 350, receiptNum: 'ZZ0004' }, { id: 'g6', type: 'expense', amount: 90, receiptNum: 'EG0006', created_at: '2026-12-08T10:00:00.000Z' }], { counter: 6, now: NOW });
-    equal('un numero que el contador paso y no tiene pago ni gasto FALTA (una cuota con ese numero no cuenta)', [lost.counts, lost.alert, lost.missing.map((m) => m.n)], [{ issued: 6, registered: 4, annulled: 1, missing: 1, reviewed: 0, repeated: 0, skipped: 0 }, 1, [4]]);
+    equal('un numero que el contador paso y no tiene pago ni gasto FALTA (una cuota con ese numero no cuenta)', [lost.counts, lost.alert, lost.missing.map((m) => m.n)], [{ issued: 6, registered: 4, annulled: 1, missing: 1, reviewed: 0, fixed: 0, repeated: 0, skipped: 0 }, 1, [4]]);
     equal('dice entre que recibos se perdio (el anterior y el siguiente con movimiento)', [lost.missing[0].before.ref, lost.missing[0].after.ref, lost.missing[0].attempt, lost.missing[0].review], ['ER0003', 'ER0005', null, null]);
     equal('un recibo anulado no falta: se sabe que paso con el', lost.rows.filter((r) => r.state !== 'registrado').map((r) => [r.n, r.state]), [[2, 'anulado'], [4, 'falta']]);
     equal('el contador manda aunque el ultimo numero no tenga movimiento', R.receiptControl([rc(1)], { counter: 2, now: NOW }).missing.map((m) => m.n), [2]);
@@ -748,6 +748,28 @@ console.log('\nControl de recibos');
     equal('sin movimientos ni contador no hay nada que revisar', [R.receiptControl([], {}).top, R.receiptControl(null, null).alert], [0, 0]);
     const before = JSON.stringify([rc(1), rc(3)]); const input = JSON.parse(before); R.receiptControl(input, { counter: 3, now: NOW });
     equal('no modifica lo que recibe', JSON.stringify(input), before);
+
+    // SE CORRIGE SOLO (2026-12-10): el numero se gasto en un intento y el mismo pago entro con otro numero (el 74 de La Perla:
+    // un intento del lote D129 a las 12:09 y el mismo pago a las 12:12 como AU0075). No es un error: no avisa.
+    const tryOf = (n, extra) => ({ id: 'try' + n, kind: 'intento', type: 'income', amount: 1800, resiId: 'r9', receiptNum: 'AU' + String(n).padStart(4, '0'), docNum: '28189876', at: '2026-12-09T06:09:48.000Z', ...(extra || {}) });
+    const redo = (extra) => ({ id: 'redo', type: 'income', amount: 1800, resiId: 'r9', concept: 'Pago', receiptNum: 'AU0005', docNum: '28189876', docKey: '28189876', date: '2026-12-09T06:12:15.000Z', created_at: '2026-12-09T06:12:15.000Z', ...(extra || {}) });
+    const same = R.receiptControl([rc(1), rc(2), rc(3), redo()], { counter: 5, attempts: [tryOf(4)], now: NOW });
+    equal('el mismo pago (misma boleta) con otro recibo: el numero queda corregido solo y no avisa', [same.alert, same.counts.missing, same.counts.fixed, same.fixed.map((f) => [f.n, f.fix.tx.ref, f.fix.how]), same.rows.find((r) => r.n === 4).state], [0, 0, 1, [[4, 'AU0005', 'misma-boleta']], 'corregido']);
+    equal('la boleta ya estaba registrada ANTES del intento (se intento registrar dos veces): tambien corregido', R.receiptControl([rc(1), rc(2), rc(3), redo({ created_at: '2026-12-03T05:56:58.000Z', date: '2026-12-03T05:56:58.000Z' })], { counter: 5, attempts: [tryOf(4)], now: NOW }).counts.fixed, 1);
+    equal('la boleta con una cifra agregada (la costumbre para que el sistema la acepte): corregido', R.receiptControl([rc(1), rc(2), rc(3), redo({ docNum: '281898761', docKey: '281898761' })], { counter: 5, attempts: [tryOf(4)], now: NOW }).fixed.map((f) => f.fix.how), ['boleta-parecida']);
+    equal('el mismo monto y residente, sin boleta en el intento: corregido', R.receiptControl([rc(1), rc(2), rc(3), redo({ docNum: 'OTRA-1', docKey: 'OTRA1' })], { counter: 5, attempts: [tryOf(4, { docNum: '' })], now: NOW }).fixed.map((f) => f.fix.how), ['mismo-monto']);
+    const other = R.receiptControl([rc(1), rc(2), rc(3), redo({ docNum: '99999999', docKey: '99999999' })], { counter: 5, attempts: [tryOf(4)], now: NOW });
+    equal('otra boleta del mismo monto NO lo corrige (es otro dinero): sigue avisando', [other.alert, other.counts.fixed, other.missing.map((m) => m.n)], [1, 0, [4]]);
+    equal('otro residente NO lo corrige', R.receiptControl([rc(1), rc(2), rc(3), redo({ resiId: 'r8' })], { counter: 5, attempts: [tryOf(4)], now: NOW }).alert, 1);
+    equal('un pago anulado NO lo corrige', R.receiptControl([rc(1), rc(2), rc(3), redo({ deleted: true })], { counter: 5, attempts: [tryOf(4)], now: NOW }).alert, 1);
+    equal('el mismo monto 8 dias despues NO lo corrige (ya no es un reintento)', R.receiptControl([rc(1), rc(2), rc(3), redo({ docNum: '', docKey: '', created_at: '2026-12-17T06:12:15.000Z' })], { counter: 5, attempts: [tryOf(4, { docNum: '' })], now: NOW }).alert, 1);
+    const two = R.receiptControl([rc(1), rc(2), rc(3), redo({ docNum: '', docKey: '' })], { counter: 6, attempts: [tryOf(4, { docNum: '' }), tryOf(6, { id: 'try6', docNum: '', at: '2026-12-09T06:10:30.000Z' })], now: NOW });
+    equal('un pago explica un solo intento (el mas viejo): el otro sigue avisando', [two.fixed.map((f) => f.n), two.missing.map((m) => m.n)], [[4], [6]]);
+    const reusedFix = R.receiptControl([rc(1), rc(2), redo({ receiptNum: 'AU0003' })], { counter: 3, attempts: [tryOf(2, { id: 'perdido' })], now: NOW });
+    equal('un intento cuyo numero lo tomo otro pago, pero cuyo pago SI entro: corregido, no avisa', [reusedFix.lostAttempts, reusedFix.fixed.map((f) => [f.n, f.fix.tx.ref]), reusedFix.alert], [[], [[2, 'AU0003']], 0]);
+    equal('un gasto: misma categoria y monto', R.receiptControl([rc(1), { id: 'g2', type: 'expense', amount: 90, concept: 'Luz', receiptNum: 'EG0003', created_at: '2026-12-09T06:20:00.000Z' }], { counter: 3, attempts: [{ id: 'gt', kind: 'intento', type: 'expense', amount: 90, concept: 'Luz', receiptNum: 'EG0002', at: '2026-12-09T06:15:00.000Z' }], now: NOW }).counts.fixed, 1);
+    equal('un gasto de otra categoria NO lo corrige', R.receiptControl([rc(1), { id: 'g2', type: 'expense', amount: 90, concept: 'Agua', receiptNum: 'EG0003', created_at: '2026-12-09T06:20:00.000Z' }], { counter: 3, attempts: [{ id: 'gt', kind: 'intento', type: 'expense', amount: 90, concept: 'Luz', receiptNum: 'EG0002', at: '2026-12-09T06:15:00.000Z' }], now: NOW }).alert, 1);
+    equal('un intento de hace menos de 15 minutos todavia puede estar subiendo: no se avisa', R.receiptControl([rc(1)], { counter: 1, attempts: [{ id: 'subiendo', kind: 'intento', type: 'income', amount: 80, receiptNum: 'ZZ0002', at: new Date(NOW - 10 * 60000).toISOString() }], now: NOW }).alert, 0);
 }
 
 console.log(`\nResultado: ${passed} correctas, ${failures.length} fallas`);

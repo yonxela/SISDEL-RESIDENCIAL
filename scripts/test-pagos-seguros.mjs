@@ -118,6 +118,26 @@ async function run() {
         const kept = await page.evaluate(`JSON.parse(localStorage.getItem('sisdel_fin_no_guardados_${CONDO}') || '[]')`);
         record('queda anotado en este equipo y en la nube, sin la foto', kept.some((k) => k.id === expenseId && k.cause === 'sin-privilegio' && k.amount === 90 && !('receiptImg' in k)) && (await diag('sin-privilegio')).some((d) => d.net && d.net.id === expenseId), JSON.stringify(kept.slice(-2)));
 
+        console.log('\nY si lo intenta desde el formulario: no se registra y el numero de recibo NO se gasta (2026-12-10)');
+        const formTry = await oikos(`(async () => {
+            window.__alerts = [];
+            const before = parseInt((Store.get('settings') || {}).receiptCounter, 10) || 0;
+            const count = Store.getRaw('transactions').length;
+            openModal('modal-expense'); await new Promise((r) => setTimeout(r, 100));
+            document.getElementById('exp-amount').value = '91';
+            document.getElementById('exp-concept-input').value = 'Pago de energía eléctrica';
+            document.getElementById('exp-receipt-num').value = 'FAC-56';
+            handleTransactionSubmit({ preventDefault() {} }, 'expense');
+            await new Promise((r) => setTimeout(r, 400));
+            const res = { alerts: window.__alerts.slice(), before, after: parseInt((Store.get('settings') || {}).receiptCounter, 10) || 0, added: Store.getRaw('transactions').length - count, open: !document.getElementById('modal-expense').classList.contains('hidden-section') };
+            closeModal('modal-expense');
+            return res;
+        })()`);
+        record('dice que el gasto NO se registro, el privilegio que falta y que no se uso ningun numero de recibo', formTry.alerts.length === 1 && /^Este gasto NO se registró: /.test(formTry.alerts[0]) && formTry.alerts[0].includes(P.itemOf('finanzas.egresos_registrar').label) && /No se usó ningún número de recibo/.test(formTry.alerts[0]) && formTry.open, JSON.stringify(formTry));
+        equal('el contador de recibos no se movio y no quedo ningun movimiento', [formTry.after === formTry.before, formTry.added], [true, 0]);
+        await sleep(800);
+        equal('ni ventana roja ni intento anotado en la nube (no paso nada que corregir)', [(await lostBox()).open, (await condoRef.collection('finanzas_intentos').where('docNum', '==', 'FAC-56').get()).size], [false, 0]);
+
         console.log('\nSin conexion con la nube: PENDIENTE, sin comprobante, y el aviso fijo arriba');
         // La nube "no responde": se corta la red del navegador (el pago queda en el equipo) y despues vuelve
         await page.send('Network.enable');
@@ -221,6 +241,28 @@ async function run() {
         await triesRef.doc('rev_' + lostN).set({ id: 'rev_' + lostN, kind: 'revision', n: lostN, note: 'Se registro de nuevo con otro recibo', at: new Date().toISOString(), byId: 'u-admin', byName: 'Administradora de prueba', serverAt: new Date() });
         const reviewed = await oikos(`(async () => { receiptControlRefresh(); await loadReceiptNotes(true); paintReceiptControl(); paintReceiptAlert(); const c = ${readControl}; c.alertHidden = document.getElementById('dash-recibos').classList.contains('hidden'); c.alert = receiptControlNow().alert; closeModal('modal-recibos'); return c; })()`);
         record('ya revisado deja de avisar por ese recibo: queda la nota con quien lo reviso (y "Todo en orden" y el tablero sin aviso si era el unico)', reviewed.alert === alertBox.alert - 1 && reviewed.cards.length === reviewed.alert && !reviewed.cards.some((c) => c.includes('Recibo No. ' + lostN + ' ')) && reviewed.alertHidden === (reviewed.alert === 0) && (reviewed.alert > 0 || /Todo en orden/.test(reviewed.fine)) && reviewed.rows.some((t) => t.includes(String(lostN)) && /Revisado por Administradora de prueba: Se registro de nuevo con otro recibo/.test(t)), JSON.stringify([reviewed.alert, reviewed.fine, reviewed.alertHidden, reviewed.rows.filter((t) => t.includes(String(lostN)))]));
+
+        console.log('\nSe corrige solo: el numero se gasto en un intento y el mismo pago entro con otro recibo (2026-12-10)');
+        const fixRef = await oikos(`getNextReceiptNumber('Zeta Reintento')`);
+        const fixN = parseInt((/(\d{4,})$/.exec(String(fixRef)) || [])[1], 10);
+        await idle();
+        const tenAgo = new Date(Date.now() - 10 * 60000);
+        await triesRef.doc('reintento-1').set({ id: 'reintento-1', kind: 'intento', type: 'income', amount: 78, resiId: 'u-ana', receiptNum: String(fixRef), docNum: 'REINTENTO-1', concept: 'Pago que se volvio a registrar', date: tenAgo.toISOString(), at: tenAgo.toISOString(), byId: USER, byName: 'Cajera Medianoche', serverAt: tenAgo });
+        const redoId = 'reintento-ok-' + Date.now();
+        created.push(redoId);
+        const redoRef = await oikos(`(() => { const now = new Date().toISOString(); const txs = Store.get('transactions'); const ref = getNextReceiptNumber('Ana'); txs.push({ id: ${JSON.stringify(redoId)}, type: 'income', amount: 78, concept: 'Pago que se volvio a registrar', resiId: 'u-ana', date: now, receiptNum: ref, docNum: 'REINTENTO-1', docKey: 'REINTENTO1' }); Store.set('transactions', txs); return ref; })()`);
+        equal('el pago registrado de nuevo llega a la nube', await idle(), 'ok');
+        const fixedOut = await oikos(`(async () => {
+            await loadReceiptNotes(true); paintReceiptAlert();
+            const c = receiptControlNow();
+            openReceiptControl(); await loadReceiptNotes(true); paintReceiptControl();
+            const out = { missing: c.missing.map((m) => m.n), fixed: c.fixed.map((f) => [f.n, f.fix.tx.ref, f.fix.how]), green: (document.getElementById('rc-fixed') || {}).textContent || '', cards: [...document.querySelectorAll('#rc-missing > div:not(#rc-fixed)')].map((x) => x.textContent), rows: [...document.querySelectorAll('#rc-all tr')].map((tr) => tr.textContent), summary: [...document.querySelectorAll('#rc-summary > div')].map((x) => x.textContent), title: document.getElementById('dash-recibos-title').textContent };
+            closeModal('modal-recibos');
+            return out;
+        })()`);
+        record('el numero gastado NO sale como recibo sin movimiento ni en el aviso del tablero', fixN > 0 && !fixedOut.missing.includes(fixN) && !fixedOut.cards.some((x) => x.includes('Recibo No. ' + fixN + ' ')) && !fixedOut.title.includes(String(fixN)), JSON.stringify([fixRef, fixedOut.missing, fixedOut.title]));
+        record('sale en verde como corregido solo, con el recibo con que entro el mismo pago', fixedOut.fixed.some((f) => f[0] === fixN && f[1] === redoRef && f[2] === 'misma-boleta') && /Corregid/.test(fixedOut.green) && fixedOut.green.includes('No. ' + fixN + ' → registrado como ' + redoRef) && /No falta dinero/.test(fixedOut.green), JSON.stringify([fixedOut.fixed, fixedOut.green]));
+        record('la fila del numero dice "Corregido solo" y con que recibo entro; la cifra suma revisados y corregidos', fixedOut.rows.some((t) => t.includes(String(fixN)) && /Corregido solo/.test(t) && t.includes('El mismo pago se registró como ' + redoRef)) && fixedOut.summary.some((t) => /^Revisados o corregidos\d+$/.test(t)), JSON.stringify([fixedOut.rows.filter((t) => t.includes(String(fixN))), fixedOut.summary]));
 
         console.log('\n"Aplicado a": el Ingreso dice a que se aplicara el pago y avisa si el concepto nombra otro mes');
         // Una residente que debe dos cuotas (los dos meses anteriores): la cuenta se hace con esas cuotas a la vista

@@ -25,7 +25,7 @@
     <script src="./sisdel-recibo.js?v=20261209d"></script>
     <!-- SISDEL: calculos de los reportes (ingresos, egresos y saldo por mes) y su paso a Excel y WhatsApp con el modulo de
          reportes de SISDEL (reportes-export.js, el mismo del panel Reportes) -->
-    <script src="./sisdel-reportes.js?v=20261209e"></script>
+    <script src="./sisdel-reportes.js?v=20261210a"></script>
     <!-- SISDEL: bancos (que le toca a cada cuenta, libro y saldos) -->
     <script src="./sisdel-bancos.js?v=20261202a"></script>
     <script src="./sisdel-presupuesto.js?v=20261130a"></script>
@@ -9629,6 +9629,12 @@
             // SISDEL: con todo lo demas en orden, la boleta tampoco puede estar ya en la nube (otro equipo acaba de registrarla):
             // se pregunta y, si no esta, se vuelve a registrar (incomeDocCloudCheck)
             if (type === 'income' && incomeDocCloudCheck(document.getElementById('inc-receipt-num').value, () => handleTransactionSubmit(e, type, true))) return;
+            // SISDEL (2026-12-10): ANTES de darle numero de recibo se pregunta si la nube aceptara este movimiento. Si este
+            // usuario no puede registrarlo, no se guarda nada y el numero NO se gasta (antes el numero quedaba usado, el
+            // movimiento se descartaba despues y el Control de recibos mostraba un recibo "sin movimiento")
+            const probeAt = new Date().toISOString();
+            const blocked = sisdelCheckMovement({ id: 'prueba', type, amount: amt, date: payDate || probeAt, created_at: probeAt, concept: conceptVal, resiId: type === 'income' ? document.getElementById('inc-resident').value : undefined });
+            if (blocked) { alert((type === 'income' ? 'Este pago' : 'Este gasto') + ' NO se registró: ' + blocked.why + '\n\nNo se usó ningún número de recibo. Pida a la administración que le dé ese privilegio, o que lo registre otra persona.'); return; }
             History.push();
             let tx = { id: Date.now().toString(), date: payDate || new Date().toISOString(), type, amount: amt, concept: conceptVal };
             if (alloc) tx.alloc = alloc;
@@ -9689,6 +9695,13 @@
         // marcarlo como revisado con una nota (quien anula pagos). Las notas viven en window (el tablero se pinta al arrancar).
         function receiptNotesBridge() {
             try { const b = window.parent && window.parent !== window ? window.parent.sisdelIntentos : null; return b && typeof b.load === 'function' ? b : null; } catch (e) { return null; }
+        }
+        // ¿Podra guardarse este movimiento nuevo? null = si (o no se puede saber: OIKOS fuera de SISDEL); si no, { why }
+        function sisdelCheckMovement(tx) {
+            try {
+                const b = window.parent && window.parent !== window ? window.parent.sisdelSaved : null;
+                return b && typeof b.check === 'function' ? b.check(tx) : null;
+            } catch (e) { return null; }
         }
         function sisdelLogAttempt(tx) {
             try { const b = receiptNotesBridge(); if (b && typeof b.log === 'function') b.log(tx); } catch (e) { console.warn('Control de recibos: no se anoto el intento', e); }
@@ -9755,7 +9768,7 @@
             // Las cifras
             const k = control.counts, sum = document.getElementById('rc-summary');
             sum.textContent = '';
-            [['Recibos emitidos', k.issued, ''], ['Registrados', k.registered, ''], ['Anulados', k.annulled, ''], ['SIN MOVIMIENTO', k.missing + control.lostAttempts.length, k.missing + control.lostAttempts.length ? 'border-rose-500 text-rose-600 dark:text-rose-300' : ''], ['Ya revisados', k.reviewed, '']].forEach(([label, value, tone]) => {
+            [['Recibos emitidos', k.issued, ''], ['Registrados', k.registered, ''], ['Anulados', k.annulled, ''], ['SIN MOVIMIENTO', k.missing + control.lostAttempts.length, k.missing + control.lostAttempts.length ? 'border-rose-500 text-rose-600 dark:text-rose-300' : ''], ['Revisados o corregidos', k.reviewed + (k.fixed || 0), '']].forEach(([label, value, tone]) => {
                 const card = el('div', 'rounded-xl border p-3 ' + (tone || 'border-slate-200 dark:border-slate-700 dark:text-white'));
                 card.appendChild(el('p', 'text-[11px] font-semibold uppercase tracking-wider opacity-70', label));
                 card.appendChild(el('p', 'text-2xl font-extrabold', String(value)));
@@ -9784,17 +9797,30 @@
                 : m.before ? 'Se perdió después del recibo ' + sideLine(m.before) + ' (es el último número emitido).'
                 : m.after ? 'Se perdió antes del recibo ' + sideLine(m.after) + '.' : '';
             const MAX_CARDS = 40;
+            const HOW = { 'misma-boleta': 'misma boleta', 'boleta-parecida': 'boleta con el número cambiado', 'mismo-monto': 'mismo monto' };
+            const fixedLine = (f) => (f.n ? 'No. ' + f.n : 'Intento sin número') + ' → registrado como ' + f.fix.tx.ref + ' · ' + [f.fix.tx.type === 'expense' ? 'Gasto · ' + String(f.fix.tx.concept || '').slice(0, 50) : who(f.fix.tx.resiId), formatMoney(f.fix.tx.amount), when(f.fix.tx.at), HOW[f.fix.how] || ''].filter(Boolean).join(' · ');
             control.missing.slice(0, MAX_CARDS).forEach((m) => box.appendChild(card('Recibo No. ' + m.n + ' — SIN MOVIMIENTO', [attemptLine(m.attempt), betweenLine(m), 'Qué hacer: busque la boleta de ese momento, registre de nuevo el pago o el gasto y después márquelo como revisado.'], m.n)));
             if (control.missing.length > MAX_CARDS) box.appendChild(el('p', 'text-sm font-semibold text-rose-700 dark:text-rose-300', 'Y ' + (control.missing.length - MAX_CARDS) + ' números más sin movimiento: están en la lista de abajo (marque «Solo los que no están registrados»).'));
             control.lostAttempts.slice(0, MAX_CARDS).forEach((a) => box.appendChild(card('Registro que se intentó y NO quedó guardado' + (a.receiptNum ? ' (Ref. ' + a.receiptNum + ')' : ''), [attemptLine(a), 'Qué hacer: revise si ese pago o gasto se registró después con otro recibo; si no, regístrelo de nuevo.'], SisdelReportesOikos.receiptNumber(a.receiptNum))));
             if (!control.alert) box.appendChild(el('p', 'rounded-xl bg-emerald-50 dark:bg-emerald-950/30 text-emerald-800 dark:text-emerald-200 text-sm font-semibold p-4', k.issued ? 'Todo en orden: cada número de recibo tiene su movimiento guardado (o ya fue revisado).' : 'Todavía no hay recibos numerados.'));
+            // SISDEL (2026-12-10): lo que el sistema corrigio solo (un numero gastado en un intento cuyo pago entro con otro recibo).
+            // No es un error: se dice en verde, para que quede el rastro, y no pide nada
+            const fixedList = control.fixed || [];
+            if (fixedList.length) {
+                const c = el('div', 'rounded-xl border-l-4 border-emerald-500 bg-emerald-50 dark:bg-emerald-950/30 p-4');
+                c.id = 'rc-fixed';
+                c.appendChild(el('p', 'font-extrabold text-emerald-800 dark:text-emerald-200', fixedList.length === 1 ? 'Corregido solo: 1 número de recibo' : 'Corregidos solos: ' + fixedList.length + ' números de recibo'));
+                c.appendChild(el('p', 'text-sm text-slate-700 dark:text-slate-200 mt-1', 'El número se gastó en un intento que no se guardó, pero el mismo pago o gasto quedó registrado con otro recibo. No falta dinero y no hay que hacer nada.'));
+                fixedList.slice(0, MAX_CARDS).forEach((f) => c.appendChild(el('p', 'text-sm text-slate-700 dark:text-slate-200 mt-1', fixedLine(f))));
+                box.appendChild(c);
+            }
             // Todos los recibos, del mas nuevo al mas viejo
             const only = document.getElementById('rc-only').checked;
             const rows = control.rows.filter((r) => !only || r.state !== 'registrado').slice().reverse();
             const limit = window.sisdelReceiptLimit || 200;
             const body = document.getElementById('rc-all');
             body.textContent = '';
-            const STATE = { registrado: ['Registrado', 'text-emerald-600 dark:text-emerald-400'], anulado: ['Anulado', 'text-slate-500'], falta: ['SIN MOVIMIENTO', 'text-rose-600 dark:text-rose-300 font-extrabold'], revisado: ['Revisado', 'text-amber-600 dark:text-amber-300'], salto: ['Salto de numeración', 'text-slate-400'] };
+            const STATE = { registrado: ['Registrado', 'text-emerald-600 dark:text-emerald-400'], anulado: ['Anulado', 'text-slate-500'], falta: ['SIN MOVIMIENTO', 'text-rose-600 dark:text-rose-300 font-extrabold'], revisado: ['Revisado', 'text-amber-600 dark:text-amber-300'], corregido: ['Corregido solo', 'text-emerald-600 dark:text-emerald-400'], salto: ['Salto de numeración', 'text-slate-400'] };
             rows.slice(0, limit).forEach((r) => {
                 const tr = el('tr', 'border-b border-slate-100 dark:border-slate-700/60 dark:text-slate-200' + (r.state === 'falta' ? ' bg-rose-50 dark:bg-rose-950/30' : ''));
                 if (r.state === 'salto') {
@@ -9809,10 +9835,13 @@
                 tr.appendChild(el('td', 'py-1.5 pr-3 font-mono', String(r.n)));
                 tr.appendChild(el('td', 'py-1.5 pr-3 font-mono', r.tx ? r.tx.ref : (r.attempt && r.attempt.receiptNum) || '—'));
                 tr.appendChild(el('td', 'py-1.5 pr-3 whitespace-nowrap', t ? when(t.at) : ''));
-                tr.appendChild(el('td', 'py-1.5 pr-3', r.review ? 'Revisado' + (r.review.byName ? ' por ' + r.review.byName : '') + ': ' + String(r.review.note || '') : t ? (t.type === 'expense' ? 'Gasto · ' + String(t.concept || '').slice(0, 60) : who(t.resiId)) : ''));
+                tr.appendChild(el('td', 'py-1.5 pr-3', r.review ? 'Revisado' + (r.review.byName ? ' por ' + r.review.byName : '') + ': ' + String(r.review.note || '')
+                    : r.fix ? 'El mismo pago se registró como ' + r.fix.tx.ref + ' (' + [r.fix.tx.type === 'expense' ? 'gasto' : who(r.fix.tx.resiId), when(r.fix.tx.at)].filter(Boolean).join(', ') + ')'
+                    : t ? (t.type === 'expense' ? 'Gasto · ' + String(t.concept || '').slice(0, 60) : who(t.resiId)) : ''));
                 tr.appendChild(el('td', 'py-1.5 pr-3 text-right whitespace-nowrap', t ? formatMoney(t.amount) : ''));
                 tr.appendChild(el('td', 'py-1.5 whitespace-nowrap ' + STATE[r.state][1], STATE[r.state][0] + (r.count > 1 ? ' (' + r.count + ' con este número)' : '')));
-                if (r.tx) { tr.classList.add('cursor-pointer', 'hover:bg-slate-50', 'dark:hover:bg-slate-700/40'); tr.dataset.id = r.tx.id; tr.addEventListener('click', () => openTxDetail(r.tx.id)); }
+                const openId = r.tx ? r.tx.id : r.fix ? r.fix.tx.id : null;
+                if (openId) { tr.classList.add('cursor-pointer', 'hover:bg-slate-50', 'dark:hover:bg-slate-700/40'); tr.dataset.id = openId; tr.addEventListener('click', () => openTxDetail(openId)); }
                 body.appendChild(tr);
             });
             if (!rows.length) { const tr = el('tr'); const td = el('td', 'py-4 text-center text-slate-400', only ? 'Todos los recibos están registrados.' : 'Todavía no hay recibos numerados.'); td.colSpan = 6; tr.appendChild(td); body.appendChild(tr); }

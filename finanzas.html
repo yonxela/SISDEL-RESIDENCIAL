@@ -244,16 +244,16 @@
     <script src="https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/12.19.0/firebase-functions-compat.js"></script>
     <script src="firebase-client.js?v=20260929"></script>
-    <script src="privilegios.js?v=20261209b"></script>
-    <script src="sisdel-core.js?v=20261209b"></script>
+    <script src="privilegios.js?v=20261210a"></script>
+    <script src="sisdel-core.js?v=20261210a"></script>
     <script src="vecino-config.js?v=20261202a"></script>
     <script src="finanzas-datos.js?v=20261112a"></script>
-    <script src="finanzas-sync.js?v=20261210a"></script>
-    <script src="finanzas-bloqueo.js?v=20261210a"></script>
+    <script src="finanzas-sync.js?v=20261210b"></script>
+    <script src="finanzas-bloqueo.js?v=20261210b"></script>
     <script src="finanzas-bancos.js?v=20261202a"></script>
     <script src="finanzas/sisdel-presupuesto.js?v=20261130a"></script>
     <script src="finanzas-presupuesto.js?v=20261130a"></script>
-    <script src="finanzas-chats.js?v=20261203b"></script>
+    <script src="finanzas-chats.js?v=20261210a"></script>
     <!-- El documento de la SAT (FEL con Digifact) desde un pago: el puente y el PDF propio (la misma version que en facturar.html) -->
     <script src="factura-pdf.js?v=20261204c"></script>
     <script src="finanzas-fel.js?v=20261209a"></script>
@@ -656,7 +656,8 @@
             window.sisdelChats = null;
             if (SISDEL.can('finanzas.whatsapp_chat') && typeof SisdelFinanzasChats !== 'undefined') {
                 try {
-                    window.sisdelChats = SisdelFinanzasChats.start(condoId);
+                    // Quien mira (lo que borro "solo para mi" no lo ve) y si puede borrar un mensaje para todos (lo exige el servidor)
+                    window.sisdelChats = SisdelFinanzasChats.start(condoId, { uid: (window.sisdelWho || {}).id || '', canDeleteAll: SISDEL.can('finanzas.whatsapp_chat_borrar') });
                 } catch (error) {
                     console.error('Sistema Financiero: no se pudieron abrir los chats de WhatsApp', error);
                 }

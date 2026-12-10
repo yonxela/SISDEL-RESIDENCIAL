@@ -8,13 +8,18 @@
    ficha del residente, nunca uno que mande el navegador.
    Busqueda (2026-12-03): lee los mensajes de todos los chats la primera vez que se busca y los guarda en la memoria de la pagina
    (solo vuelve a leer los chats que cambiaron); searchMessages y snippet son la logica pura de la busqueda.
+   Borrar (2026-12-10): un mensaje enviado se borra "solo para mi" (hiddenFor.{mi id}) o "para todos" (deleted); lo hace el
+   servidor (deleteChatMessage) y nada se borra de la base: hiddenBy dice si un mensaje esta borrado para quien mira.
+   errorInfo dice en claro por que WhatsApp no entrego un mensaje (Meta responde en ingles y con un codigo).
    ═══════════════════════════════════════════════════════════════ */
 
 const SisdelFinanzasChats = (() => {
     const MAX_CHATS = 1000;
     const MAX_MESSAGES = 400;
 
-    function start(condoId) {
+    // opts: { uid: quien mira (para lo que borro "solo para mi"), canDeleteAll: puede borrar para todos (finanzas.whatsapp_chat_borrar) }
+    function start(condoId, opts) {
+        const me = { uid: String((opts && opts.uid) || ''), canDeleteAll: !!(opts && opts.canDeleteAll) };
         const fb = window.sisdelFirebase;
         const chatsCol = fb.db.collection('condominios').doc(condoId).collection('whatsapp_chats');
         const state = { chats: [], unread: 0, ready: false, error: null };
@@ -51,6 +56,9 @@ const SisdelFinanzasChats = (() => {
         const loadHistory = (chatId) => call('loadChatHistory', { chatId: String(chatId) });
         // La imagen o el archivo de un mensaje: { ok, mime, fileName, data (base64) } o { ok, url } o { ok: false, error }
         const loadMedia = (chatId, messageId) => call('loadChatMedia', { chatId: String(chatId), messageId: String(messageId) });
+        // Borrar un mensaje enviado: scope 'yo' (deja de verse solo para quien lo borra) o 'todos' (para toda la oficina y, donde
+        // WhatsApp lo permite, del telefono del vecino). restore: true lo vuelve a mostrar. Devuelve { ok, scope, changed, phone }
+        const deleteMessage = (chatId, messageId, scope, restore) => call('deleteChatMessage', { chatId: String(chatId), messageId: String(messageId), scope: String(scope || ''), restore: !!restore });
 
         // ── Busqueda en los mensajes (pedido del usuario el 2026-12-03: "busqueda de palabra o frase en cualquier mensaje recibido o
         // enviado, nombres de vecinos o numeros de telefono") ──
@@ -100,8 +108,12 @@ const SisdelFinanzasChats = (() => {
             available: true,
             state,
             subscribe(cb) { listeners.add(cb); cb(state); return () => listeners.delete(cb); },
-            watchMessages, send, markRead, loadHistory, loadMedia,
-            messageIndex, loadMessageIndex, searchMessages, snippet, messageText,
+            watchMessages, send, markRead, loadHistory, loadMedia, deleteMessage,
+            uid: me.uid, canDeleteAll: me.canDeleteAll,
+            hiddenBy: (m) => hiddenBy(m, me.uid), errorInfo,
+            messageIndex, loadMessageIndex, snippet, messageText,
+            // La busqueda no trae lo que este usuario ya no ve (borrado para todos o solo para el)
+            searchMessages: (entries, text, B) => searchMessages(entries, text, B, { uid: me.uid }),
             stop() { try { stopList(); } catch (e) { /* ya detenido */ } listeners.clear(); }
         };
     }
@@ -115,17 +127,79 @@ const SisdelFinanzasChats = (() => {
         const extra = [msg.fromMe && msg.template && msg.aviso ? msg.body : '', msg.fileName].filter(Boolean).join(' ');
         return { shown: String(shown || ''), extra: String(extra || '') };
     }
+    // ── Borrados (2026-12-10) ── '' si el mensaje se ve; 'todos' si se borro para todos; 'yo' si lo borro solo quien mira
+    function hiddenBy(m, uid) {
+        const msg = m || {};
+        if (msg.deleted) return 'todos';
+        return uid && msg.hiddenFor && typeof msg.hiddenFor === 'object' && msg.hiddenFor[uid] ? 'yo' : '';
+    }
+
+    // ── Por que no llego un mensaje, en claro (pedido del usuario el 2026-12-10: "quiero saber por que no sale el mensaje") ──
+    // Meta responde en ingles y con un codigo (su lista oficial de codigos de error). errorInfo(m) devuelve null si el mensaje no fallo o
+    // { code (o 0), text (el motivo en espanol), detail (lo que dijo WhatsApp, para soporte), known (si se reconocio el motivo) }.
+    const META_ERRORS = {
+        131049: 'Meta no lo entregó. Fuera de las 24 horas del vecino, lo escrito sale como un mensaje oficial de tipo «Marketing», y Meta no entrega ese tipo a los números de Estados Unidos (+1) ni a quien ya recibió muchas promociones. No es un bloqueo del número del condominio.',
+        131026: 'No se pudo entregar: ese número no tiene WhatsApp, no ha aceptado los términos nuevos de WhatsApp o usa una versión muy antigua. Revise el teléfono en la ficha del residente.',
+        131047: 'Pasaron más de 24 horas desde el último mensaje del vecino: solo se le puede escribir con un mensaje oficial (plantilla).',
+        131050: 'El vecino pidió en su WhatsApp no recibir mensajes de promoción de este número.',
+        131048: 'Meta limitó por un rato los envíos de este número (muchos mensajes seguidos). Intente más tarde.',
+        131056: 'Se enviaron demasiados mensajes seguidos a este mismo número. Espere unos minutos y vuelva a enviarlo.',
+        130429: 'Se enviaron demasiados mensajes a la vez. Espere un momento y vuelva a enviarlo.',
+        130472: 'Meta no lo entregó: ese número está en una prueba de Meta que limita los mensajes de promoción.',
+        131042: 'Meta no lo envió por un problema con el método de pago de la cuenta de WhatsApp del sistema.',
+        131031: 'La cuenta de WhatsApp del sistema está restringida por Meta.',
+        131045: 'El número de WhatsApp del sistema no está bien registrado en Meta.',
+        133010: 'El número de WhatsApp del sistema no está registrado en Meta.',
+        131057: 'La cuenta de WhatsApp del sistema está en mantenimiento. Intente más tarde.',
+        131051: 'WhatsApp no acepta ese tipo de mensaje.',
+        131053: 'WhatsApp no pudo subir el archivo. Pruebe con otro formato o con un archivo más liviano.',
+        132000: 'El mensaje oficial (plantilla) no coincide con el aprobado por Meta.',
+        132001: 'El mensaje oficial (plantilla) no está aprobado por Meta en ese idioma.',
+        132015: 'Meta pausó el mensaje oficial (plantilla) por baja calidad.',
+        132016: 'Meta desactivó el mensaje oficial (plantilla) por baja calidad.',
+        131000: 'WhatsApp tuvo un error y no lo envió. Vuelva a enviarlo.'
+    };
+    // El codigo: el que guardo el servidor, el de "Meta (131026): ..." (un rechazo al enviar) o el que se reconoce por su texto
+    function errorCodeOf(m) {
+        const direct = Number(m && m.errorCode);
+        if (Number.isInteger(direct) && direct > 0) return direct;
+        const raw = String((m && m.error) || '');
+        const inText = raw.match(/^Meta \((\d{3,7})\)/);
+        if (inText) return Number(inText[1]);
+        if (/healthy ecosystem engagement/i.test(raw)) return 131049;
+        if (/^Message undeliverable/i.test(raw)) return 131026;
+        if (/^Re-engagement message/i.test(raw)) return 131047;
+        return 0;
+    }
+    function errorInfo(m) {
+        const msg = m || {};
+        if (msg.ack !== 'failed') return null;
+        const detail = String(msg.error || '');
+        const code = errorCodeOf(msg);
+        const known = Object.prototype.hasOwnProperty.call(META_ERRORS, code);
+        let text = known ? META_ERRORS[code] : (detail || 'WhatsApp no lo aceptó.');
+        if (code === 131049) {
+            const retry = msg.retry || null;
+            text += retry && retry.status === 'fallo'
+                ? ' Se intentó reenviar como aviso general y tampoco salió' + (retry.sendError ? ' (' + retry.sendError + ')' : '') + '.'
+                : ' Vuelva a escribirlo: ahora el sistema lo envía como aviso general, que sí llega.';
+        }
+        return { code, text, detail: known ? detail + (code ? ' (código ' + code + ')' : '') : '', known };
+    }
+
     // Los mensajes que coinciden con lo escrito (palabras en cualquier orden, cada una el principio de una palabra del mensaje; si
     // ninguno coincide asi, la parte escrita en cualquier lugar, desde 3 letras). Primero los que traen la FRASE tal cual (dos o mas
     // palabras seguidas), despues el resto; dentro de cada grupo, del mas nuevo al mas viejo. Menos de 2 letras o cifras: nada.
     // entries: [{ chat, messages }] -> { results: [{ chat, message, shown, extra, phrase }], tokens }
-    function searchMessages(entries, text, B) {
+    // opts.uid: quien busca (no salen los mensajes borrados para todos ni los que esa persona borro solo para ella)
+    function searchMessages(entries, text, B, opts) {
         const q = B.query(text);
         const joined = q.tokens.join(' ');
         if (joined.replace(/ /g, '').length < 2) return { results: [], tokens: q.tokens };
+        const uid = String((opts && opts.uid) || '');
         const all = [];
         (entries || []).forEach((e) => (e && e.messages || []).forEach((m) => {
-            if (!m || m.duplicateOf || m.placeholder) return;
+            if (!m || m.duplicateOf || m.placeholder || hiddenBy(m, uid)) return;
             const t = messageText(m);
             if (t.shown || t.extra) all.push({ chat: e.chat, message: m, shown: t.shown, extra: t.extra });
         }));
@@ -154,7 +228,7 @@ const SisdelFinanzasChats = (() => {
         return `${start > 0 ? '…' : ''}${src.slice(start, end).trim()}${end < src.length ? '…' : ''}`;
     }
 
-    return { start, searchMessages, snippet, messageText };
+    return { start, searchMessages, snippet, messageText, hiddenBy, errorInfo, errorCodeOf, META_ERRORS };
 })();
 
 if (typeof module !== 'undefined' && module.exports) module.exports = SisdelFinanzasChats;

@@ -201,7 +201,9 @@ function parseMeta(body, nowIso) {
             const e = Array.isArray(st.errors) && st.errors[0] ? st.errors[0] : null;
             events.push({
                 kind: 'ack', channel: 'meta', id: text(st.id, 300), phone: normalizePhone(st.recipient_id), fromMe: true, ack: META_ACK[st.status],
-                at: isoOf(st.timestamp, nowIso), error: e ? text(e.title || e.message || `error ${e.code}`, 200) : ''
+                at: isoOf(st.timestamp, nowIso), error: e ? text(e.title || e.message || `error ${e.code}`, 200) : '',
+                // El codigo de Meta (131049, 131026...): con el, OIKOS dice el motivo en claro y el servidor sabe si vale reenviar
+                errorCode: e && Number.isInteger(Number(e.code)) && Number(e.code) > 0 ? Number(e.code) : null
             });
         });
     }));
@@ -335,28 +337,31 @@ async function saveAck({ db, chatRef, people, ev, nowIso, allowPlaceholder = tru
         if (!prev && !allowPlaceholder) return { updated: false, missing: true };
         if (prev && !ackImproves(prev.ack, ev.ack)) return { updated: false };
         tx.set(ref, prev
-            ? { ack: ev.ack, ackAt: nowIso, updatedAt: nowIso, ...(ev.ack === 'failed' && ev.error ? { error: ev.error } : {}) }
+            ? { ack: ev.ack, ackAt: nowIso, updatedAt: nowIso, ...(ev.ack === 'failed' && ev.error ? { error: ev.error } : {}), ...(ev.ack === 'failed' && ev.errorCode ? { errorCode: ev.errorCode } : {}) }
             : { waId: ev.id, fromMe: !!ev.fromMe, type: 'chat', body: '', at: nowIso, receivedAt: nowIso, ack: ev.ack, ackAt: nowIso, placeholder: true, source: 'whatsapp', updatedAt: nowIso }, { merge: true });
         if (!chat.exists) tx.set(chatRef, { phone: ev.phone, ...people, createdAt: nowIso, unread: 0, updatedAt: nowIso }, { merge: true });
         else if (chat.data().lastMessage && chat.data().lastMessage.id === ev.id) tx.set(chatRef, { lastMessage: { ...chat.data().lastMessage, ack: ev.ack }, updatedAt: nowIso }, { merge: true });
-        return { updated: true };
+        return { updated: true, id: ref.id, existed: !!prev };
     });
 }
 
 // ── Un aviso del webhook: lo guarda en el chat de cada condominio donde vive ese telefono ──
-async function handleWebhook({ db, body, now = () => new Date() }) {
+// whatsapp (opcional): el proveedor, para reenviar con el aviso general lo que Meta no entrego con la plantilla corta
+async function handleWebhook({ db, body, whatsapp = null, now = () => new Date() }) {
     const nowIso = now().toISOString();
     const events = isMeta(body) ? parseMeta(body, nowIso) : [parseWebhook(body, nowIso)];
     let handled = 0;
+    let retried = 0;
     const condos = [];
     for (const ev of events) {
-        const r = await handleEvent({ db, ev, nowIso, now });
+        const r = await handleEvent({ db, ev, nowIso, now, whatsapp });
         handled += r.handled;
+        retried += r.retried || 0;
         condos.push(...(r.condos || []));
     }
-    return { handled, kind: events.length === 1 ? events[0].kind : 'varios', condos, events: events.length };
+    return { handled, kind: events.length === 1 ? events[0].kind : 'varios', condos, events: events.length, retried };
 }
-async function handleEvent({ db, ev, nowIso, now }) {
+async function handleEvent({ db, ev, nowIso, now, whatsapp = null }) {
     if (ev.kind === 'ignore' || !ev.phone) return { handled: 0, kind: ev.kind, reason: ev.phone ? ev.type : 'sin telefono' };
     const matches = await matchesFor(db, ev.phone, now().getTime());
     const byCondo = new Map();
@@ -365,11 +370,19 @@ async function handleEvent({ db, ev, nowIso, now }) {
         ? Array.from(byCondo.entries()).map(([condoId, list]) => ({ chatRef: db.doc(`condominios/${condoId}/whatsapp_chats/${ev.phone}`), people: chatPeople(list), condoId }))
         : [{ chatRef: db.doc(`whatsapp_sin_asignar/${ev.phone}`), people: { residentIds: [], names: [], units: [], roles: [] }, condoId: null }];
     let found = false;
+    let retried = 0;
     for (const t of targets) {
         if (ev.kind === 'ack') {
             // Por Meta no llega el mensaje que sale (solo sus palomitas): no se deja borrador
             const r = await saveAck({ db, chatRef: t.chatRef, people: t.people, ev, nowIso, allowPlaceholder: ev.channel !== 'meta' });
             if (!r.missing) found = true;
+            // Meta no entrego la plantilla corta del chat (es de tipo Marketing): se reenvia sola con el aviso general, que si llega
+            if (r.updated && r.existed && t.condoId && ev.channel === 'meta' && ev.ack === 'failed' && ev.errorCode === MARKETING_BLOCK) {
+                try {
+                    const again = await retryAsGeneral({ db, whatsapp, condoId: t.condoId, chatRef: t.chatRef, msgId: r.id, phone: ev.phone, errorCode: ev.errorCode, now });
+                    if (again.retried) retried++;
+                } catch (e) { /* el mensaje queda como no entregado, con su motivo */ }
+            }
         } else {
             await saveMessage({ db, chatRef: t.chatRef, people: t.people, ev, nowIso });
             found = true;
@@ -385,7 +398,65 @@ async function handleEvent({ db, ev, nowIso, now }) {
         });
         return { handled: 0, kind: 'ack', condos: [], estado: true };
     }
-    return { handled: targets.length, kind: ev.kind, condos: targets.map((t) => t.condoId) };
+    return { handled: targets.length, kind: ev.kind, condos: targets.map((t) => t.condoId), retried };
+}
+
+// ── Meta no entrego la plantilla corta del chat (pedido del usuario el 2026-12-10: "quiero saber por que no sale el mensaje") ──
+// Fuera de las 24 horas del vecino, lo escrito en el chat sale dentro de la plantilla corta (mensaje_chat), que Meta solo aprobo como
+// MARKETING. Meta no entrega plantillas de Marketing a numeros de Estados Unidos (+1) ni a quien ya recibio muchas promociones: las
+// ACEPTA y despues avisa el fallo 131049 ("This message was not delivered to maintain healthy ecosystem engagement"). El aviso general
+// (aviso_general, de Utilidad) si llega. Por eso: (1) al llegar ese fallo, el mensaje se reenvia UNA vez con el aviso general, en el
+// mismo mensaje del chat (retry dice lo que paso); (2) el chat recuerda 30 dias que a ese telefono no le llega la corta
+// (marketingBlockedAt) y los siguientes salen de una vez con la general; (3) a un numero +1 va siempre la general.
+const MARKETING_BLOCK = 131049;
+const MARKETING_BLOCK_MS = 30 * 24 * 60 * 60 * 1000;
+const RETRY_MAX_AGE_MS = 6 * 60 * 60 * 1000;     // un fallo que llega muy tarde ya no se reenvia (el aviso perdio su momento)
+// +1 y diez cifras: Estados Unidos, Canada y el Caribe (no se distingue el pais por el codigo de area: a todos, la general)
+const isNanp = (phone) => /^1[2-9]\d{9}$/.test(String(phone || ''));
+function marketingBlocked(chatData, phone, nowMs) {
+    if (isNanp(phone)) return true;
+    const at = Date.parse((chatData && chatData.marketingBlockedAt) || '');
+    return Number.isFinite(at) && nowMs - at < MARKETING_BLOCK_MS;
+}
+async function retryAsGeneral({ db, whatsapp, condoId, chatRef, msgId, phone, errorCode, now = () => new Date() }) {
+    const ref = chatRef.collection('wa_mensajes').doc(msgId);
+    const nowIso = now().toISOString();
+    await chatRef.set({ marketingBlockedAt: nowIso }, { merge: true });
+    if (!whatsapp || typeof whatsapp.chatTemplate !== 'function') return { retried: false, reason: 'sin-proveedor' };
+    // Un solo reintento por mensaje: se aparta dentro de una transaccion (Meta puede repetir el mismo aviso)
+    const claimed = await db.runTransaction(async (tx) => {
+        const snap = await tx.get(ref);
+        const m = snap.exists ? snap.data() : null;
+        if (!m || m.retry || m.deleted || m.ack !== 'failed' || m.source !== 'sisdel' || m.channel !== 'meta' || !m.template || !m.aviso || m.fileStored) return null;
+        if (now().getTime() - Date.parse(m.at || 0) > RETRY_MAX_AGE_MS) return null;
+        tx.set(ref, { retry: { status: 'enviando', at: nowIso, from: m.template, waId: m.waId || null, error: text(m.error, 200), errorCode } }, { merge: true });
+        return m;
+    });
+    if (!claimed) return { retried: false, reason: 'no-aplica' };
+    const giveUp = async (why) => { await ref.set({ retry: { status: 'fallo', sendError: text(why, 200) }, updatedAt: now().toISOString() }, { merge: true }); return { retried: false, reason: why }; };
+    const config = await whatsapp.loadConfig();
+    if (!config || !whatsapp.canChat(config)) return giveUp('El WhatsApp del condominio no está conectado');
+    const [chat, condo] = await Promise.all([chatRef.get(), db.doc(`condominios/${condoId}`).get()]);
+    const names = (chat.exists && chat.data().names) || [];
+    const built = whatsapp.chatTemplate(config, { nombre: names[0] || 'vecino', condominio: condo.exists ? String(condo.data().name || '') : '', aviso: String(claimed.aviso).replace(/[\s.]+$/, '') || String(claimed.aviso) });
+    const general = built && built.fallback ? built.fallback : null;
+    if (!general || !general.tpl || general.tpl.name === claimed.template) return giveUp('No hay otra plantilla aprobada con que reenviarlo');
+    let result = null;
+    try { result = await whatsapp.sendChat(config, phone, claimed.aviso, msgId, 'meta', general, null); } catch (e) { result = { ok: false, error: e && e.message ? e.message : 'error' }; }
+    if (!result || !result.ok) return giveUp((result && result.error) || 'WhatsApp no lo aceptó');
+    const newId = text(result.id, 300);
+    const doneIso = now().toISOString();
+    await db.runTransaction(async (tx) => {
+        const c = await tx.get(chatRef);
+        tx.set(ref, {
+            body: general.text, template: general.tpl.name, matchKey: matchKeyOf(phone, general.text), waId: newId || null, providerId: newId,
+            ack: 'pending', error: '', errorCode: null, retry: { status: 'reenviado', to: general.tpl.name, doneAt: doneIso }, updatedAt: doneIso
+        }, { merge: true });
+        const last = c.exists ? c.data().lastMessage : null;
+        if (last && claimed.waId && last.id === claimed.waId) tx.set(chatRef, { lastMessage: { ...last, id: newId, ack: 'pending', text: text(general.text, 160) }, updatedAt: doneIso }, { merge: true });
+    });
+    try { await metaTope.note(db, phone, { condominioId: condoId, source: 'chat', nowMs: now().getTime() }); } catch (e) { /* no importa */ }
+    return { retried: true, id: newId, template: general.tpl.name };
 }
 
 // ── Enviar un mensaje desde OIKOS ──
@@ -447,6 +518,9 @@ async function sendMessage({ db, whatsapp, condominioId, caller, data, now = () 
             if (!template) throw fail('failed-precondition', 'Con el WhatsApp oficial solo se le puede escribir libremente a un residente hasta 24 horas después de su último mensaje. Para escribirle ahora use un aviso con plantilla (Recordatorios); cuando él responda, se le contesta aquí.');
         }
     }
+    // A este telefono Meta no le entrega la plantilla corta (es de tipo Marketing: un numero +1, o ya fallo hace poco con el 131049):
+    // va de una vez el aviso general, que si llega (ver retryAsGeneral)
+    if (template && template.fallback && marketingBlocked(chatData, phone, now().getTime())) template = template.fallback;
     // Lo que le llega al residente: con plantilla, el aviso ya lleno
     const shown = template ? template.text : body;
 
@@ -538,6 +612,89 @@ async function markRead({ db, condominioId, caller, data, now = () => new Date()
     return { ok: true, changed: true };
 }
 
+// ── Borrar un mensaje ENVIADO (pedido del usuario el 2026-12-10: "agregar opcion de borrar los mensajes enviados para todos o solo
+// para usuario") ──
+// Como en WhatsApp, dos alcances; NADA se borra de la base (el mensaje queda con quien lo borro y cuando, y se puede restaurar):
+//   'yo'    : deja de verse solo para quien lo borra (hiddenFor.{su id}); los demas usuarios de la oficina lo siguen viendo.
+//   'todos' : deja de verse en el chat para todos los usuarios de la oficina (deleted) y, en el telefono del vecino:
+//             - un mensaje que no se envio (fallido) nunca le llego: no hay nada que retirar ('no-llego');
+//             - uno que salio por UltraMsg se retira de su WhatsApp ("Se elimino este mensaje") si UltraMsg lo acepta ('retirado');
+//             - uno que salio por el WhatsApp OFICIAL de Meta se queda en su telefono ('queda'): la Cloud API de Meta no tiene como
+//               retirar un mensaje ya enviado (su referencia solo documenta enviar). La pantalla lo dice ANTES de borrar.
+// data: { chatId, messageId, scope: 'yo' | 'todos', restore? }. canDeleteAll: el privilegio finanzas.whatsapp_chat_borrar.
+const DELETE_LOG_MAX = 10;
+const isVisible = (m) => !!m && !m.deleted && !m.duplicateOf && !m.placeholder;
+async function deleteMessage({ db, whatsapp, condominioId, caller, data, canDeleteAll = false, now = () => new Date() }) {
+    const phone = normalizePhone(data && data.chatId);
+    const msgId = String((data && data.messageId) || '');
+    const scope = String((data && data.scope) || '');
+    const restore = !!(data && data.restore);
+    if (!phone || !msgId || msgId.includes('/') || msgId.length > 300) throw fail('invalid-argument', 'Mensaje inválido.');
+    if (scope !== 'yo' && scope !== 'todos') throw fail('invalid-argument', 'Elija si se borra solo para usted o para todos.');
+    if (!caller || !caller.id) throw fail('permission-denied', 'Sesión requerida.');
+    if (scope === 'todos' && !canDeleteAll) throw fail('permission-denied', 'Su usuario no puede borrar mensajes para todos. Pida ese privilegio al administrador.');
+    const chatRef = db.doc(`condominios/${condominioId}/whatsapp_chats/${phone}`);
+    const msgs = chatRef.collection('wa_mensajes');
+    const ref = msgs.doc(msgId);
+    const first = await ref.get();
+    if (!first.exists) throw fail('not-found', 'Ese mensaje no es de este condominio.');
+    if (!first.data().fromMe) throw fail('failed-precondition', 'Solo se pueden borrar los mensajes enviados.');
+    const who = { id: String(caller.id), name: text(caller.name, 100) };
+
+    if (scope === 'yo') {
+        const nowIso = now().toISOString();
+        const changed = await db.runTransaction(async (tx) => {
+            const snap = await tx.get(ref);
+            const m = snap.data() || {};
+            const hidden = { ...(m.hiddenFor && typeof m.hiddenFor === 'object' ? m.hiddenFor : {}) };
+            if (restore ? !hidden[who.id] : !!hidden[who.id]) return false;
+            if (restore) delete hidden[who.id]; else hidden[who.id] = { at: nowIso, name: who.name };
+            tx.update(ref, { hiddenFor: hidden, updatedAt: nowIso });
+            tx.set(chatRef, { updatedAt: nowIso }, { merge: true });
+            return true;
+        });
+        return { ok: true, scope, restored: restore, changed };
+    }
+
+    // Para todos. Primero, lo que se puede hacer en el telefono del vecino (fuera de la transaccion: llama al proveedor)
+    const m0 = first.data();
+    let onPhone = '';
+    let phoneError = '';
+    if (!restore && !m0.deleted) {
+        if (m0.ack === 'failed') onPhone = 'no-llego';
+        else if (m0.revokedAt) onPhone = 'retirado';
+        else if ((m0.channel || '') === 'meta' || /^wamid\./.test(String(m0.waId || ''))) onPhone = 'queda';
+        else if (m0.waId && whatsapp && typeof whatsapp.revokeMessage === 'function') {
+            let r = null;
+            try { const config = await whatsapp.loadConfig(); r = config ? await whatsapp.revokeMessage(config, String(m0.waId)) : { ok: false, error: 'El WhatsApp del condominio no está conectado' }; } catch (e) { r = { ok: false, error: e && e.message ? e.message : 'error' }; }
+            onPhone = r && r.ok ? 'retirado' : 'queda';
+            if (!r || !r.ok) phoneError = text((r && r.error) || 'WhatsApp no lo retiró', 200);
+        } else onPhone = 'queda';
+    }
+    const nowIso = now().toISOString();
+    const out = await db.runTransaction(async (tx) => {
+        const [snap, chat, recent] = await Promise.all([tx.get(ref), tx.get(chatRef), tx.get(msgs.orderBy('at', 'desc').limit(25))]);
+        const m = snap.data() || {};
+        if (restore ? !m.deleted : !!m.deleted) return { changed: false, deleted: m.deleted || null };
+        const log = (Array.isArray(m.deletedLog) ? m.deletedLog : []).slice(-(DELETE_LOG_MAX - 1));
+        const deleted = restore ? null : { at: nowIso, byId: who.id, byName: who.name, phone: onPhone, ...(phoneError ? { phoneError } : {}) };
+        const change = restore
+            ? { deleted: null, deletedLog: [...log, { ...m.deleted, restoredAt: nowIso, restoredById: who.id, restoredByName: who.name }], updatedAt: nowIso }
+            : { deleted, updatedAt: nowIso, ...(onPhone === 'retirado' && !m.revokedAt ? { revokedAt: nowIso } : {}) };
+        tx.update(ref, change);
+        // La lista de chats muestra el ultimo mensaje que se ve (no uno borrado para todos)
+        const after = recent.docs.map((d) => (d.id === ref.id ? { ...d.data(), ...change } : d.data()));
+        const top = after.find(isVisible) || null;
+        const old = chat.exists ? chat.data() : {};
+        tx.set(chatRef, {
+            updatedAt: nowIso,
+            ...(top ? { lastAt: top.at || old.lastAt || nowIso, lastMessage: lastOf(top) } : { lastMessage: { id: '', text: '', fromMe: true, type: 'chat', ack: '', at: old.lastAt || nowIso } })
+        }, { merge: true });
+        return { changed: true, deleted };
+    });
+    return { ok: true, scope, restored: restore, changed: out.changed, ...(restore ? {} : { phone: (out.deleted && out.deleted.phone) || onPhone, ...(phoneError && out.changed ? { phoneError } : {}) }) };
+}
+
 // ── Traer los mensajes de antes de un chat (los ultimos 60 que guarda UltraMsg) ──
 async function loadHistory({ db, whatsapp, condominioId, data, now = () => new Date() }) {
     const phone = normalizePhone(data && data.chatId);
@@ -596,6 +753,7 @@ async function recordOutgoing({ db, condominioId, phone, residentId, name, unit,
 module.exports = {
     MAX_TEXT, ACK_RANK, WINDOW_MS, fail, normAck, phoneOfJid, docIdOf, matchKeyOf, parseWebhook, parseMeta, isMeta, buildPhoneIndex, phoneIndex, chatPeople,
     saveMessage, saveAck, handleWebhook, sendMessage, markRead, loadHistory, recordOutgoing, loadMedia, decodeChatFile, readStoredFile,
+    deleteMessage, retryAsGeneral, marketingBlocked, MARKETING_BLOCK, MARKETING_BLOCK_MS,
     CHAT_FILE_TYPES, FILE_MAX_BYTES, PART_BYTES, CAPTION_MAX,
     _resetIndex: () => { cached = { at: 0, index: null }; }
 };

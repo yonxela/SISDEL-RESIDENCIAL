@@ -14,6 +14,9 @@ const meta = require('./rondas/meta-estado');
 const core = require('./whatsapp-chat-core');
 
 const KEY = 'finanzas.whatsapp_chat';
+// Borrar un mensaje para todos los usuarios de la oficina (y del WhatsApp del vecino, donde se puede): privilegio aparte
+const DELETE_ALL_KEY = 'finanzas.whatsapp_chat_borrar';
+const DELETE_LIMIT = { max: 200, windowMs: 10 * 60 * 1000 };
 const SEND_LIMIT = { max: 120, windowMs: 10 * 60 * 1000 };
 const HISTORY_LIMIT = { max: 40, windowMs: 10 * 60 * 1000 };
 const MEDIA_LIMIT = { max: 150, windowMs: 10 * 60 * 1000 };
@@ -95,7 +98,30 @@ async function downloadMedia(config, mediaId, maxBytes) {
     if (!meta.usesMeta(config)) return { ok: false, error: 'El WhatsApp oficial (Meta) no está activo' };
     return meta.downloadMedia(config, mediaId, maxBytes);
 }
-const whatsapp = { loadConfig: base.loadConfig, canChat, defaultChannel, needsWindow, sendChat, chatHistory, chatTemplate, downloadMedia };
+// Retirar del WhatsApp del residente un mensaje que salio por UltraMsg ("eliminar para todos": POST messages/delete con su msgId).
+// El WhatsApp oficial de Meta (Cloud API) no tiene como retirar un mensaje ya enviado: ahi no se llama (whatsapp-chat-core.js).
+// La documentacion de UltraMsg no dice que responde: solo se da por retirado si lo confirma; si no, se dice que no se pudo confirmar.
+// NO probado con un UltraMsg de verdad (2026-12-10: el chat sale por el WhatsApp oficial).
+const truthy = (v) => v === true || String(v).toLowerCase() === 'true';
+async function revokeMessage(config, waId) {
+    if (config.provider === 'simulado') return config.revokeFails ? { ok: false, error: 'WhatsApp simulado: no lo retiró' } : { ok: true };
+    if (!hasUltra(config)) return { ok: false, error: 'UltraMsg no está configurado' };
+    try {
+        const res = await fetch(`https://api.ultramsg.com/${encodeURIComponent(config.ultramsgInstance)}/messages/delete`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+            body: new URLSearchParams({ token: config.ultramsgToken, msgId: String(waId) })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data || data.error) return { ok: false, error: String((data && (data.error || data.message)) || `UltraMsg respondio ${res.status}`).slice(0, 200) };
+        const confirmed = truthy(data.deleted) || truthy(data.success) || truthy(data.sent) || /^(ok|done|deleted|success)/i.test(String(data.message || data.status || ''));
+        return confirmed ? { ok: true } : { ok: false, error: 'UltraMsg no confirmó que lo retiró' };
+    } catch (error) {
+        logger.warn('whatsapp-chat: UltraMsg fallo al retirar un mensaje', { message: error.message });
+        return { ok: false, error: 'No se pudo conectar con WhatsApp' };
+    }
+}
+const whatsapp = { loadConfig: base.loadConfig, canChat, defaultChannel, needsWindow, sendChat, chatHistory, chatTemplate, downloadMedia, revokeMessage };
 
 // ── Quien llama: un usuario activo del condominio con el chat de WhatsApp ──
 async function authorize(request) {
@@ -106,7 +132,7 @@ async function authorize(request) {
     const me = await db.doc(`condominios/${condominioId}/usuarios/${uid}`).get();
     const allowed = me.exists && me.data().active !== false && privilegios.has(me.data().role, me.data().privilegios, KEY);
     if (!allowed) throw new HttpsError('permission-denied', 'Su usuario no tiene permiso para el chat de WhatsApp.');
-    return { uid, condominioId, caller: { id: uid, name: me.data().name || '' } };
+    return { uid, condominioId, caller: { id: uid, name: me.data().name || '' }, canDeleteAll: privilegios.has(me.data().role, me.data().privilegios, DELETE_ALL_KEY) };
 }
 
 function wrap(name, handler, options = {}) {
@@ -145,6 +171,17 @@ const loadChatMedia = wrap('loadChatMedia', async (request) => {
 const markChatRead = wrap('markChatRead', async (request) => {
     const { condominioId, caller } = await authorize(request);
     return core.markRead({ db, condominioId, caller, data: request.data || {} });
+});
+
+// Borrar (o restaurar) un mensaje enviado: solo para quien lo pide o para todos (ver deleteMessage en whatsapp-chat-core.js)
+const deleteChatMessage = wrap('deleteChatMessage', async (request) => {
+    const { uid, condominioId, caller, canDeleteAll } = await authorize(request);
+    if (await rateLimit.isBlocked('whatsapp_borrar', uid, DELETE_LIMIT)) throw new HttpsError('resource-exhausted', 'Borró muchos mensajes seguidos. Espere unos minutos.');
+    await rateLimit.hit('whatsapp_borrar', uid, DELETE_LIMIT);
+    const data = request.data || {};
+    const result = await core.deleteMessage({ db, whatsapp, condominioId, caller, data, canDeleteAll });
+    logger.info('whatsapp-chat: mensaje borrado', { condominioId, por: uid, alcance: result.scope, restaurado: !!result.restored, cambio: !!result.changed, telefono: result.phone || '', chat: String(data.chatId || '').slice(-4) });
+    return result;
 });
 
 const loadChatHistory = wrap('loadChatHistory', async (request) => {
@@ -188,7 +225,8 @@ const whatsappWebhook = onRequest(
                     res.status(403).send('Firma invalida');
                     return;
                 }
-                const result = await core.handleWebhook({ db, body });
+                const result = await core.handleWebhook({ db, body, whatsapp });
+                if (result.retried) logger.info('whatsapp-chat: Meta no entrego la plantilla corta y se reenvio con el aviso general', { reenviados: result.retried });
                 res.status(200).json({ ok: true, handled: result.handled });
                 return;
             }
@@ -213,4 +251,4 @@ const whatsappWebhook = onRequest(
     }
 );
 
-module.exports = { whatsappWebhook, sendChatMessage, markChatRead, loadChatHistory, loadChatMedia, _whatsapp: whatsapp };
+module.exports = { whatsappWebhook, sendChatMessage, markChatRead, loadChatHistory, loadChatMedia, deleteChatMessage, _whatsapp: whatsapp };

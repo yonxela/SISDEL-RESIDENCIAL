@@ -41,7 +41,7 @@ Dónde se usa: en `admin.html`, botón **Configuración** (`admin.html#configura
 
 <!-- BEGIN tabla-privilegios (scripts/generar-tabla-privilegios.mjs) -->
 
-172 privilegios: 35 paraguas y 137 acciones. **Garantía** dice quién hace cumplir cada uno: *Reglas* = las reglas de Firestore (o el servidor) lo rechazan aunque se salten la pantalla; *Pantalla* = solo oculta o bloquea en la interfaz (lectura de datos que las reglas no separan por campo).
+173 privilegios: 35 paraguas y 138 acciones. **Garantía** dice quién hace cumplir cada uno: *Reglas* = las reglas de Firestore (o el servidor) lo rechazan aunque se salten la pantalla; *Pantalla* = solo oculta o bloquea en la interfaz (lectura de datos que las reglas no separan por campo).
 
 ### Privilegios de gerente
 
@@ -192,6 +192,7 @@ Dónde se usa: en `admin.html`, botón **Configuración** (`admin.html#configura
 | `finanzas.config_conceptos` | Editar los conceptos frecuentes. Los conceptos de ingresos y egresos que se repiten. | los de su paraguas | Reglas |
 | `finanzas.deshacer` | Deshacer y rehacer **(sensible)**. Los botones Deshacer y Rehacer (y Ctrl+Z): quitan el alta de un cargo o una cuota o devuelven una anulación, solo de movimientos hechos en las últimas 2 horas. Un pago o un egreso solo se anula con su privilegio de gerente. | los de su paraguas | Reglas |
 | `finanzas.whatsapp_chat` | Chat de WhatsApp con residentes **(sensible)**. La pantalla Chats WhatsApp de OIKOS: ver las conversaciones con los residentes (lo que se les envió, si les llegó y si lo leyeron, y lo que respondieron) y contestarles desde el WhatsApp del condominio. Son conversaciones privadas. | `admin` | Reglas |
+| `finanzas.whatsapp_chat_borrar` | Borrar mensajes del chat para todos **(sensible)**. En Chats WhatsApp, borrar un mensaje enviado «para todos»: deja de verse en el chat para todos los usuarios de la oficina y, donde WhatsApp lo permite, se retira del teléfono del vecino. Queda anotado quién lo borró y se puede restaurar. Borrar «solo para mí» no necesita este privilegio. Viene con el chat de WhatsApp: para que alguien no lo tenga, desmárquelo aquí. | los de su paraguas | Reglas |
 
 ### Rondas de vigilancia (RONDIN)
 

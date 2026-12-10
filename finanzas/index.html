@@ -2489,6 +2489,29 @@
         </div>
     </div>
 
+    <!-- SISDEL (2026-12-10): borrar un mensaje enviado del chat de WhatsApp, solo para quien lo borra o para todos. Lo hace el
+         servidor (deleteChatMessage); nada se borra de la base. Todo su texto se pone con textContent. -->
+    <div id="modal-chat-delete" class="fixed inset-0 z-[60] flex items-center justify-center glass-overlay hidden-section opacity-0 p-3" role="dialog" aria-modal="true" aria-labelledby="chat-del-title" onclick="if(event.target===this){closeModal('modal-chat-delete')}">
+        <div class="relative bg-white dark:bg-slate-800 rounded-2xl shadow-xl w-full max-w-lg p-6 border-t-4 border-rose-500 max-h-[92vh] overflow-y-auto">
+            <button type="button" onclick="closeModal('modal-chat-delete')" class="absolute top-2 right-2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 p-2 rounded-lg transition" title="Cerrar" aria-label="Cerrar"><i class="fas fa-times sisdel-x-md"></i></button>
+            <h3 id="chat-del-title" class="text-lg font-bold dark:text-white pr-10"><i class="fas fa-trash-can text-rose-500 mr-2"></i>Borrar este mensaje</h3>
+            <p id="chat-del-preview" class="mt-3 px-3 py-2 rounded-xl bg-emerald-50 dark:bg-emerald-900/30 text-sm text-slate-700 dark:text-slate-100 whitespace-pre-wrap break-words max-h-32 overflow-y-auto"></p>
+            <p id="chat-del-phone" class="mt-3 text-sm text-slate-600 dark:text-slate-300"></p>
+            <div class="mt-4 space-y-2">
+                <button type="button" id="chat-del-me" onclick="chatDeleteRun('yo')" class="w-full text-left px-4 py-3 rounded-xl border border-slate-200 dark:border-slate-600 hover:bg-slate-50 dark:hover:bg-slate-700/60 transition disabled:opacity-50">
+                    <span class="block font-semibold text-slate-800 dark:text-white"><i class="fas fa-user mr-2 text-slate-500"></i>Borrar solo para mí</span>
+                    <span class="block text-xs text-slate-500 dark:text-slate-300 mt-0.5">Usted deja de verlo. Los demás usuarios de la oficina lo siguen viendo.</span>
+                </button>
+                <button type="button" id="chat-del-all" onclick="chatDeleteRun('todos')" class="w-full text-left px-4 py-3 rounded-xl border border-rose-200 dark:border-rose-800 hover:bg-rose-50 dark:hover:bg-rose-900/30 transition disabled:opacity-50 disabled:cursor-not-allowed">
+                    <span class="block font-semibold text-rose-700 dark:text-rose-300"><i class="fas fa-users mr-2"></i>Borrar para todos</span>
+                    <span id="chat-del-all-note" class="block text-xs text-slate-500 dark:text-slate-300 mt-0.5"></span>
+                </button>
+            </div>
+            <p class="mt-3 text-[11px] text-slate-400">Nada se borra de la base: queda anotado quién lo borró y cuándo, y se puede restaurar desde «Ver borrados».</p>
+            <div class="mt-4 flex justify-end"><button type="button" onclick="closeModal('modal-chat-delete')" class="px-4 py-2 text-slate-600 dark:text-slate-300">Cancelar</button></div>
+        </div>
+    </div>
+
     <div id="modal-fee-confirm" class="fixed inset-0 z-[60] flex items-center justify-center glass-overlay hidden-section opacity-0" onclick="if(event.target===this){closeFeeConfirm()}">
         <div class="bg-white dark:bg-slate-800 rounded-2xl shadow-xl w-full max-w-md p-8 border-t-4 border-amber-500">
             <div class="flex items-start justify-between mb-4">
@@ -3995,7 +4018,11 @@
                 const lastIn = c && c.channel === 'meta' ? Date.parse(c.lastInboundAt || '') : NaN;
                 const open = Number.isFinite(lastIn) ? lastIn + CHAT_WINDOW_MS : 0;
                 if (open > Date.now()) return { meta: true, allowed: true, until: open, text: 'WhatsApp oficial · el residente le escribió: puede contestarle libremente hasta ' + new Date(open).toLocaleString('es-GT', { weekday: 'short', hour: '2-digit', minute: '2-digit' }) };
-                return { meta: true, allowed: true, template: true, text: 'WhatsApp oficial · el vecino no le ha escrito en 24 horas: Meta exige que su mensaje salga como mensaje oficial («Mensaje de la administración: su texto»). Cuando el vecino responda, el chat es normal por 24 horas.' };
+                // SISDEL (2026-12-10): a un numero +1 (Estados Unidos) o a un chat donde Meta ya no entrego el mensaje corto (de tipo
+                // Marketing), el servidor manda de una vez el aviso general, que si llega: la nota dice como le va a llegar
+                const blockedAt = c ? Date.parse(c.marketingBlockedAt || '') : NaN;
+                const general = !!c && (/^1[2-9]\d{9}$/.test(String(c.phone || c.id || '')) || (Number.isFinite(blockedAt) && Date.now() - blockedAt < 30 * 24 * 60 * 60 * 1000));
+                return { meta: true, allowed: true, template: true, text: 'WhatsApp oficial · el vecino no le ha escrito en 24 horas: Meta exige que su mensaje salga como mensaje oficial (' + (general ? '«Hola …, la administración le informa: su texto»; a este número Meta no le entrega el mensaje corto' : '«Mensaje de la administración: su texto»') + '). Cuando el vecino responda, el chat es normal por 24 horas.' };
             }
             if (!c || c.channel !== 'meta') return { meta: false, allowed: true, text: c && c.channel === 'ultramsg' ? 'WhatsApp (UltraMsg)' : '' };
             const last = Date.parse(c.lastInboundAt || '');
@@ -4449,6 +4476,7 @@
             chatJumpNext = null;
             chatNewResident = null;
             chatMessages = [];
+            chatShowDeleted = false;
             renderChatList();
             renderChatPane();
             // En la computadora, el cursor queda listo en la caja para escribir y enviar con Enter
@@ -4622,6 +4650,8 @@
                 return;
             }
             pane.innerHTML = '<div id="chat-head" class="px-4 py-3 border-b border-slate-100 dark:border-slate-700 flex items-center justify-between gap-3"></div>'
+                // SISDEL (2026-12-10): cuantos mensajes de este chat estan borrados (para todos o solo para quien mira) y el boton para verlos
+                + '<div id="chat-deleted-bar" class="hidden px-4 py-1.5 border-b border-slate-100 dark:border-slate-700 text-xs text-slate-500 dark:text-slate-300 flex items-center justify-between gap-2"></div>'
                 + '<div id="chat-messages" class="flex-1 overflow-y-auto px-4 py-3 space-y-1.5 bg-slate-50 dark:bg-slate-900/40" ondragover="chatDragOver(event)" ondrop="chatDrop(event)"></div>'
                 + '<p id="chat-window-note" class="hidden"></p>'
                 // SISDEL (2026-12-03): el archivo o la imagen elegida, antes de enviarla (con la X para quitarla)
@@ -4647,7 +4677,16 @@
             }
             const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
             let lastDay = '';
-            box.innerHTML = chatMessages.map(function (m) {
+            // SISDEL (2026-12-10): los borrados (para todos, o solo para quien mira) no se pintan salvo con «Ver borrados»
+            const hiddenCount = chatMessages.filter(function (m) { return !!chatHiddenBy(m); }).length;
+            paintChatDeletedBar(hiddenCount);
+            const list = chatShowDeleted ? chatMessages : chatMessages.filter(function (m) { return !chatHiddenBy(m); });
+            if (!list.length) {
+                box.innerHTML = '<p class="text-center text-sm text-slate-400 py-6">Los mensajes de este chat están borrados. Use «Ver borrados» para verlos o restaurarlos.</p>';
+                return;
+            }
+            const canDelete = chatCanDelete();
+            box.innerHTML = list.map(function (m) {
                 const day = localDayKey(m.at);
                 const sep = day !== lastDay ? '<div class="text-center my-2"><span class="px-3 py-1 rounded-full bg-white dark:bg-slate-700 text-[11px] text-slate-500 dark:text-slate-300 shadow-sm">' + chatEsc(new Date(m.at).toLocaleDateString('es-GT', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })) + '</span></div>' : '';
                 lastDay = day;
@@ -4665,12 +4704,22 @@
                 const shown = mine && m.template && m.aviso ? m.aviso : m.body;
                 const target = !!(chatJump && chatJump.msgId === m.id);
                 const body = shown ? '<div class="whitespace-pre-wrap break-words">' + (target && chatJump.q ? SisdelBusqueda.highlight(shown, chatJump.q) : chatEsc(shown)) + '</div>' : (m.placeholder ? '<div class="italic text-xs opacity-60">(mensaje sin texto todavía)</div>' : '');
-                const tplNote = mine && m.template ? '<div class="mt-0.5 text-[10px] italic opacity-70" title="' + chatEsc('Le llegó: ' + (m.body || '')) + '">' + (m.source === 'recordatorio' ? 'Aviso de Recordatorios' : 'Mensaje oficial (plantilla de Meta)') + '</div>' : '';
+                // SISDEL (2026-12-10): Meta no entrego el mensaje corto (de tipo Marketing) y el servidor lo reenvio solo como aviso general
+                const resent = mine && m.retry && m.retry.status === 'reenviado';
+                const tplNote = mine && m.template ? '<div class="mt-0.5 text-[10px] italic opacity-70" title="' + chatEsc('Le llegó: ' + (m.body || '')) + '">' + (m.source === 'recordatorio' ? 'Aviso de Recordatorios' : (resent ? 'Reenviado como aviso general: Meta no entregó el mensaje corto' : 'Mensaje oficial (plantilla de Meta)')) + '</div>' : '';
                 const who = mine ? (m.source === 'sisdel' ? (m.sentByName ? 'Enviado por ' + chatEsc(m.sentByName) : 'Enviado desde SISDEL') : m.source === 'recordatorio' ? 'Recordatorios' + (m.sentByName && m.sentByName !== 'Recordatorios' ? ' · ' + chatEsc(m.sentByName) : '') : 'Desde el teléfono o un envío automático') : '';
-                const err = m.ack === 'failed' && m.error ? '<div class="text-[11px] text-rose-600">No se envió: ' + chatEsc(m.error) + '</div>' : '';
-                return sep + '<div data-msg-id="' + chatEsc(m.id) + '" class="flex ' + (mine ? 'justify-end' : 'justify-start') + '"><div class="max-w-[78%] px-3 py-2 rounded-2xl text-sm shadow-sm ' + (target ? 'ring-2 ring-amber-400 ' : '') + (mine ? 'bg-emerald-100 dark:bg-emerald-800/60 text-slate-800 dark:text-slate-50 rounded-br-md' : 'bg-white dark:bg-slate-700 text-slate-800 dark:text-slate-100 rounded-bl-md') + '">'
+                // SISDEL (2026-12-10): el motivo en claro (Meta responde en ingles y con un codigo; lo que dijo queda al pasar el raton)
+                const info = m.ack === 'failed' ? chatErrorInfo(m) : null;
+                const err = info ? '<div class="chat-err text-[11px] text-rose-600 dark:text-rose-300"' + (info.detail ? ' title="' + chatEsc('WhatsApp respondió: ' + info.detail) + '"' : '') + '>No se envió: ' + chatEsc(info.text) + '</div>' : '';
+                // Borrado (se ve solo con «Ver borrados»): en gris, con quien lo borro y el boton para restaurarlo
+                const gone = chatHiddenBy(m);
+                const goneNote = gone ? '<div class="chat-gone mt-1 pt-1 border-t border-dashed border-slate-300 dark:border-slate-500 text-[11px] text-slate-600 dark:text-slate-200 flex flex-wrap items-center gap-x-2 gap-y-1"><span><i class="fas fa-ban mr-1"></i>' + chatEsc(chatDeletedText(m, gone)) + '</span>'
+                    + (gone === 'yo' || canDelete.all ? '<button type="button" onclick="chatRestore(this.dataset.msg, this.dataset.scope)" data-msg="' + chatEsc(m.id) + '" data-scope="' + gone + '" class="underline font-semibold">Restaurar</button>' : '') + '</div>' : '';
+                const delBtn = mine && !gone && canDelete.any && !m.placeholder ? '<button type="button" onclick="chatAskDelete(this.dataset.msg)" data-msg="' + chatEsc(m.id) + '" class="chat-del opacity-50 hover:opacity-100 hover:text-rose-600 transition px-1.5 py-1 -my-1 text-[12px]" title="Borrar este mensaje" aria-label="Borrar este mensaje"><i class="fas fa-trash-can"></i></button>' : '';
+                return sep + '<div data-msg-id="' + chatEsc(m.id) + '" class="flex ' + (mine ? 'justify-end' : 'justify-start') + (gone ? ' opacity-60' : '') + '"><div class="max-w-[78%] px-3 py-2 rounded-2xl text-sm shadow-sm ' + (target ? 'ring-2 ring-amber-400 ' : '') + (gone ? 'bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-100 rounded-br-md' : mine ? 'bg-emerald-100 dark:bg-emerald-800/60 text-slate-800 dark:text-slate-50 rounded-br-md' : 'bg-white dark:bg-slate-700 text-slate-800 dark:text-slate-100 rounded-bl-md') + '">'
                     + media + body + tplNote + err
-                    + '<div class="mt-0.5 flex items-center justify-end gap-1.5 text-[10px] text-slate-500 dark:text-slate-300">' + (who ? '<span class="mr-auto">' + who + '</span>' : '') + chatEsc(new Date(m.at).toLocaleTimeString('es-GT', { hour: '2-digit', minute: '2-digit' })) + (mine ? ' ' + chatTicks(m.ack) : '') + '</div>'
+                    + '<div class="mt-0.5 flex items-center justify-end gap-1.5 text-[10px] text-slate-500 dark:text-slate-300">' + (who ? '<span class="mr-auto">' + who + '</span>' : '') + delBtn + chatEsc(new Date(m.at).toLocaleTimeString('es-GT', { hour: '2-digit', minute: '2-digit' })) + (mine ? ' ' + chatTicks(m.ack) : '') + '</div>'
+                    + goneNote
                     + '</div></div>';
             }).join('');
             // Abierto desde un resultado de la busqueda: se va a ESE mensaje (una vez; despues el chat se comporta como siempre)
@@ -4747,6 +4796,133 @@
             // Un enlace de WhatsApp no lleva archivos: el elegido se queda aqui y se adjunta alla con el clip
             const f = chatFileNow();
             showToast(`Se abrió ${remManualDest === 'app' ? 'WhatsApp' : 'WhatsApp Web'}${text ? ' con el mensaje' : ''}: pulse Enviar allá. Sale de su número y no queda en este chat.` + (f ? ` El archivo «${f.name}» no viaja por el enlace: adjúntelo allá con el clip.` : ''));
+        }
+
+        // ── SISDEL (2026-12-10): borrar un mensaje enviado, solo para mi o para todos, y por que no llego uno ──
+        // Pedido del usuario con un chat donde Meta no entrego dos mensajes: "quiero saber por que no sale el mensaje y agregar opcion
+        // de borrar los mensajes enviados para todos o solo para usuario". Como en WhatsApp: «solo para mi» lo quita de la vista de quien
+        // lo borra; «para todos» lo quita del chat para todos los usuarios de la oficina y, donde WhatsApp lo permite (UltraMsg), del
+        // telefono del vecino; el WhatsApp oficial de Meta no deja retirar un mensaje ya enviado y la ventana lo dice ANTES de borrar.
+        // Lo hace el servidor (deleteChatMessage, por el puente de finanzas-chats.js) y nada se borra de la base: «Ver borrados» los
+        // muestra en gris con quien los borro y «Restaurar». Con var y function, como el resto del chat.
+        var chatShowDeleted = false;     // se ven los borrados del chat abierto
+        var chatDeleteId = null;         // el mensaje de la ventana de borrar
+        var chatDeleting = false;
+        function chatHiddenBy(m) {
+            const api = sisdelChatsApi();
+            return api && typeof api.hiddenBy === 'function' ? api.hiddenBy(m) : '';
+        }
+        // { any: puede borrar (hay puente con la funcion), all: tambien para todos (privilegio «Borrar mensajes del chat para todos») }
+        function chatCanDelete() {
+            const api = sisdelChatsApi();
+            const any = !!(api && typeof api.deleteMessage === 'function');
+            return { any: any, all: any && !!api.canDeleteAll };
+        }
+        // El motivo de un mensaje que no se envio: { text, detail } (finanzas-chats.js lo dice en claro; sin el, lo que dijo WhatsApp)
+        function chatErrorInfo(m) {
+            const api = sisdelChatsApi();
+            const info = api && typeof api.errorInfo === 'function' ? api.errorInfo(m) : null;
+            if (info) return info;
+            return m && m.error ? { text: String(m.error), detail: '' } : null;
+        }
+        function chatWhenText(iso) {
+            const d = new Date(iso);
+            return isNaN(d.getTime()) ? '' : d.toLocaleString('es-GT', { day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' });
+        }
+        // Lo que dice un mensaje borrado: quien, cuando y que paso en el telefono del vecino
+        function chatDeletedText(m, gone) {
+            if (gone === 'yo') {
+                const api = sisdelChatsApi();
+                const mineAt = m.hiddenFor && api && m.hiddenFor[api.uid] ? m.hiddenFor[api.uid].at : '';
+                return 'Borrado solo para usted' + (mineAt ? ' · ' + chatWhenText(mineAt) : '');
+            }
+            const d = m.deleted || {};
+            const phone = d.phone === 'retirado' ? 'retirado del WhatsApp del vecino' : d.phone === 'no-llego' ? 'el vecino no lo recibió' : d.phone === 'queda' ? 'sigue en el teléfono del vecino' : '';
+            return 'Borrado para todos' + (d.byName ? ' por ' + d.byName : '') + (d.at ? ' · ' + chatWhenText(d.at) : '') + (phone ? ' · ' + phone : '');
+        }
+        function paintChatDeletedBar(count) {
+            const bar = document.getElementById('chat-deleted-bar');
+            if (!bar) return;
+            // Sin nada borrado se sale de «Ver borrados»: si no, el siguiente que se borre seguiria a la vista (en gris) y pareceria que no se borro
+            if (!count) { chatShowDeleted = false; bar.classList.add('hidden'); bar.innerHTML = ''; return; }
+            bar.classList.remove('hidden');
+            bar.innerHTML = '<span><i class="fas fa-trash-can mr-1"></i>' + count + (count === 1 ? ' mensaje borrado' : ' mensajes borrados') + ' en este chat</span>'
+                + '<button type="button" onclick="chatToggleDeleted()" class="font-semibold underline text-slate-600 dark:text-slate-200">' + (chatShowDeleted ? 'Ocultar borrados' : 'Ver borrados') + '</button>';
+        }
+        function chatToggleDeleted() {
+            chatShowDeleted = !chatShowDeleted;
+            renderChatMessages();
+        }
+        // Como salio el mensaje: 'fallido' (no le llego al vecino), 'meta' (por el WhatsApp oficial: no se puede retirar) o 'ultramsg'
+        function chatDeleteKind(m) {
+            if (m.ack === 'failed') return 'fallido';
+            if (m.revokedAt) return 'retirado';
+            return m.channel === 'meta' || /^wamid\./.test(String(m.waId || '')) ? 'meta' : 'ultramsg';
+        }
+        function chatAskDelete(msgId) {
+            const can = chatCanDelete();
+            const m = chatMessages.find(function (x) { return String(x.id) === String(msgId); });
+            if (!can.any || !m || !m.fromMe || !chatCurrentId) return;
+            chatDeleteId = String(m.id);
+            const shown = m.template && m.aviso ? m.aviso : m.body;
+            const preview = shown || (m.fileName ? '[' + m.fileName + ']' : (m.type && m.type !== 'chat' ? '[' + chatTypeLabel(m.type) + ']' : '(sin texto)'));
+            document.getElementById('chat-del-preview').textContent = String(preview).slice(0, 400);
+            const kind = chatDeleteKind(m);
+            const phone = document.getElementById('chat-del-phone');
+            const note = document.getElementById('chat-del-all-note');
+            const all = document.getElementById('chat-del-all');
+            phone.className = 'mt-3 text-sm ' + (kind === 'meta' ? 'text-amber-700 dark:text-amber-300 font-semibold' : 'text-slate-600 dark:text-slate-300');
+            if (kind === 'fallido') {
+                phone.textContent = 'Este mensaje no se envió: el vecino no lo recibió.';
+                note.textContent = 'Se quita del chat para todos los usuarios de la oficina.';
+            } else if (kind === 'meta') {
+                phone.textContent = 'Este mensaje ya salió por el WhatsApp oficial. Meta no permite retirar un mensaje enviado: en el teléfono del vecino se queda, se borre como se borre aquí.';
+                note.textContent = 'Se quita de este chat para todos los usuarios de la oficina. En el teléfono del vecino NO se borra.';
+            } else if (kind === 'retirado') {
+                phone.textContent = 'Este mensaje ya se retiró del WhatsApp del vecino.';
+                note.textContent = 'Se quita del chat para todos los usuarios de la oficina.';
+            } else {
+                phone.textContent = 'Este mensaje salió por el WhatsApp del condominio.';
+                note.textContent = 'Se quita del chat para todos los usuarios de la oficina y se intenta retirar del WhatsApp del vecino (WhatsApp lo permite unos dos días después de enviarlo).';
+            }
+            all.disabled = !can.all;
+            if (!can.all) note.textContent = 'Su usuario no tiene el privilegio «Borrar mensajes del chat para todos». Pídaselo al administrador.';
+            document.getElementById('chat-del-me').disabled = false;
+            openModal('modal-chat-delete');
+        }
+        function chatDeleteRun(scope) {
+            const api = sisdelChatsApi();
+            const can = chatCanDelete();
+            if (!api || !can.any || !chatDeleteId || !chatCurrentId || chatDeleting) return;
+            if (scope === 'todos' && !can.all) return;
+            chatDeleting = true;
+            ['chat-del-me', 'chat-del-all'].forEach(function (id) { const b = document.getElementById(id); if (b) b.disabled = true; });
+            api.deleteMessage(chatCurrentId, chatDeleteId, scope, false).then(function (r) {
+                closeModal('modal-chat-delete');
+                if (!r || !r.ok) { alert('No se pudo borrar el mensaje.'); return; }
+                if (scope === 'yo') showToast('Borrado solo para usted. Lo encuentra en «Ver borrados».');
+                else if (r.phone === 'no-llego') showToast('Borrado para todos. El vecino nunca lo recibió.');
+                else if (r.phone === 'retirado') showToast('Borrado para todos y retirado del WhatsApp del vecino.');
+                else showToast('Borrado del chat para todos. En el teléfono del vecino se queda' + (r.phoneError ? ': ' + r.phoneError : ' (el WhatsApp oficial no permite retirarlo)') + '.', 8000);
+            }).catch(function (e) {
+                alert((e && e.message) || 'No se pudo borrar el mensaje.');
+            }).finally(function () {
+                chatDeleting = false;
+                chatDeleteId = null;
+            });
+        }
+        // Volver a mostrar un mensaje borrado (el que se borro para todos, solo con el privilegio)
+        function chatRestore(msgId, scope) {
+            const api = sisdelChatsApi();
+            const can = chatCanDelete();
+            if (!api || !can.any || !chatCurrentId || chatDeleting) return;
+            if (scope === 'todos' && !can.all) return;
+            chatDeleting = true;
+            api.deleteMessage(chatCurrentId, String(msgId), scope === 'todos' ? 'todos' : 'yo', true).then(function (r) {
+                if (r && r.ok) showToast(scope === 'todos' ? 'Mensaje restaurado: vuelve a verse en el chat para todos.' : 'Mensaje restaurado: vuelve a verlo en el chat.');
+            }).catch(function (e) {
+                alert((e && e.message) || 'No se pudo restaurar el mensaje.');
+            }).finally(function () { chatDeleting = false; });
         }
 
         // ========== SISDEL: PRESUPUESTO ANUAL Y MENSUAL ==========

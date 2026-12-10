@@ -70,7 +70,9 @@
         [/^deleteResident\(/, ['residentes_eliminar']],
         [/^openEstadoCuenta\(/, ['residentes_estado']],
         // Chat de WhatsApp con los residentes (la pantalla Chats WhatsApp y el boton del menu de cada residente)
-        [/^(openResidentChat|openChat|openChatAt|chatMoreResults|startChatWith|toggleChatNew|setChatFilter|sendChatFromInput|chatSendFromMine|loadChatHistoryNow|chatPickFile|chatClearFile|chatOpenMedia)\(/, ['whatsapp_chat']],
+        [/^(openResidentChat|openChat|openChatAt|chatMoreResults|startChatWith|toggleChatNew|setChatFilter|sendChatFromInput|chatSendFromMine|loadChatHistoryNow|chatPickFile|chatClearFile|chatOpenMedia|chatAskDelete|chatDeleteRun|chatRestore|chatToggleDeleted)\(/, ['whatsapp_chat']],
+        // Borrar un mensaje del chat para todos (2026-12-10): privilegio aparte, que tambien exige el servidor (deleteChatMessage)
+        [/^chatDeleteRun\('todos'\)/, ['whatsapp_chat_borrar']],
         [/^(openReminders|renderRemindersList|setReminderMode|renderReminderPreview|contactWhatsApp|contactSingleWhatsApp|sendReminder|resetReminderMessages|sendRemindersToAll|sendReminderTest|controlRemCampaign|continueRemCampaign|checkRemConnection|reconcileRemCampaign|resendRemCampaign|setRemFase|showRemRecipients|hideRemRecipients|setRemRecTab|renderRemRecipients|contactMyWhatsApp|openContact|contactSetKind|contactResetText|contactTextChanged|contactSendMine|contactSendServer|contactOpenStatement|sendReminderMine|remManualStart|remManualOpen|remManualNext|remManualSkip|remManualStop|remManualClose|remManualSetDest|remTogglePick|remPickAll|remClearPicks|remToggleOnlySelected|sendRemindersGarita|remEstadoSample|moraListSend)\(/, ['residentes_contactar']],
         // El estado de cuenta en PDF por WhatsApp (Mensajes, 2026-11-30): ademas de los mensajes, ver estados de cuenta
         [/^(setReminderMode\('estado'\)|remEstadoSample\()/, ['residentes_estado']],

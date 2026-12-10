@@ -1662,6 +1662,93 @@ async function run() {
         await page.evaluate(`(() => { window.sisdelChats = window.__realChats3; })()`);
         await oikos(`(() => { chatMessages = []; chatCurrentId = null; chatJump = null; navigate('dashboard'); })()`);
 
+        // ───────── Por que no llego un mensaje y borrar los enviados, solo para mi o para todos (pedido del usuario el 2026-12-10) ─────────
+        console.log('\nChats: por que no llego un mensaje y borrar los enviados');
+        {   // en su propio bloque: los nombres de aqui (bubbles, modal, before...) no chocan con los del resto de la prueba
+        // Chat y mensajes inventados; el motivo en claro y "borrado para quien mira" son los de verdad (SisdelFinanzasChats de finanzas.html)
+        await page.evaluate(`(() => {
+            window.__realChats4 = window.sisdelChats; window.__dels = []; window.__canAll = true;
+            const at = (min) => new Date(Date.now() - min * 60000).toISOString();
+            window.__chatMsgs = [
+                { id: 'in-1', fromMe: false, type: 'chat', body: 'Buenas, una consulta', at: at(60) },
+                { id: 'ok-1', fromMe: true, type: 'chat', channel: 'meta', waId: 'wamid.OK1', source: 'sisdel', sentByName: 'Oficina Demo', body: 'Con gusto <b>le atendemos</b>', ack: 'device', at: at(50) },
+                { id: 're-1', fromMe: true, type: 'chat', channel: 'meta', waId: 'wamid.RE1', source: 'sisdel', sentByName: 'Oficina Demo', template: 'aviso_general', aviso: 'Mañana hay asamblea', body: 'Hola Vecino Demo, la administración le informa: Mañana hay asamblea.', ack: 'device', retry: { status: 'reenviado', from: 'mensaje_chat', to: 'aviso_general' }, at: at(40) },
+                { id: 'ko-1', fromMe: true, type: 'chat', channel: 'meta', waId: 'wamid.KO1', source: 'sisdel', sentByName: 'Oficina Demo', template: 'mensaje_chat', aviso: 'BUENOS DIAS', body: 'Mensaje de la administración: BUENOS DIAS. Puede responder a este chat.', ack: 'failed', error: 'This message was not delivered to maintain healthy ecosystem engagement.', errorCode: 131049, at: at(30) },
+                { id: 'um-1', fromMe: true, type: 'chat', channel: 'ultramsg', waId: 'true_502@c.us_ABC', source: 'sisdel', sentByName: 'Oficina Demo', body: 'Por el numero anterior', ack: 'read', at: at(20) }
+            ];
+            const state = { ready: true, unread: 0, chats: [{ id: '15085550100', phone: '15085550100', channel: 'meta', names: ['Vecino Demo'], units: ['Z9'], lastAt: at(20) }] };
+            const push = () => { if (window.__msgCb4) window.__msgCb4(window.__chatMsgs.map((m) => ({ ...m })), null); };
+            window.sisdelChats = { available: true, state, uid: 'yo-uid',
+                get canDeleteAll() { return window.__canAll; },
+                hiddenBy: (m) => SisdelFinanzasChats.hiddenBy(m, 'yo-uid'), errorInfo: SisdelFinanzasChats.errorInfo,
+                subscribe: (cb) => { cb(state); return () => {}; },
+                watchMessages: (id, cb) => { window.__msgCb4 = cb; push(); return () => {}; },
+                deleteMessage: async (chatId, id, scope, restore) => {
+                    window.__dels.push({ chatId, id, scope, restore });
+                    const m = window.__chatMsgs.find((x) => x.id === id);
+                    const phone = m.ack === 'failed' ? 'no-llego' : (m.channel === 'meta' ? 'queda' : 'retirado');
+                    if (scope === 'yo') { m.hiddenFor = restore ? {} : { 'yo-uid': { at: new Date().toISOString(), name: 'Yo' } }; }
+                    else m.deleted = restore ? null : { at: new Date().toISOString(), byId: 'yo-uid', byName: 'Oficina <i>Demo</i>', phone };
+                    push();
+                    return { ok: true, scope, restored: !!restore, changed: true, ...(scope === 'todos' && !restore ? { phone } : {}) };
+                },
+                send: async () => ({ ok: true }), loadMedia: async () => ({ ok: false }), markRead: async () => ({ ok: true }), loadHistory: async () => ({ ok: true, saved: 0 }),
+                messageIndex: () => ({ entries: [], complete: true }), loadMessageIndex: async () => ({ changed: 0 }), searchMessages: () => ({ results: [], tokens: [] }), snippet: (t) => t
+            };
+        })()`);
+        await oikos(`(() => { window.__realAlert4 = window.alert; window.__alerts4 = []; window.alert = (m) => { window.__alerts4.push(String(m)); }; navigate('chats'); openChat('15085550100'); })()`);
+        const BUBBLES = `(() => { const box = document.getElementById('chat-messages'); return Array.from(box.querySelectorAll('[data-msg-id]')).map((el) => ({ id: el.dataset.msgId, del: !!el.querySelector('button.chat-del'), err: (el.querySelector('.chat-err') || {}).textContent || '', errTitle: el.querySelector('.chat-err') ? el.querySelector('.chat-err').title : '', gone: (el.querySelector('.chat-gone') || {}).textContent || '', restore: !!el.querySelector('.chat-gone button'), text: el.textContent, hasTag: !!el.querySelector('b, i:not(.fas):not(.far):not(.fab)') })); })()`;
+        let bubbles = await oikos(BUBBLES);
+        const byId = (list, id) => list.find((b) => b.id === id) || {};
+        record('un mensaje que Meta no entrego dice el motivo en español (y lo que respondio WhatsApp queda al pasar el raton)', /^No se envió: Meta no lo entregó/.test(byId(bubbles, 'ko-1').err) && /Estados Unidos \(\+1\)/.test(byId(bubbles, 'ko-1').err) && /healthy ecosystem engagement/.test(byId(bubbles, 'ko-1').errTitle) && /131049/.test(byId(bubbles, 'ko-1').errTitle), JSON.stringify(byId(bubbles, 'ko-1')));
+        record('el que el servidor reenvio solo lo dice', /Reenviado como aviso general: Meta no entregó el mensaje corto/.test(byId(bubbles, 're-1').text) && !byId(bubbles, 're-1').err);
+        equal('cada mensaje ENVIADO tiene su boton de borrar; el recibido no; lo escrito va escapado', [bubbles.map((b) => [b.id, b.del]), byId(bubbles, 'ok-1').hasTag, /<b>le atendemos<\/b>/.test(byId(bubbles, 'ok-1').text)], [[['in-1', false], ['ok-1', true], ['re-1', true], ['ko-1', true], ['um-1', true]], false, true]);
+        const MODAL = `(() => { const m = document.getElementById('modal-chat-delete'); return { open: !m.classList.contains('hidden-section'), preview: document.getElementById('chat-del-preview').textContent, phone: document.getElementById('chat-del-phone').textContent, note: document.getElementById('chat-del-all-note').textContent, allOff: document.getElementById('chat-del-all').disabled, meOff: document.getElementById('chat-del-me').disabled }; })()`;
+        await oikos(`chatAskDelete('ko-1')`);
+        let modal = await oikos(MODAL);
+        record('la ventana de un mensaje que no se envio: lo escrito, que el vecino no lo recibio y las dos opciones encendidas', modal.open && modal.preview === 'BUENOS DIAS' && /no se envió: el vecino no lo recibió/.test(modal.phone) && /para todos los usuarios de la oficina/.test(modal.note) && !modal.allOff && !modal.meOff, JSON.stringify(modal));
+        await oikos(`(async () => { chatDeleteRun('todos'); await new Promise((r) => setTimeout(r, 500)); })()`);
+        bubbles = await oikos(BUBBLES);
+        const bar = () => oikos(`(() => { const b = document.getElementById('chat-deleted-bar'); return [!b.classList.contains('hidden'), b.textContent]; })()`);
+        equal('borrado para todos: lo hace el servidor con el chat, el mensaje y el alcance; deja de verse y la barra dice cuantos hay borrados', [await page.evaluate('window.__dels'), bubbles.map((b) => b.id), (await bar())[0], /1 mensaje borrado/.test((await bar())[1]), /Ver borrados/.test((await bar())[1]), (await oikos(MODAL)).open], [[{ chatId: '15085550100', id: 'ko-1', scope: 'todos', restore: false }], ['in-1', 'ok-1', 're-1', 'um-1'], true, true, true, false]);
+        await oikos(`chatToggleDeleted()`);
+        bubbles = await oikos(BUBBLES);
+        record('«Ver borrados» lo muestra con quien lo borro (escapado), que el vecino no lo recibio y Restaurar', bubbles.length === 5 && /Borrado para todos por Oficina <i>Demo<\/i>/.test(byId(bubbles, 'ko-1').gone) && /el vecino no lo recibió/.test(byId(bubbles, 'ko-1').gone) && byId(bubbles, 'ko-1').restore && !byId(bubbles, 'ko-1').del && !byId(bubbles, 'ko-1').hasTag && /Ocultar borrados/.test((await bar())[1]), JSON.stringify(byId(bubbles, 'ko-1')));
+        await oikos(`(async () => { chatRestore('ko-1', 'todos'); await new Promise((r) => setTimeout(r, 400)); })()`);
+        equal('restaurarlo lo pide al servidor y vuelve a verse como antes (sin la barra)', [(await page.evaluate('window.__dels[1]')), byId(await oikos(BUBBLES), 'ko-1').del, (await bar())[0]], [{ chatId: '15085550100', id: 'ko-1', scope: 'todos', restore: true }, true, false]);
+        // Uno que ya salio por el WhatsApp oficial: la ventana dice ANTES que en el telefono del vecino se queda
+        await oikos(`chatAskDelete('ok-1')`);
+        modal = await oikos(MODAL);
+        record('uno que ya salio por el WhatsApp oficial: avisa que Meta no deja retirarlo del telefono del vecino (y lo escrito va como texto)', modal.open && modal.preview === 'Con gusto <b>le atendemos</b>' && /Meta no permite retirar un mensaje enviado/.test(modal.phone) && /En el teléfono del vecino NO se borra/.test(modal.note), JSON.stringify(modal));
+        await oikos(`(async () => { chatDeleteRun('yo'); await new Promise((r) => setTimeout(r, 500)); })()`);
+        bubbles = await oikos(BUBBLES);
+        equal('borrado solo para mi: deja de verlo quien lo borro', [(await page.evaluate('window.__dels[2]')), bubbles.map((b) => b.id), /1 mensaje borrado/.test((await bar())[1])], [{ chatId: '15085550100', id: 'ok-1', scope: 'yo', restore: false }, ['in-1', 're-1', 'ko-1', 'um-1'], true]);
+        await oikos(`(() => { chatShowDeleted = true; renderChatMessages(); })()`);
+        record('y en «Ver borrados» dice que es solo para usted, con Restaurar', /^Borrado solo para usted/.test(byId(await oikos(BUBBLES), 'ok-1').gone.trim()) && byId(await oikos(BUBBLES), 'ok-1').restore);
+        await oikos(`(async () => { chatRestore('ok-1', 'yo'); await new Promise((r) => setTimeout(r, 400)); chatShowDeleted = false; renderChatMessages(); })()`);
+        // Uno que salio por el numero anterior (UltraMsg): se intenta retirar del WhatsApp del vecino
+        await oikos(`chatAskDelete('um-1')`);
+        modal = await oikos(MODAL);
+        record('uno que salio por UltraMsg: dice que se intenta retirar del WhatsApp del vecino', modal.open && /se intenta retirar del WhatsApp del vecino/.test(modal.note), JSON.stringify(modal));
+        await oikos(`closeModal('modal-chat-delete')`);
+        // Sin el privilegio de borrar para todos: la opcion sale apagada y dice por que; solo para mi sigue
+        await page.evaluate('window.__canAll = false');
+        await oikos(`chatAskDelete('um-1')`);
+        modal = await oikos(MODAL);
+        const before = await page.evaluate('window.__dels.length');
+        await oikos(`(async () => { chatDeleteRun('todos'); await new Promise((r) => setTimeout(r, 300)); })()`);
+        equal('sin el privilegio, «para todos» sale apagada, dice cual privilegio falta y no llama al servidor', [modal.allOff, modal.meOff, /Borrar mensajes del chat para todos/.test(modal.note), (await page.evaluate('window.__dels.length')) - before], [true, false, true, 0]);
+        await oikos(`closeModal('modal-chat-delete')`);
+        // Con todo borrado para todos (y sin poder restaurar lo de todos), el chat lo dice en vez de quedar en blanco
+        await page.evaluate(`(() => { window.__chatMsgs.forEach((m) => { m.deleted = { at: new Date().toISOString(), byId: 'otro', byName: 'Otra', phone: 'queda' }; }); window.__msgCb4(window.__chatMsgs.map((m) => ({ ...m })), null); })()`);
+        record('si todos los mensajes estan borrados, el chat lo dice y ofrece verlos', /están borrados/.test(await oikos(`document.getElementById('chat-messages').textContent`)) && /5 mensajes borrados/.test((await bar())[1]));
+        await oikos(`chatToggleDeleted()`);
+        record('sin el privilegio no hay Restaurar en lo borrado para todos', (await oikos(BUBBLES)).every((b) => b.gone && !b.restore));
+        equal('nada de esto abrio un cuadro de error', await oikos('window.__alerts4'), []);
+        await page.evaluate(`(() => { window.sisdelChats = window.__realChats4; })()`);
+        await oikos(`(() => { window.alert = window.__realAlert4; chatMessages = []; chatCurrentId = null; chatShowDeleted = false; navigate('dashboard'); })()`);
+        }
+
         console.log('\nLote o casa');
         const finRef = (id) => condoRef.collection('finanzas_residentes').doc(id);
         // El formulario de un residente nuevo pide el tipo; el de uno que ya existia sin tipo se puede editar sin elegirlo

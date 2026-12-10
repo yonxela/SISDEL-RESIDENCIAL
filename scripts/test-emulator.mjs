@@ -514,6 +514,24 @@ async function run() {
     await refusedWith('no se le escribe a un numero cualquiera', () => sendChat(admin, { chatId: '50299990000', text: 'Hola' }), 'not-found');
     const chatRead = await httpsCallable(admin.functions, 'markChatRead')({ chatId: ANA_TEL });
     equal('marcar como leido funciona', chatRead.data.ok, true);
+    // Borrar un mensaje enviado (2026-12-10): solo para quien lo borra o, con su privilegio, para todos (lo decide el servidor)
+    const delChat = (c, data) => httpsCallable(c.functions, 'deleteChatMessage')(data);
+    const chatMsg = () => getDoc(doc(admin.db, `condominios/${A}/whatsapp_chats/${ANA_TEL}/wa_mensajes/${chatSent.data.id}`)).then((d) => d.data());
+    const delMine = await delChat(admin, { chatId: ANA_TEL, messageId: chatSent.data.id, scope: 'yo' });
+    equal('el administrador borra un mensaje solo para el: queda oculto para su usuario y sigue en la base', [delMine.data.ok, delMine.data.changed, Object.keys((await chatMsg()).hiddenFor), (await chatMsg()).body], [true, true, [admin.auth.currentUser.uid], 'Hola Ana, prueba del chat']);
+    equal('y lo restaura', [(await delChat(admin, { chatId: ANA_TEL, messageId: chatSent.data.id, scope: 'yo', restore: true })).data.restored, Object.keys((await chatMsg()).hiddenFor)], [true, []]);
+    await denied('un vecino no borra mensajes del chat', () => delChat(ana, { chatId: ANA_TEL, messageId: chatSent.data.id, scope: 'yo' }));
+    await denied('ni el auditor', () => delChat(auditor, { chatId: ANA_TEL, messageId: chatSent.data.id, scope: 'todos' }));
+    await refusedWith('el admin de otro condominio no borra un mensaje de este', () => delChat(luciaFin, { chatId: ANA_TEL, messageId: chatSent.data.id, scope: 'todos' }), 'not-found');
+    await allowed('el Master le quita al administrador «Borrar mensajes del chat para todos»', () => updateDoc(doc(master.db, `condominios/${A}/usuarios/u-fernando`), { privilegios: { 'finanzas.cuotas_mes': true, 'finanzas.whatsapp_chat_borrar': false } }));
+    await refusedWith('sin ese privilegio no borra para todos', () => delChat(admin, { chatId: ANA_TEL, messageId: chatSent.data.id, scope: 'todos' }), 'permission-denied');
+    equal('pero si solo para el', (await delChat(admin, { chatId: ANA_TEL, messageId: chatSent.data.id, scope: 'yo' })).data.changed, true);
+    await allowed('el Master se lo devuelve', () => updateDoc(doc(master.db, `condominios/${A}/usuarios/u-fernando`), { privilegios: { 'finanzas.cuotas_mes': true } }));
+    const delAll = await delChat(admin, { chatId: ANA_TEL, messageId: chatSent.data.id, scope: 'todos' });
+    const goneMsg = await chatMsg();
+    equal('con el privilegio lo borra para todos: queda quien lo borro, y el mensaje no se borra de la base', [delAll.data.ok, delAll.data.changed, goneMsg.deleted.byId, !!goneMsg.deleted.at, goneMsg.body], [true, true, admin.auth.currentUser.uid, true, 'Hola Ana, prueba del chat']);
+    await denied('nadie marca un mensaje como borrado desde el navegador', () => setDoc(doc(admin.db, `condominios/${A}/whatsapp_chats/${ANA_TEL}/wa_mensajes/${chatSent.data.id}`), { deleted: null }, { merge: true }));
+    equal('y lo restaura para todos (queda el rastro)', [(await delChat(admin, { chatId: ANA_TEL, messageId: chatSent.data.id, scope: 'todos', restore: true })).data.restored, (await chatMsg()).deleted, (await chatMsg()).deletedLog.length], [true, null, 1]);
 
     // ───────── Mora automatica: el Sistema Financiero decide el estado de pago ─────────
     console.log('\nMora automatica');

@@ -151,6 +151,7 @@ service cloud.firestore {
     function pFinanzasConfigConceptos(c) { return pFinanzasUsar(c) && childOk(c, 'finanzas.config_conceptos'); }
     function pFinanzasDeshacer(c) { return pFinanzasUsar(c) && childOk(c, 'finanzas.deshacer'); }
     function pFinanzasWhatsappChat(c) { return can(c, 'finanzas.whatsapp_chat', ['admin']); }
+    function pFinanzasWhatsappChatBorrar(c) { return pFinanzasWhatsappChat(c) && childOk(c, 'finanzas.whatsapp_chat_borrar'); }
     // Rondas de vigilancia (RONDIN)
     function pRondasVer(c) { return can(c, 'rondas.ver', ['admin', 'supervisor', 'auditor']); }
     function pRondasGestionar(c) { return can(c, 'rondas.gestionar', ['admin', 'supervisor']); }

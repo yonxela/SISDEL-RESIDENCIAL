@@ -231,6 +231,10 @@
                 // Chat de WhatsApp con los residentes (pedido del dueno, 2026-11-17): paraguas propio, del administrador por defecto;
                 // a cualquier otro usuario se le da en Configuracion. Las reglas solo dejan leer; escribe el servidor (whatsapp-chat.js).
                 { key: 'finanzas.whatsapp_chat', sub: 'WhatsApp', label: 'Chat de WhatsApp con residentes', description: 'La pantalla Chats WhatsApp de OIKOS: ver las conversaciones con los residentes (lo que se les envió, si les llegó y si lo leyeron, y lo que respondieron) y contestarles desde el WhatsApp del condominio. Son conversaciones privadas.', roles: ['admin'], sensitive: true, enforce: 'reglas' },
+                // Borrar un mensaje enviado para TODOS (pedido del usuario el 2026-12-10): deja de verse en el chat para todos los usuarios
+                // de la oficina y, si salio por UltraMsg, se retira del WhatsApp del vecino. Lo exige el servidor (deleteChatMessage).
+                // "Solo para mi" no lo necesita: basta el chat. Nada se borra de la base (queda quien lo borro y se puede restaurar).
+                { key: 'finanzas.whatsapp_chat_borrar', sub: 'WhatsApp', parent: 'finanzas.whatsapp_chat', label: 'Borrar mensajes del chat para todos', description: 'En Chats WhatsApp, borrar un mensaje enviado «para todos»: deja de verse en el chat para todos los usuarios de la oficina y, donde WhatsApp lo permite, se retira del teléfono del vecino. Queda anotado quién lo borró y se puede restaurar. Borrar «solo para mí» no necesita este privilegio. Viene con el chat de WhatsApp: para que alguien no lo tenga, desmárquelo aquí.', sensitive: true, enforce: 'reglas' },
             ]
         },
         {

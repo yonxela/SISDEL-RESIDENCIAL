@@ -32,6 +32,8 @@ const jid = (p) => `${p}@c.us`;
 const ME = '50243093379';
 // Telefonos inventados: Ana en A; Beto en A con dos lotes (el mismo telefono); Carla en A y tambien en B
 const ANA = '50244440101', BETO = '50244440202', CARLA = '50244440303', DORA = '50244440404', NADIE = '50244449999', SIN = 'sin-telefono';
+// Feli (de Guatemala) y Gary (un numero de Estados Unidos, +1): para lo que Meta no entrega con la plantilla corta
+const FELI = '50244440606', GARY = '15085550199';
 
 async function cleanup() {
     for (const id of [A, B]) await db.recursiveDelete(db.doc(`condominios/${id}`));
@@ -49,6 +51,8 @@ await user(A, 'carla', 'Carla Demo', 'C004', '44440303');
 await user(A, 'sinfono', 'Sin Telefono', 'C005', '');
 await user(A, 'dora', 'Dora Oficial', 'C006', '44440404');
 await user(A, 'eva', 'Eva Sin Chat', 'C007', '44440505');
+await user(A, 'feli', 'Feli Corta', 'C008', '44440606');
+await user(A, 'gary', 'Gary Lejos', 'C009', '+1 (508) 555-0199');
 await user(A, 'adm-chat', 'Administradora', '', '', 'admin');
 await user(B, 'carla-b', 'Carla en B', 'L-9', '+50244440303');
 C._resetIndex();
@@ -244,6 +248,153 @@ equal('cuando el vecino responde, su respuesta queda en el mismo chat, sin leer,
 r = await C.sendMessage({ db, whatsapp: fakeWa, condominioId: A, caller, data: { chatId: ANA, text: 'Por UltraMsg' } });
 equal('sin el WhatsApp oficial, un chat que empezo por UltraMsg se contesta por UltraMsg (sin la regla de las 24 horas)', [r.ok, r.channel, sent[sent.length - 1].body], [true, 'ultramsg', 'Por UltraMsg']);
 equal('Meta no guarda los mensajes de antes', (await C.loadHistory({ db, whatsapp: metaWa, condominioId: A, data: { chatId: DORA } })).reason, 'meta');
+
+console.log('\nMeta no entrega la plantilla corta (fallo 131049): se reenvia sola con el aviso general (2026-12-10)');
+{
+    const BLOCK = [{ code: 131049, title: 'This message was not delivered to maintain healthy ecosystem engagement.' }];
+    const calls = [];
+    let generalFails = false;
+    const retryWa = {
+        ...metaWa, chatTemplate: shortOf,
+        sendChat: async (cfg, phone, body, ref, channel, template) => {
+            calls.push({ phone, body, tpl: template ? template.tpl.name : null, fallback: !!(template && template.fallback) });
+            if (generalFails && template && template.tpl.name === 'aviso_general') return { ok: false, error: 'Meta (131048): limite' };
+            return { ok: true, id: `wamid.r${calls.length}` };
+        }
+    };
+    const failed = (phone, id, errors = BLOCK) => metaBody([], [mStatus(phone, id, 'failed', errors)]);
+    equal('el aviso de Meta trae el codigo del fallo', C.parseMeta(failed(FELI, 'wamid.x'), now)[0].errorCode, 131049);
+    r = await C.sendMessage({ db, whatsapp: retryWa, condominioId: A, caller, data: { residentId: 'feli', text: 'Buenos dias' } });
+    const feliId = r.id;
+    equal('a un vecino que nunca escribio le sale primero la plantilla corta (con la general de respaldo)', [r.template, calls[0].tpl, calls[0].fallback], ['mensaje_chat', 'mensaje_chat', true]);
+    await C.handleWebhook({ db, body: metaBody([], [mStatus(FELI, 'wamid.r1', 'sent')]), whatsapp: retryWa });
+    let w = await C.handleWebhook({ db, body: failed(FELI, 'wamid.r1'), whatsapp: retryWa });
+    let fm = (await msgsA(FELI).doc(feliId).get()).data();
+    chat = (await chatA(FELI).get()).data();
+    equal('Meta la acepta y despues avisa que no la entrego: el servidor la reenvia sola con el aviso general', [w.retried, calls.length, calls[1].tpl, calls[1].fallback, calls[1].phone, calls[1].body], [1, 2, 'aviso_general', false, FELI, 'Buenos dias']);
+    equal('el mismo mensaje del chat queda con lo que de verdad le llega, en cola otra vez y sin el error', [fm.template, fm.waId, fm.ack, fm.error, fm.errorCode, /^Hola Feli Corta, la administración de Chat A le informa: Buenos dias\./.test(fm.body), fm.aviso], ['aviso_general', 'wamid.r2', 'pending', '', null, true, 'Buenos dias']);
+    equal('y dice lo que paso (de que plantilla venia, el motivo y su codigo)', [fm.retry.status, fm.retry.from, fm.retry.to, fm.retry.waId, fm.retry.errorCode, /healthy ecosystem/.test(fm.retry.error)], ['reenviado', 'mensaje_chat', 'aviso_general', 'wamid.r1', 131049, true]);
+    equal('la lista de chats sigue al mensaje reenviado y el chat recuerda que a ese telefono no le llega la corta', [chat.lastMessage.id, chat.lastMessage.ack, /^Hola Feli/.test(chat.lastMessage.text), !!chat.marketingBlockedAt], ['wamid.r2', 'pending', true, true]);
+    w = await C.handleWebhook({ db, body: failed(FELI, 'wamid.r1'), whatsapp: retryWa });
+    equal('si Meta repite el mismo aviso, no se reenvia otra vez', [w.retried, calls.length], [0, 2]);
+    await C.handleWebhook({ db, body: metaBody([], [mStatus(FELI, 'wamid.r2', 'delivered')]), whatsapp: retryWa });
+    equal('las palomitas del reenviado llegan al mismo mensaje', (await msgsA(FELI).doc(feliId).get()).data().ack, 'device');
+    r = await C.sendMessage({ db, whatsapp: retryWa, condominioId: A, caller, data: { chatId: FELI, text: 'Otro aviso para Feli' } });
+    equal('los siguientes mensajes a ese telefono salen de una vez con el aviso general', [r.template, calls[2].tpl, calls[2].fallback], ['aviso_general', 'aviso_general', false]);
+    await chatA(FELI).set({ marketingBlockedAt: new Date(Date.now() - 31 * 86400000).toISOString() }, { merge: true });
+    r = await C.sendMessage({ db, whatsapp: retryWa, condominioId: A, caller, data: { chatId: FELI, text: 'Un mes despues' } });
+    equal('pasados 30 dias se vuelve a probar con la corta', [r.template, calls[3].tpl], ['mensaje_chat', 'mensaje_chat']);
+    // Si el reenvio tampoco sale, el mensaje queda como no entregado con su motivo y lo que se intento
+    generalFails = true;
+    w = await C.handleWebhook({ db, body: failed(FELI, 'wamid.r4'), whatsapp: retryWa });
+    fm = (await msgsA(FELI).doc(r.id).get()).data();
+    equal('si el aviso general tampoco sale, queda como no entregado con su motivo y lo que se intento', [w.retried, fm.ack, fm.errorCode, fm.template, fm.retry.status, fm.retry.sendError], [0, 'failed', 131049, 'mensaje_chat', 'fallo', 'Meta (131048): limite']);
+    generalFails = false;
+    // Sin el proveedor (o con otro fallo) no se reenvia: queda el motivo con su codigo
+    await chatA(FELI).set({ marketingBlockedAt: null }, { merge: true });
+    r = await C.sendMessage({ db, whatsapp: retryWa, condominioId: A, caller, data: { chatId: FELI, text: 'Sin proveedor' } });
+    const before131 = calls.length;
+    w = await C.handleWebhook({ db, body: failed(FELI, `wamid.r${before131}`) });
+    fm = (await msgsA(FELI).doc(r.id).get()).data();
+    equal('sin el proveedor en el aviso no se reenvia, pero queda el codigo y el chat anotado', [w.retried, fm.ack, fm.errorCode, !!fm.retry, !!(await chatA(FELI).get()).data().marketingBlockedAt, calls.length], [0, 'failed', 131049, false, true, before131]);
+    await chatA(FELI).set({ marketingBlockedAt: null }, { merge: true });
+    r = await C.sendMessage({ db, whatsapp: retryWa, condominioId: A, caller, data: { chatId: FELI, text: 'Numero sin WhatsApp' } });
+    const beforeOther = calls.length;
+    w = await C.handleWebhook({ db, body: failed(FELI, `wamid.r${beforeOther}`, [{ code: 131026, title: 'Message undeliverable' }]), whatsapp: retryWa });
+    fm = (await msgsA(FELI).doc(r.id).get()).data();
+    equal('otro fallo (el numero no tiene WhatsApp) no se reenvia: queda su motivo y su codigo', [w.retried, fm.ack, fm.error, fm.errorCode, calls.length], [0, 'failed', 'Message undeliverable', 131026, beforeOther]);
+    // Un fallo que llega muy tarde ya no se reenvia
+    r = await C.sendMessage({ db, whatsapp: retryWa, condominioId: A, caller, data: { chatId: FELI, text: 'Fallo tardio' } });
+    await msgsA(FELI).doc(r.id).set({ at: new Date(Date.now() - 7 * 3600 * 1000).toISOString() }, { merge: true });
+    const beforeLate = calls.length;
+    w = await C.handleWebhook({ db, body: failed(FELI, `wamid.r${beforeLate}`), whatsapp: retryWa });
+    equal('un fallo que llega mas de 6 horas despues no se reenvia', [w.retried, calls.length], [0, beforeLate]);
+    // Un numero de Estados Unidos (+1): Meta no le entrega plantillas de Marketing, asi que va de una vez la general
+    r = await C.sendMessage({ db, whatsapp: retryWa, condominioId: A, caller, data: { residentId: 'gary', text: 'Hello Gary' } });
+    equal('a un numero +1 (Estados Unidos) le sale de una vez el aviso general', [r.ok, r.chatId, r.template, calls[calls.length - 1].tpl, calls[calls.length - 1].fallback], [true, GARY, 'aviso_general', 'aviso_general', false]);
+    equal('que telefonos no reciben la plantilla corta', [C.marketingBlocked({}, GARY, Date.now()), C.marketingBlocked({}, FELI, Date.now()), C.marketingBlocked({ marketingBlockedAt: new Date().toISOString() }, FELI, Date.now()), C.marketingBlocked({ marketingBlockedAt: 'x' }, FELI, Date.now())], [true, false, true, false]);
+}
+
+console.log('\nBorrar un mensaje enviado: solo para mi o para todos (2026-12-10)');
+{
+    const revoked = [];
+    let revokeOk = true;
+    const delWa = { ...fakeWa, revokeMessage: async (cfg, id) => { revoked.push(id); return revokeOk ? { ok: true } : { ok: false, error: 'Ya pasó el tiempo de WhatsApp' }; } };
+    const other = { id: 'ofi-2', name: 'Otra Oficina' };
+    const del = (data, opts = {}) => C.deleteMessage({ db, whatsapp: delWa, condominioId: A, caller, canDeleteAll: true, ...opts, data });
+    const msgOf = async (phone, id) => (await msgsA(phone).doc(id).get()).data();
+    // Mensajes nuevos en el chat de Beto (UltraMsg): uno que llega, uno que queda en cola y uno que falla
+    await C.handleWebhook({ db, body: inbound(BETO, 'in-b2', 'Gracias') });
+    const s1 = await C.sendMessage({ db, whatsapp: fakeWa, condominioId: A, caller, data: { chatId: BETO, text: 'Primero' } });
+    await C.handleWebhook({ db, body: { ...outbound(BETO, 'wa-del-1', 'Primero'), referenceId: s1.id } });
+    const s2 = await C.sendMessage({ db, whatsapp: fakeWa, condominioId: A, caller, data: { chatId: BETO, text: 'Segundo' } });
+    await C.handleWebhook({ db, body: { ...outbound(BETO, 'wa-del-2', 'Segundo'), referenceId: s2.id } });
+    failNext = true;
+    const s3 = await C.sendMessage({ db, whatsapp: fakeWa, condominioId: A, caller, data: { chatId: BETO, text: 'Este no salio' } });
+    equal('el chat termina en el mensaje que no salio', [(await chatA(BETO).get()).data().lastMessage.text, (await chatA(BETO).get()).data().lastMessage.ack], ['Este no salio', 'failed']);
+
+    // Solo para mi
+    r = await del({ chatId: BETO, messageId: s1.id, scope: 'yo' }, { canDeleteAll: false });
+    let m = await msgOf(BETO, s1.id);
+    equal('borrar solo para mi: queda oculto para quien lo borro (con su nombre y la hora) y no hace falta el privilegio de borrar para todos', [r.ok, r.scope, r.changed, Object.keys(m.hiddenFor), m.hiddenFor['adm-chat'].name, !!m.hiddenFor['adm-chat'].at, m.deleted === undefined, m.body], [true, 'yo', true, ['adm-chat'], 'Administradora', true, true, 'Primero']);
+    equal('no se llama a WhatsApp ni cambia la lista de chats', [revoked.length, (await chatA(BETO).get()).data().lastMessage.text], [0, 'Este no salio']);
+    equal('borrarlo otra vez no cambia nada', (await del({ chatId: BETO, messageId: s1.id, scope: 'yo' })).changed, false);
+    await C.deleteMessage({ db, whatsapp: delWa, condominioId: A, caller: other, data: { chatId: BETO, messageId: s1.id, scope: 'yo' } });
+    m = await msgOf(BETO, s1.id);
+    equal('otra persona de la oficina lo borra para ella: cada quien tiene lo suyo', Object.keys(m.hiddenFor).sort(), ['adm-chat', 'ofi-2']);
+    r = await del({ chatId: BETO, messageId: s1.id, scope: 'yo', restore: true });
+    m = await msgOf(BETO, s1.id);
+    equal('restaurar el mio no toca el de la otra persona', [r.restored, r.changed, Object.keys(m.hiddenFor)], [true, true, ['ofi-2']]);
+
+    // Para todos
+    await rejects('borrar para todos pide su privilegio', () => del({ chatId: BETO, messageId: s3.id, scope: 'todos' }, { canDeleteAll: false }), 'permission-denied');
+    r = await del({ chatId: BETO, messageId: s3.id, scope: 'todos' });
+    m = await msgOf(BETO, s3.id);
+    chat = (await chatA(BETO).get()).data();
+    equal('un mensaje que no se envio se borra para todos sin llamar a WhatsApp (el vecino nunca lo recibio)', [r.ok, r.phone, revoked.length, m.deleted.byId, m.deleted.byName, m.deleted.phone, !!m.deleted.at, m.body, m.ack], [true, 'no-llego', 0, 'adm-chat', 'Administradora', 'no-llego', true, 'Este no salio', 'failed']);
+    equal('la lista de chats pasa al ultimo mensaje que se ve', [chat.lastMessage.text, chat.lastMessage.id, chat.lastAt === (await msgOf(BETO, s2.id)).at], ['Segundo', 'wa-del-2', true]);
+    equal('borrarlo otra vez no cambia nada', (await del({ chatId: BETO, messageId: s3.id, scope: 'todos' })).changed, false);
+    r = await del({ chatId: BETO, messageId: s2.id, scope: 'todos' });
+    m = await msgOf(BETO, s2.id);
+    equal('uno que salio por UltraMsg se retira del WhatsApp del vecino (con su id de WhatsApp)', [r.phone, revoked, m.deleted.phone, !!m.revokedAt, (await chatA(BETO).get()).data().lastMessage.text], ['retirado', ['wa-del-2'], 'retirado', true, 'Primero']);
+    revokeOk = false;
+    r = await del({ chatId: BETO, messageId: s1.id, scope: 'todos' });
+    m = await msgOf(BETO, s1.id);
+    equal('si WhatsApp ya no deja retirarlo, se borra del chat para todos y se dice que en el telefono se queda', [r.phone, r.phoneError, m.deleted.phone, m.deleted.phoneError, m.revokedAt === undefined, (await chatA(BETO).get()).data().lastMessage.text], ['queda', 'Ya pasó el tiempo de WhatsApp', 'queda', 'Ya pasó el tiempo de WhatsApp', true, 'Hola Beto']);   // el enviado mas reciente que queda a la vista
+    revokeOk = true;
+    // Restaurar
+    r = await del({ chatId: BETO, messageId: s3.id, scope: 'todos', restore: true });
+    m = await msgOf(BETO, s3.id);
+    equal('restaurar para todos: vuelve a verse y queda el rastro de quien lo borro y quien lo restauro', [r.restored, r.changed, m.deleted, m.deletedLog.length, m.deletedLog[0].byName, m.deletedLog[0].restoredByName, m.deletedLog[0].phone, (await chatA(BETO).get()).data().lastMessage.text], [true, true, null, 1, 'Administradora', 'Administradora', 'no-llego', 'Este no salio']);
+    await rejects('restaurar para todos tambien pide el privilegio', () => del({ chatId: BETO, messageId: s2.id, scope: 'todos', restore: true }, { canDeleteAll: false }), 'permission-denied');
+    // Por el WhatsApp oficial: Meta no deja retirar un mensaje enviado
+    const metaMsg = (await msgsA(DORA).where('waId', '==', 'wamid.out1').get()).docs[0];
+    const beforeMeta = revoked.length;
+    r = await del({ chatId: DORA, messageId: metaMsg.id, scope: 'todos' });
+    equal('uno que salio por el WhatsApp oficial se borra del chat para todos, pero en el telefono se queda (Meta no deja retirarlo)', [r.phone, r.phoneError || null, revoked.length - beforeMeta, (await msgOf(DORA, metaMsg.id)).deleted.phone], ['queda', null, 0, 'queda']);
+    // Si se borran todos los mensajes que se ven, la lista queda sin texto (el chat no desaparece)
+    const eva = '50244440505';
+    for (const d of (await msgsA(eva).get()).docs) if (d.data().fromMe) await del({ chatId: eva, messageId: d.id, scope: 'todos' });
+    chat = (await chatA(eva).get()).data();
+    equal('un mensaje recibido sigue siendo el ultimo que se ve', chat.lastMessage.text, 'Ya pague');
+    for (const d of (await msgsA(GARY).get()).docs) await del({ chatId: GARY, messageId: d.id, scope: 'todos' });
+    chat = (await chatA(GARY).get()).data();
+    equal('si no queda ningun mensaje a la vista, la lista queda sin texto y el chat sigue en su lugar', [chat.lastMessage.text, !!chat.lastAt, (await msgsA(GARY).get()).size > 0], ['', true, true]);
+    // Lo que no se puede
+    await rejects('no se borra un mensaje recibido', () => del({ chatId: BETO, messageId: 'in-b2', scope: 'yo' }), 'failed-precondition');
+    await rejects('ni uno de otro condominio', () => C.deleteMessage({ db, whatsapp: delWa, condominioId: B, caller, canDeleteAll: true, data: { chatId: BETO, messageId: s1.id, scope: 'yo' } }), 'not-found');
+    await rejects('ni uno que no existe', () => del({ chatId: BETO, messageId: 'no-existe', scope: 'yo' }), 'not-found');
+    await rejects('ni sin decir para quien', () => del({ chatId: BETO, messageId: s1.id, scope: 'cualquiera' }), 'invalid-argument');
+    await rejects('ni con un id raro', () => del({ chatId: BETO, messageId: '../x', scope: 'yo' }), 'invalid-argument');
+    // Un mensaje borrado no se reenvia aunque Meta avise el fallo 131049
+    const metaShort = { ...metaWa, chatTemplate: shortOf, sendChat: async () => ({ ok: true, id: 'wamid.borrado-1' }) };
+    await chatA(FELI).set({ marketingBlockedAt: null }, { merge: true });
+    r = await C.sendMessage({ db, whatsapp: metaShort, condominioId: A, caller, data: { chatId: FELI, text: 'Se borra antes del fallo' } });
+    await del({ chatId: FELI, messageId: r.id, scope: 'todos' });
+    let again = 0;
+    const w = await C.handleWebhook({ db, body: metaBody([], [mStatus(FELI, 'wamid.borrado-1', 'failed', [{ code: 131049, title: 'This message was not delivered to maintain healthy ecosystem engagement.' }])]), whatsapp: { ...metaShort, sendChat: async () => { again++; return { ok: true, id: 'wamid.x' }; } } });
+    equal('un mensaje ya borrado no se reenvia', [w.retried, again], [0, 0]);
+}
 
 console.log('\nImagenes y archivos (pedido del usuario el 2026-12-03)');
 {

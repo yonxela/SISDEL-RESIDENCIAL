@@ -2757,7 +2757,7 @@
                 <!-- SISDEL: las cuatro salidas del estado de cuenta, como los demas reportes: WhatsApp al residente (con su telefono),
                      Excel de verdad (.xlsx), imprimir y PDF. Ver shareEstadoCuentaWhatsApp y exportEstadoCuentaExcel -->
                 <div class="flex flex-wrap justify-end gap-2 ml-auto">
-                    <button onclick="shareEstadoCuentaWhatsApp()" title="Abre WhatsApp con el estado de cuenta (la vista elegida); al teléfono del residente si lo tiene" class="px-4 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg font-semibold text-sm transition shadow-md"><i class="fab fa-whatsapp mr-2"></i>Enviar por WhatsApp</button>
+                    <button onclick="shareEstadoCuentaWhatsApp()" title="Envía el estado de cuenta en PDF (la vista elegida) desde el WhatsApp oficial de garita.app al teléfono del residente" class="px-4 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg font-semibold text-sm transition shadow-md"><i class="fab fa-whatsapp mr-2"></i>Enviar por WhatsApp</button>
                     <button onclick="exportEstadoCuentaExcel()" class="px-4 py-2.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:hover:bg-emerald-900/50 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 rounded-lg font-semibold text-sm transition"><i class="fas fa-file-excel mr-2"></i>Exportar a Excel</button>
                     <button onclick="printEstadoCuenta()" class="px-4 py-2.5 bg-slate-100 hover:bg-slate-200 dark:bg-slate-700 dark:hover:bg-slate-600 text-slate-700 dark:text-white rounded-lg font-semibold text-sm transition"><i class="fas fa-print mr-2"></i>Imprimir</button>
                     <button onclick="downloadEstadoCuentaPDF()" class="px-4 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg font-semibold text-sm transition shadow-md"><i class="fas fa-file-pdf mr-2"></i>Descargar PDF</button>
@@ -19124,8 +19124,9 @@
             openModal('modal-tx-detail');
         }
 
-        function downloadEstadoCuentaPDF() {
-            if (!window.jspdf || !window.jspdf.jsPDF) return alert('Cargando PDF, intente en 2s.');
+        // asDoc === true: devuelve el documento jsPDF sin descargarlo (lo manda por WhatsApp shareEstadoCuentaWhatsApp)
+        function downloadEstadoCuentaPDF(asDoc) {
+            if (!window.jspdf || !window.jspdf.jsPDF) return asDoc === true ? null : alert('Cargando PDF, intente en 2s.');
             if (ecView !== 'movs') return downloadEcDuePDF();   // SISDEL: la vista elegida (cuotas pendientes)
             const { r, rows, totInc, totChg, opening, balance } = getEcData();
             if (!r) return;
@@ -19262,6 +19263,7 @@
                 doc.text(L('Generado el ' + generated + ' · garita.app'), M, H - 6);
                 doc.text(L('Página ' + i + ' de ' + pages), W - M, H - 6, { align: 'right' });
             }
+            if (asDoc === true) return doc;
             doc.save('Estado_Cuenta_' + r.unit.replace(/\s+/g, '_') + '_' + r.name.replace(/\s+/g, '_') + '.pdf');
             showToast('PDF de Estado de Cuenta generado.');
         }
@@ -19344,9 +19346,70 @@
             setTimeout(() => URL.revokeObjectURL(url), 1000);
             showToast('Excel del estado de cuenta exportado.');
         }
+        // SISDEL (2026-12-11, pedido del usuario: "al presionar Enviar por WhatsApp que sea el institucional de garita.app"):
+        // el estado de cuenta sale en PDF desde el WhatsApp OFICIAL de garita.app (Meta, plantilla estado_cuenta con el documento
+        // adjunto; con UltraMsg, el numero del condominio), el mismo envio de "Enviar PDF" de Mensajes masivos (sendReminderOne,
+        // mode 'estado'): el telefono lo toma el servidor de la ficha y lo exige el privilegio de mensajes. Sale la vista elegida
+        // (Cuotas pendientes o Con movimientos). Sin el puente del servidor (OIKOS fuera de SISDEL), sin telefono o si el servidor
+        // no puede enviarlo, se ofrece lo de antes: abrir el WhatsApp de quien envia con el resumen en texto.
+        var ecWaBusy = false;
+        function ecWaPdf(r) {
+            if (!window.jspdf || !window.jspdf.jsPDF) return null;
+            try {
+                const doc = ecView === 'movs' ? downloadEstadoCuentaPDF(true) : (() => { const dd = ecDue(); return dd ? buildEcDuePdf(dd) : null; })();
+                if (!doc) return null;
+                const uri = doc.output('datauristring');
+                const pdf = uri.slice(uri.indexOf(',') + 1);
+                return pdf ? { pdf, fileName: remEstadoFileName(r) } : null;
+            } catch (e) {
+                return null;
+            }
+        }
+        async function shareEstadoCuentaWhatsApp() {
+            const r = Store.get('residents').find(x => x.id === ecResidentId);
+            if (!r) return;
+            const bridge = remBridge();
+            if (!bridge || typeof bridge.one !== 'function') return shareEstadoCuentaMine();
+            if (ecWaBusy) return showToast('Ya se está enviando el estado de cuenta: espere un momento.');
+            const label = (r.unit ? r.unit + ' · ' : '') + (r.name || '');
+            const mine = (why) => { if (confirm(`${why}\n\n¿Abrir su propio WhatsApp con el estado de cuenta en texto, para enviarlo usted?`)) shareEstadoCuentaMine(); };
+            const phone = remWaPhone(r.contact);
+            if (!phone) return mine(`${label} no tiene un teléfono válido en su ficha: el WhatsApp de garita.app no se lo puede enviar.`);
+            ecWaBusy = true;
+            try {
+                if (!remConn || remConn.checking || !remConn.at || Date.now() - remConn.at > 5 * 60 * 1000) { try { await checkRemConnection(); } catch (e) { /* se queda con lo que se sepa */ } }
+                const meta = remMetaMode();
+                const tpl = meta && remConn.templates ? remConn.templates.estado || null : null;
+                const via = meta ? 'el WhatsApp oficial de garita.app' : 'el WhatsApp del condominio';
+                if (meta && !tpl) return mine('Falta la plantilla del estado de cuenta en el WhatsApp oficial de garita.app (pida al programador que la cargue).');
+                const known = remKnownBlock();
+                if (known) return mine(known === 'desconectado' ? `${via[0].toUpperCase() + via.slice(1)} está desconectado.` : `WhatsApp no está dejando salir los mensajes de ${via}.`);
+                const file = ecWaPdf(r);
+                if (!file) return alert(`No se pudo armar el PDF del estado de cuenta de ${label}. Intente de nuevo en unos segundos.`);
+                const text = reminderText(meta ? remTemplateAsText(tpl) : REM_ESTADO_TEXT, r);
+                const view = ecView === 'movs' ? 'con movimientos' : 'cuotas pendientes';
+                if (!confirm(`¿Enviar el estado de cuenta en PDF (${view}) a ${label} por ${via}?\n\nTeléfono de su ficha: ****${phone.slice(-4)}\n\nMensaje que acompaña al PDF:\n${text}`)) return;
+                showToast(`Enviando el estado de cuenta por ${via}...`);
+                const result = await bridge.one({ residentId: String(r.id), text, mode: 'estado', ...(meta ? { vars: remMetaVars(r, '') } : {}), pdf: file.pdf, fileName: file.fileName });
+                if (!result || !result.ok) {
+                    const error = (result && result.error) || 'No se pudo enviar.';
+                    if (/no está dejando salir/i.test(error) || /no está conectado/i.test(error)) remNoteBlock(/no está dejando salir/i.test(error) ? 'restringido' : 'desconectado', error);
+                    return mine(`No se envió por ${via}: ${error}`);
+                }
+                const outcome = remOutcome(result);
+                if (outcome === 'ok') return showToast(`Estado de cuenta enviado a ${label} por ${via}: WhatsApp lo recibió.`);
+                if (outcome === 'rejected') return alert(`El estado de cuenta a ${label} NO llegó: ${result.deliveryText}`);
+                if (outcome === 'unconfirmed' && meta) return showToast(`Estado de cuenta enviado a ${label} por el WhatsApp oficial de garita.app: Meta lo aceptó.`);
+                if (outcome === 'unconfirmed') return alert(`UltraMsg aceptó el estado de cuenta para ${label}, pero todavía no se sabe si llegó (${remPendingText(result.delivery)}).`);
+                return mine(`No salió el estado de cuenta a ${label}${result.error ? ': ' + result.error : '.'}`);
+            } finally {
+                ecWaBusy = false;
+            }
+        }
         // WhatsApp no recibe archivos por enlace: se abre con un resumen en texto (pagos, cargos, saldo, mora y los
-        // ultimos movimientos). Si el residente tiene telefono, el mensaje va dirigido a el; si no, se elige el contacto
-        function shareEstadoCuentaWhatsApp() {
+        // ultimos movimientos). Si el residente tiene telefono, el mensaje va dirigido a el; si no, se elige el contacto.
+        // Desde el 2026-12-11 es el respaldo del envio por el WhatsApp de garita.app (sale del WhatsApp de quien envia)
+        function shareEstadoCuentaMine() {
             if (typeof SisdelReportExport === 'undefined') return alert('El módulo de exportación no cargó. Recargue la página e intente de nuevo.');
             const model = ecView === 'movs' ? ecReportModel(true) : ecDueModel(true);
             if (!model) return;

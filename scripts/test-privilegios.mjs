@@ -57,7 +57,7 @@ yes('hay un privilegio para cada opcion: ya son mas de 130', P.KEYS.length >= 13
     yes('actualizar saldo: finanzas.html guarda las imagenes aparte (finanzas_respaldos) con quien y la hora del servidor', /collection\('finanzas_respaldos'\)/.test(fin) && /canSave: SISDEL\.can\('finanzas\.saldos_ajustar'\)/.test(fin) && /createdAt: firebase\.firestore\.FieldValue\.serverTimestamp\(\)/.test(fin));
     yes('actualizar saldo: las reglas exigen privilegio, motivo, respaldo de ese residente, quien y la fecha de hoy; anularlo tambien pide el privilegio', /saldoAjuste', false\) == true \? balanceAdjustOk\(\) :/.test(rules) && /function balanceAdjustOk\(\) \{/.test(rules) && /d\.reason\.size\(\) >= 10/.test(rules) && /finanzas_respaldos\/\$\(d\.respaldoIds\[0\]\)\)\.data\.get\('resiId', ''\) == d\.resiId/.test(rules) && /resource\.data\.get\('saldoAjuste', false\) == true \? pFinanzasSaldosAjustar\(condoId\) :/.test(rules) && /match \/finanzas_respaldos\/\{docId\} \{/.test(rules) && /allow create: if pFinanzasSaldosAjustar\(condoId\) && respaldoOk\(\);/.test(rules));
 }
-equal('hay 174 privilegios: 35 paraguas y 139 acciones', [P.KEYS.length, roots.length, kids.length], [174, 35, 139]);
+equal('hay 175 privilegios: 35 paraguas y 140 acciones', [P.KEYS.length, roots.length, kids.length], [175, 35, 140]);
 yes('el boton "Limpiar Base de Datos" de OIKOS, su funcion y su privilegio ya no existen', !P.KEYS.some((k) => (k.key || k) === 'finanzas.limpiar') && !/clearDB|btn-clear/.test(fs.readFileSync(new URL('../finanzas/index.html', import.meta.url), 'utf8')) && !/clearDB|btn-clear|'limpiar'/.test(fs.readFileSync(new URL('../finanzas-bloqueo.js', import.meta.url), 'utf8')));
 yes('solo los paraguas traen roles por defecto', roots.every((i) => Array.isArray(i.roles)) && kids.every((i) => i.roles === undefined));
 yes('cada accion cuelga de un paraguas que existe y aparece antes', kids.every((i) => P.KEYS.includes(i.parent) && P.KEYS.indexOf(i.parent) < P.KEYS.indexOf(i.key)));
@@ -743,6 +743,19 @@ yes('admin.html carga la pantalla de privilegios', /privilegios-ui\.js/.test(rea
     yes('el reporte financiero de la lista abre su ventana', /onclick="openReportModal\(\)" id="rep-tab-resumen"/.test(oikos));
     yes('la barra de Contabilidad ya no tiene el boton "Reporte" (el reporte financiero se abre desde Reportes) y conserva Cargo, Ingreso y Gasto', !/id="lbl-btn-report"/.test(oikos) && !/button onclick="openReportModal\(\)"/.test(oikos) && ["openModal('modal-bulk-charge')", "openModal('modal-income')", "openModal('modal-expense')"].every((a) => oikos.includes(`onclick="${a}"`)) && !/#view-accounting button\[onclick="openReportModal\(\)"\]/.test(read('finanzas-bloqueo.js')));
     yes('la barra de Contabilidad ya no tiene el boton PDF (dependia de la ventana del reporte financiero; el PDF del mes esta en Reportes)', !/exportToPDF/.test(oikos) && !/exportToPDF/.test(read('finanzas-bloqueo.js')));
+    {
+        // 2026-12-11 (pedido del usuario): "Editar residentes: solo NIT, telefono, lote o casa y Airbnb" (finanzas.residentes_editar_limitado)
+        const rules = read('firestore.rules');
+        const bloq = read('finanzas-bloqueo.js');
+        yes('edicion limitada: las reglas la dejan tocar solo el NIT, el tipo y el Airbnb del residente y el telefono de un vecino', /function limitedResidentKeys\(\) \{ return \['nit', 'ownerGroup', 'unitType', 'airbnb', 'airbnbHost', 'airbnbPhone'\]; \}/.test(rules)
+            && /\|\| \(pFinanzasResidentesEditarLimitado\(condoId\) && limitedResidentOk\(\)\)/.test(rules)
+            && /\|\| \(pFinanzasResidentesEditarLimitado\(condoId\) && resource\.data\.role == 'vecino'\s+&& request\.resource\.data\.diff\(resource\.data\)\.affectedKeys\(\)\.hasOnly\(\['phone', 'updatedAt'\]\)/.test(rules));
+        yes('edicion limitada: OIKOS guarda solo esos datos (RES_LIMITED_KEYS) y no revisa el DPI repetido', /var RES_LIMITED_KEYS = \['contact', 'nit', 'ownerGroup', 'unitType', 'airbnb', 'airbnbHost', 'airbnbPhone'\];/.test(oikos)
+            && /const limitedEdit = !!\(id && prev && window\.sisdelResEditLimited === true\);/.test(oikos) && /if \(limitedEdit\) Object\.keys\(data\)\.forEach\(\(k\) => \{ if \(!RES_LIMITED_KEYS\.includes\(k\)\) delete data\[k\]; \}\);/.test(oikos)
+            && /const duplicate = dpi && !limitedEdit \?/.test(oikos));
+        yes('edicion limitada: el bloqueo la activa solo sin la edicion total, cierra los demas campos y avisa arriba del formulario', /const limitedOnly = !can\(PREFIX \+ 'residentes_editar'\) && can\(PREFIX \+ 'residentes_editar_limitado'\);/.test(bloq)
+            && /win\.sisdelResEditLimited = limitedOnly;/.test(bloq) && /note\.id = 'res-limited-note';/.test(bloq) && /const keys = editing \? \['residentes_editar', 'residentes_editar_limitado'\] : \['residentes_crear'\];/.test(bloq));
+    }
     // Estado de cuenta de un residente: WhatsApp, Excel, imprimir y PDF, con los mismos datos y la misma mora que la pantalla
     const ecButtons = oikos.slice(oikos.indexOf('id="modal-estado-cuenta"'), oikos.indexOf('<!-- RECEIPT IMAGE VIEWER -->'));
     yes('el Estado de cuenta ofrece Enviar por WhatsApp, Exportar a Excel, Imprimir y Descargar PDF', ['shareEstadoCuentaWhatsApp()', 'exportEstadoCuentaExcel()', 'printEstadoCuenta()', 'downloadEstadoCuentaPDF()'].every((a) => ecButtons.includes(`onclick="${a}"`)) && /Enviar por WhatsApp/.test(ecButtons) && /Exportar a Excel/.test(ecButtons));

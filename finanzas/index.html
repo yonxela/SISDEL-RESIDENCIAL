@@ -7268,18 +7268,23 @@
             return String(maxNum + 1).padStart(3, '0');
         }
 
+        // SISDEL: lo unico que guarda la edicion limitada de un residente (las reglas y finanzas-sync.js exigen lo mismo)
+        var RES_LIMITED_KEYS = ['contact', 'nit', 'ownerGroup', 'unitType', 'airbnb', 'airbnbHost', 'airbnbPhone'];
         function handleResidentSubmit(e) {
             e.preventDefault();
             const after = resAfterSave; resAfterSave = null;   // SISDEL: 'next' (guardar y pasar al siguiente) o 'new' (guardar y agregar otro)
             const res = Store.get('residents');
             const id = residentBeingEditedId;
             const prev = id ? res.find(r => String(r.id) === String(id)) : null;
+            // SISDEL (2026-12-11): edicion LIMITADA de un residente que ya existe (finanzas-bloqueo.js pone sisdelResEditLimited a quien
+            // solo tiene "Editar residentes: solo NIT, telefono, lote o casa y Airbnb"): se guarda solo eso, nunca los demas campos
+            const limitedEdit = !!(id && prev && window.sisdelResEditLimited === true);
             const val = (elId) => ((document.getElementById(elId) || {}).value || '').trim();
             const phoneInput = val('res-contact');
             const contactStr = phoneInput ? `${document.getElementById('res-country-code').value}${phoneInput}` : '';
             // SISDEL: el DPI ya no es obligatorio (muchos propietarios no lo dieron); si se escribe, no se repite
             const dpi = val('res-dpi');
-            const duplicate = dpi ? res.find(r => r.dpi === dpi && String(r.id) !== String(id)) : null;
+            const duplicate = dpi && !limitedEdit ? res.find(r => r.dpi === dpi && String(r.id) !== String(id)) : null;
             if (duplicate) { alert(`Ya existe un residente con este DPI: ${duplicate.name} (${duplicate.unit})`); resTab('owner'); return; }
             // Meses marcados sin ningun concepto con monto: se avisa antes de guardar nada
             if (getSelectedResRetroMonths().length && !resChosenFee(null)) {
@@ -7313,6 +7318,7 @@
             if (airbnb || (prev && prev.airbnb !== undefined)) data.airbnb = airbnb;
             opt('airbnbHost', airbnb ? val('res-airbnb-host').replace(/\s+/g, ' ').slice(0, 80) : '');
             opt('airbnbPhone', airbnb ? val('res-airbnb-phone').replace(/[^0-9+ -]/g, '').replace(/\s+/g, ' ').trim().slice(0, 20) : '');
+            if (limitedEdit) Object.keys(data).forEach((k) => { if (!RES_LIMITED_KEYS.includes(k)) delete data[k]; });
             let newResidentId = null;
             if (id) {
                 const idx = res.findIndex(r => String(r.id) === String(id));

@@ -34,6 +34,9 @@
     const REPORT_KEYS = ['reportes_ingresos', 'reportes_morosos', 'reportes_gastos', 'reportes_libro', 'reportes_resumen', 'reportes_descuentos', 'reportes_marbetes', 'reportes_visitas', 'reportes_presupuesto'];
     const ANNUL_KEYS = ['pagos_anular', 'egresos_anular', 'cargos_anular', 'mora_descontar', 'saldos_ajustar'];
     const CONFIG_WRITE_KEYS = ['config_general', 'config_cuota', 'config_conceptos'];
+    // Los campos del formulario del residente que la edicion LIMITADA no cambia (quedan abiertos res-contact, res-country-code, el tipo
+    // de propiedad, res-airbnb, res-airbnb-host, res-airbnb-phone y res-nit)
+    const LIMITED_LOCKED_FIELDS = ['res-name', 'res-fase', 'res-unit', 'res-email', 'res-owner', 'res-direccion', 'res-dpi', 'res-notes', 'res-water'];
 
     // Pantallas del menu y el privilegio (basta uno) que abre cada una
     const VIEWS = {
@@ -64,7 +67,8 @@
         [/^(openFeeRun|applyFeeRun)\(/, ['cuotas_mes']],
         [/^(openResidentFeeMonths|toggleResRetro|shiftResRetroYear|setAllResRetroMonths)\(/, ['cuotas_meses']],
         [/^openModal\('modal-resident'\)/, ['residentes_crear']],
-        [/^editResident\(/, ['residentes_editar']],
+        // Editar un residente: la edicion total o la limitada (solo NIT, telefono, lote o casa y Airbnb; los demas campos quedan cerrados)
+        [/^editResident\(/, ['residentes_editar', 'residentes_editar_limitado']],
         [/^(openBulkType|applyBulkType|openAssignFases|applyAssignFases)\(/, ['residentes_editar']],
         [/^(openFiniquito|reactivateResident|handleFiniquitoSubmit)\(/, ['residentes_finiquitar']],
         [/^deleteResident\(/, ['residentes_eliminar']],
@@ -196,10 +200,11 @@
         [['residentes_datos'], [
             '#view-residents thead th:nth-child(3)', '#residents-table-body td:nth-child(3)',
             '#view-residents thead th:nth-child(5)', '#residents-table-body td:nth-child(5)',
-            'div:has(> #res-dpi)', 'div:has(> #res-lot)', 'div:has(> #res-notes)',
-            // Pestana Propietario del formulario de residente (nombre del dueno, NIT, direccion, DPI, observaciones)
-            '#res-tab-owner', '#form-resident [data-res-pane="owner"]'
+            'div:has(> #res-dpi)', 'div:has(> #res-lot)', 'div:has(> #res-notes)'
         ]],
+        // Pestana Propietario del formulario de residente (nombre del dueno, NIT, direccion, DPI, observaciones). La edicion limitada
+        // la necesita por el NIT (el DPI y las observaciones siguen pidiendo residentes_datos, arriba)
+        [['residentes_datos', 'residentes_editar_limitado'], ['#res-tab-owner', '#form-resident [data-res-pane="owner"]']],
         // Sin ver estados de cuenta tampoco se ve lo que debe cada residente en la lista: ni la columna Saldo (con su mora y su saldo a favor) ni la
         // marca MORA junto al nombre (pedido del usuario el 2026-11-30 para la plantilla PROGRAMA SEGURIDAD de La Perla); el orden "Mayor morosidad
         // primero" se quita en install (paso 7)
@@ -208,7 +213,8 @@
             // El estado de cuenta en PDF por WhatsApp (Mensajes, 2026-11-30)
             '#rem-mode-estado', '#rem-estado-box', '#rem-estado-prep']],
         [['residentes_crear'], ['#view-residents button[onclick="openModal(\'modal-resident\')"]']],
-        [['residentes_editar'], ['#residents-table-body button[onclick^="editResident("]', '#res-nav', '#res-jump-wrap', '#res-bulk-type-btn', '#modal-bulk-type', '#res-assign-fase-btn', '#rem-fase-assign', '#modal-assign-fases', '#rem-rec-list button[onclick^="editResident("]']],
+        [['residentes_editar', 'residentes_editar_limitado'], ['#residents-table-body button[onclick^="editResident("]', '#res-nav', '#res-jump-wrap', '#rem-rec-list button[onclick^="editResident("]']],
+        [['residentes_editar'], ['#res-bulk-type-btn', '#modal-bulk-type', '#res-assign-fase-btn', '#rem-fase-assign', '#modal-assign-fases']],
         [['cuotas_meses'], ['#res-retro-wrap', '#residents-table-body .dropdown button[onclick^="openResidentFeeMonths("]']],
         [['residentes_finiquitar'], ['#residents-table-body .dropdown button[onclick^="openFiniquito("]', '#residents-table-body .dropdown button[onclick^="reactivateResident("]', '#modal-finiquito']],
         [['residentes_eliminar'], ['#residents-table-body .dropdown button[onclick^="deleteResident("]']],
@@ -343,7 +349,7 @@
         let style = doc.getElementById('sisdel-privilegios');
         if (!style) { style = doc.createElement('style'); style.id = 'sisdel-privilegios'; doc.head.appendChild(style); }
         // (el nombre bloqueado de un residente se ve atenuado: ver "Nombre del residente" abajo)
-        style.textContent = cssFor(can) + '\n#res-name.sisdel-name-locked { opacity: 0.7 !important; cursor: not-allowed !important; }';
+        style.textContent = cssFor(can) + '\n#res-name.sisdel-name-locked, #form-resident .sisdel-limited-locked { opacity: 0.7 !important; cursor: not-allowed !important; }';
 
         // 2. Campos de configuracion sin permiso
         Object.entries(DISABLE).forEach(([name, selectors]) => {
@@ -376,8 +382,8 @@
             let missing = checkAttribute(form.getAttribute('onsubmit'), can);
             if (!missing && /^handleResidentSubmit\(/.test(form.getAttribute('onsubmit').trim())) {
                 const editing = win.eval('typeof residentBeingEditedId !== "undefined" && residentBeingEditedId !== null');
-                const key = editing ? 'residentes_editar' : 'residentes_crear';
-                if (!can(PREFIX + key)) missing = [key];
+                const keys = editing ? ['residentes_editar', 'residentes_editar_limitado'] : ['residentes_crear'];
+                if (!hasAny(can, keys)) missing = keys;
             }
             if (!missing) return;
             event.stopPropagation();
@@ -462,6 +468,45 @@
                 };
             });
         }
+        // Edicion LIMITADA del residente (finanzas.residentes_editar_limitado sin la edicion total, 2026-12-11): al editar a uno que ya
+        // existe solo quedan abiertos el telefono, el tipo de propiedad (lote o casa), el Airbnb con su encargado y el NIT; lo demas se ve
+        // pero no se cambia, y un aviso arriba lo dice. handleResidentSubmit (OIKOS) tampoco escribe otra cosa (sisdelResEditLimited);
+        // finanzas-sync.js y las reglas lo exigen de todos modos. Registrar un residente nuevo sigue siendo de residentes_crear.
+        const limitedOnly = !can(PREFIX + 'residentes_editar') && can(PREFIX + 'residentes_editar_limitado');
+        try { win.sisdelResEditLimited = limitedOnly; } catch (e) { /* ignorar */ }
+        if (limitedOnly) {
+            const LIMITED_LOCK = LIMITED_LOCKED_FIELDS;
+            const LIMITED_TITLE = 'Su usuario solo puede cambiar el teléfono, el tipo de propiedad (lote o casa), el Airbnb y el NIT.';
+            const editingNow = () => { try { return win.eval('typeof residentBeingEditedId !== "undefined" && residentBeingEditedId !== null'); } catch (e) { return false; } };
+            const lockLimited = (locked) => {
+                LIMITED_LOCK.forEach((id) => {
+                    const field = doc.getElementById(id);
+                    if (!field) return;
+                    if (field.tagName === 'SELECT') field.disabled = locked; else field.readOnly = locked;
+                    field.title = locked ? LIMITED_TITLE : '';
+                    field.classList.toggle('sisdel-limited-locked', locked);
+                });
+                let note = doc.getElementById('res-limited-note');
+                const tabs = doc.getElementById('res-tabs');
+                if (!note && tabs && tabs.parentNode) {
+                    note = doc.createElement('p');
+                    note.id = 'res-limited-note';
+                    note.className = 'mb-3 rounded-lg border border-amber-300 bg-amber-50 text-amber-900 dark:border-amber-700 dark:bg-amber-900/20 dark:text-amber-200 px-3 py-2 text-xs font-semibold';
+                    note.textContent = 'Edición limitada: solo puede cambiar el teléfono, si es solo lote o casa con lote, si la casa está en Airbnb y el NIT (pestaña Propietario). Los demás datos se ven pero no se cambian.';
+                    tabs.parentNode.insertBefore(note, tabs);
+                }
+                if (note) note.classList.toggle('hidden', !locked);
+            };
+            ['editResident', 'openModal'].forEach((name) => {
+                const original = win[name];
+                if (typeof original !== 'function') return;
+                win[name] = function sisdelLimitedLock(...args) {
+                    const result = original.apply(this, args);
+                    if (name === 'editResident' || args[0] === 'modal-resident') lockLimited(editingNow());
+                    return result;
+                };
+            });
+        }
         // Cuotas por mes de un residente y cuotas automaticas: silenciosas (no son una accion del usuario)
         wrap('applyRetroactiveChargesToResident', () => (can(PREFIX + 'cuotas_meses') ? true : { value: 0 }));
         wrap('checkMonthlyFees', () => (can(PREFIX + 'cuotas_mes') ? true : false));
@@ -513,7 +558,7 @@
     return {
         install,
         internals: {
-            ACTIONS, HIDE, LOCK, DISABLE, VIEWS, VIEW_ORDER, REPORT_TABS,
+            ACTIONS, HIDE, LOCK, DISABLE, VIEWS, VIEW_ORDER, REPORT_TABS, LIMITED_LOCKED_FIELDS,
             requiredKeys, checkAttribute, viewAllowed, firstView, reportAllowed, firstReport, cssFor, statementsOf
         }
     };

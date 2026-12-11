@@ -186,6 +186,22 @@ equal('cambiar el DPI exige residentes_editar', [ok(F.residentNeeds({ ...resNow,
 equal('cambiar el nombre (vive en SISDEL) exige residentes_editar, editar usuarios y cambiar el nombre de los residentes', [ok(F.residentNeeds({ ...resNow, name: 'Ana M.', updated_at: T2 }, resNow, true), 'finanzas.residentes_editar', 'usuarios.editar', 'usuarios.vecinos_nombre'), ok(F.residentNeeds({ ...resNow, name: 'Ana M.', updated_at: T2 }, resNow, true), 'finanzas.residentes_editar', 'usuarios.editar'), ok(F.residentNeeds({ ...resNow, name: 'Ana M.', updated_at: T2 }, resNow, true), 'finanzas.residentes_editar'), ok(F.residentNeeds({ ...resNow, name: 'Ana M.', updated_at: T2 }, resNow, true), 'finanzas.residentes_finiquitar')], [true, false, false, false]);
 equal('cambiar la casa o el telefono no pide cambiar el nombre', [ok(F.residentNeeds({ ...resNow, unit: 'Casa 2', updated_at: T2 }, resNow, true), 'finanzas.residentes_editar', 'usuarios.editar'), ok(F.residentNeeds({ ...resNow, contact: '+50255550000', updated_at: T2 }, resNow, true), 'finanzas.residentes_editar', 'usuarios.editar')], [true, true]);
 equal('cambiar solo el DPI no exige editar usuarios', ok(F.residentNeeds({ ...resNow, dpi: '333', updated_at: T2 }, resNow, true), 'finanzas.residentes_editar'), true);
+// Edicion LIMITADA (2026-12-11): solo el telefono, el NIT, el tipo (lote o casa) y el Airbnb, sin la edicion total ni editar usuarios
+{
+    const lim = (next) => ok(F.residentNeeds({ ...resNow, ...next, updated_at: T2 }, resNow, true), 'finanzas.residentes_editar_limitado');
+    equal('la edicion limitada basta para el telefono, el NIT (con su ownerGroup), el tipo y el Airbnb con su encargado', [
+        lim({ contact: '+50255550000' }), lim({ nit: '1234567K', ownerGroup: 'nit:1234567K' }), lim({ unitType: 'casa' }), lim({ airbnb: true, airbnbHost: 'Pedro', airbnbPhone: '5555 0000' }),
+        lim({ contact: '+50255550000', nit: '123', ownerGroup: 'nit:123', unitType: 'lote' })], [true, true, true, true, true]);
+    equal('la edicion limitada NO cambia el nombre, el lote, la fase, el correo, el propietario, la direccion, el DPI, las observaciones ni el agua', [
+        lim({ name: 'Otra' }), lim({ unit: 'Casa 9' }), lim({ fase: '2' }), lim({ email: 'x@y.com' }), lim({ propietario: 'Otro' }), lim({ direccion: 'Zona 1' }),
+        lim({ dpi: '999' }), lim({ notes: 'x' }), lim({ waterUnits: 1 }), lim({ nit: '123', dpi: '999' }), lim({ contact: '+50255550000', unit: 'Casa 9' })], [false, false, false, false, false, false, false, false, false, false, false]);
+    equal('ni finiquita ni elimina', [lim({ status: 'closed', closedAt: T2 }), lim({ deleted: true })], [false, false]);
+    equal('la edicion total sigue igual: el telefono pide editar residentes y editar usuarios; el NIT, editar residentes', [
+        ok(F.residentNeeds({ ...resNow, contact: '+50255550000', updated_at: T2 }, resNow, true), 'finanzas.residentes_editar', 'usuarios.editar'),
+        ok(F.residentNeeds({ ...resNow, contact: '+50255550000', updated_at: T2 }, resNow, true), 'finanzas.residentes_editar'),
+        ok(F.residentNeeds({ ...resNow, nit: '123', updated_at: T2 }, resNow, true), 'finanzas.residentes_editar')], [true, false, true]);
+    equal('un residente nuevo sigue pidiendo registrar residentes (la limitada no crea)', ok(F.residentNeeds(resNow, null, false), 'finanzas.residentes_editar_limitado'), false);
+}
 
 console.log('\nEscrituras por campo y vecinos eliminados');
 equal('changedFields: solo lo que cambio mas id y sello', F.changedFields({ id: '1', a: 1, b: 2, updated_at: T2 }, { id: '1', a: 1, b: 1, updated_at: T1 }).sort(), ['b', 'id', 'updated_at']);

@@ -138,6 +138,7 @@ service cloud.firestore {
     function pFinanzasUsar(c) { return can(c, 'finanzas.usar', ['admin']); }
     function pFinanzasResidentesCrear(c) { return pFinanzasUsar(c) && childOk(c, 'finanzas.residentes_crear'); }
     function pFinanzasResidentesEditar(c) { return pFinanzasUsar(c) && childOk(c, 'finanzas.residentes_editar'); }
+    function pFinanzasResidentesEditarLimitado(c) { return pFinanzasUsar(c) && childOn(c, 'finanzas.residentes_editar_limitado'); }
     function pFinanzasResidentesContactar(c) { return pFinanzasUsar(c) && childOk(c, 'finanzas.residentes_contactar'); }
     function pFinanzasCuotasMes(c) { return pFinanzasUsar(c) && childOn(c, 'finanzas.cuotas_mes'); }
     function pFinanzasPagosRegistrar(c) { return pFinanzasUsar(c) && childOk(c, 'finanzas.pagos_registrar'); }
@@ -391,6 +392,10 @@ service cloud.firestore {
           || (pUsuariosEditar(condoId) && validUser() && paymentByHand() && stateRights() && adminNameKept() && vecinoNameOk()
               && manageable(condoId, resource.data.role) && manageable(condoId, request.resource.data.role)
               && (!touchesPower() || (pUsuariosPrivilegios(condoId) && userId != request.auth.uid)))
+          // Edicion limitada de residentes en el Sistema Financiero (finanzas.residentes_editar_limitado): solo el telefono de un vecino
+          || (pFinanzasResidentesEditarLimitado(condoId) && resource.data.role == 'vecino'
+              && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['phone', 'updatedAt'])
+              && request.resource.data.get('phone', '') is string && request.resource.data.get('phone', '').size() <= 40)
           // El vecino, desde su ficha (vecino.ficha), cambia solo su telefono y su correo
           || (pVecinoFicha(condoId) && request.auth.uid == userId && resource.data.role == 'vecino'
               && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['phone', 'email', 'updatedAt'])
@@ -560,6 +565,20 @@ service cloud.firestore {
       function ownerKeys() { return ['propietario', 'nit', 'direccion', 'dpi', 'notes', 'ownerGroup']; }
       function selfOwnerKeys() { return ['propietario', 'nit', 'direccion', 'dpi', 'ownerGroup']; }
       function ownFicha(docId) { return isResident(condoId) && request.auth.uid == docId && pVecinoFicha(condoId); }
+      // Edicion LIMITADA de un residente (finanzas.residentes_editar_limitado, 2026-12-11): solo el NIT (con su ownerGroup), si es
+      // solo lote o casa con lote y si la casa esta en Airbnb con su encargado. El telefono vive en usuarios (regla de usuarios).
+      // Nada mas: ni el agua, ni los datos del propietario, ni el finiquito
+      function limitedResidentKeys() { return ['nit', 'ownerGroup', 'unitType', 'airbnb', 'airbnbHost', 'airbnbPhone']; }
+      function limitedResidentOk() {
+        let d = request.resource.data;
+        // (se revisa solo lo que cambia: un dato viejo de otra forma no impide corregir lo demas)
+        return finChanged().hasOnly(limitedResidentKeys().concat(['updated_at', 'created_at', 'createdAt'])) && ownerGroupOk()
+          && (!finChanged().hasAny(['nit']) || (d.nit is string && d.nit.size() <= 30))
+          && (!finChanged().hasAny(['unitType']) || d.unitType in ['', 'lote', 'casa'])
+          && (!finChanged().hasAny(['airbnb']) || d.airbnb is bool)
+          && (!finChanged().hasAny(['airbnbHost']) || (d.airbnbHost is string && d.airbnbHost.size() <= 80))
+          && (!finChanged().hasAny(['airbnbPhone']) || (d.airbnbPhone is string && d.airbnbPhone.size() <= 20));
+      }
       // ownerGroup es la clave del NIT ('nit:' + digitos y K) o vacio: nadie se une a los lotes de otro dueno a mano
       function ownerGroupOk() {
         return !('ownerGroup' in request.resource.data) || request.resource.data.ownerGroup == ''
@@ -590,6 +609,7 @@ service cloud.firestore {
         // Un "toque" (solo la fecha de modificacion, y createdAt que OIKOS copia del vecino) lo hace OIKOS al operar
         allow update: if validFinanceItem()
           && ((pFinanzasUsar(condoId) && (finChanged().hasOnly(['updated_at', 'created_at', 'createdAt']) || residentRights()))
+              || (pFinanzasResidentesEditarLimitado(condoId) && limitedResidentOk())
               || (pUsuariosFicha(condoId) && finChanged().hasOnly(ownerKeys().concat(['updated_at'])) && ownerGroupOk())
               || (ownFicha(docId) && finChanged().hasOnly(selfOwnerKeys().concat(['updated_at'])) && ownerGroupOk()));
         allow delete: if false;

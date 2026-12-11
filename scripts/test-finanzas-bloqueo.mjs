@@ -319,6 +319,22 @@ equal('corregir a que se aplico un pago y el aviso de pagos aplicados a otra cos
     B.cssFor(only('pagos_anular')).includes('#tx-detail-footer .tx-apply-fix'), B.cssFor(only('pagos_anular')).includes('#dash-aplicados'), B.cssFor(only('pagos_aplicar')).includes('#dash-aplicados')
 ], [true, true, true, false, false, false, true, true, false]);
 
+console.log('\nEditar residentes: la edicion total y la limitada (solo NIT, telefono, lote o casa y Airbnb)');
+equal('abrir un residente para editarlo se puede con la edicion total o con la limitada', [blocked("editResident('u1')", only('residentes_editar')), blocked("editResident('u1')", only('residentes_editar_limitado')), blocked("editResident('u1')", only('residentes_ver'))], [false, false, true]);
+equal('con la limitada se ve el boton de editar, Anterior / Siguiente y la pestana Propietario (por el NIT); sin ninguna, no', [
+    hidden(only('residentes_editar_limitado')).includes('#residents-table-body button[onclick^="editResident("]'), hidden(only('residentes_editar_limitado')).includes('#res-nav'),
+    hidden(only('residentes_editar_limitado')).includes('#res-tab-owner'), hidden(only('residentes_ver')).includes('#res-tab-owner'), hidden(only('residentes_ver')).includes('#residents-table-body button[onclick^="editResident("]')], [false, false, false, true, true]);
+equal('con la limitada el DPI y las observaciones siguen ocultos (piden ver datos) y marcar tipo o fases en bloque sigue siendo de la edicion total', [
+    hidden(only('residentes_editar_limitado')).includes('div:has(> #res-dpi)'), hidden(only('residentes_editar_limitado')).includes('div:has(> #res-notes)'),
+    hidden(only('residentes_editar_limitado')).includes('#res-bulk-type-btn'), hidden(only('residentes_editar_limitado')).includes('#res-assign-fase-btn'), hidden(only('residentes_editar')).includes('#res-bulk-type-btn')], [true, true, true, true, false]);
+equal('la edicion limitada cierra el nombre, el lote, la fase, el correo, los datos del propietario y el agua, y deja abiertos el telefono, el NIT y el Airbnb', [
+    ['res-name', 'res-unit', 'res-fase', 'res-email', 'res-owner', 'res-direccion', 'res-dpi', 'res-notes', 'res-water'].every((id) => B.LIMITED_LOCKED_FIELDS.includes(id)),
+    ['res-contact', 'res-country-code', 'res-nit', 'res-airbnb', 'res-airbnb-host', 'res-airbnb-phone', 'res-unit-type'].some((id) => B.LIMITED_LOCKED_FIELDS.includes(id))], [true, false]);
+{
+    const ITEM = PRIV.itemOf('finanzas.residentes_editar_limitado');
+    equal('el privilegio de la edicion limitada empieza apagado para todos (se marca a mano) y cuelga de Usar el Sistema Financiero', [!!ITEM, ITEM && ITEM.parent, PRIV.isOptIn('finanzas.residentes_editar_limitado'), PRIV.has('admin', {}, 'finanzas.residentes_editar_limitado'), PRIV.has('operador', { 'finanzas.usar': true, 'finanzas.residentes_editar_limitado': true }, 'finanzas.residentes_editar_limitado'), PRIV.has('operador', { 'finanzas.usar': true }, 'finanzas.residentes_editar_limitado')], [true, 'finanzas.usar', true, false, true, false]);
+}
+
 console.log(`\nResultado: ${passed} correctas, ${failures.length} fallas`);
 if (failures.length) failures.forEach((f) => console.log(`  - ${f}`));
 process.exit(failures.length ? 1 : 0);

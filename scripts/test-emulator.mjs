@@ -1684,6 +1684,27 @@ async function run() {
         await createUserAs(admin, mkUser('u-gnm', 'Guardia Nombre', 'policia'), 'PGNM1');
         await updateDoc(uref(editorUs, 'u-gnm'), { name: 'Guardia Renombrado', updatedAt: ts() });
     });
+    // Edicion LIMITADA de residentes (finanzas.residentes_editar_limitado, 2026-12-11): solo el NIT, el tipo, el Airbnb y el telefono
+    const limitado = await opWith('u-lim', 'PLIM1', 'Edicion limitada', ['finanzas.residentes_editar_limitado']);
+    await allowed('edicion limitada: cambia el NIT (con su ownerGroup), si es lote o casa y el Airbnb con su encargado', () => updateDoc(xref(limitado, 'res-t1'), { nit: '1234567K', ownerGroup: 'nit:1234567K', unitType: 'casa', airbnb: true, airbnbHost: 'Encargado', airbnbPhone: '5555 0000', updated_at: ts() }));
+    await allowed('edicion limitada: cambia el telefono de un vecino', () => updateDoc(uref(limitado, 'u-v1'), { phone: '5555-3434', updatedAt: ts() }));
+    await denied('edicion limitada: no cambia el DPI', () => updateDoc(xref(limitado, 'res-t1'), { dpi: '999', updated_at: ts() }));
+    await denied('edicion limitada: ni las observaciones', () => updateDoc(xref(limitado, 'res-t1'), { notes: 'cambiado', updated_at: ts() }));
+    await denied('edicion limitada: ni el agua del lote', () => updateDoc(xref(limitado, 'res-t1'), { waterUnits: 1, updated_at: ts() }));
+    await denied('edicion limitada: ni el nombre del propietario ni su direccion', () => updateDoc(xref(limitado, 'res-t1'), { propietario: 'Otro', direccion: 'Zona 1', updated_at: ts() }));
+    await denied('edicion limitada: ni el NIT junto con el DPI', () => updateDoc(xref(limitado, 'res-t1'), { nit: '111', ownerGroup: 'nit:111', dpi: '1', updated_at: ts() }));
+    await denied('edicion limitada: ni junta los lotes de otro dueno (ownerGroup que no es el de su NIT)', () => updateDoc(xref(limitado, 'res-t1'), { nit: '123', ownerGroup: 'nit:999', updated_at: ts() }));
+    await denied('edicion limitada: ni un tipo de propiedad que no existe', () => updateDoc(xref(limitado, 'res-t1'), { unitType: 'edificio', updated_at: ts() }));
+    await denied('edicion limitada: ni finiquita', () => updateDoc(xref(limitado, 'res-t1'), { status: 'closed', closedAt: ts(), updated_at: ts() }));
+    await denied('edicion limitada: no cambia el nombre de un vecino', () => updateDoc(uref(limitado, 'u-v1'), { name: 'Otro Nombre', updatedAt: ts() }));
+    await denied('edicion limitada: ni su casa o lote', () => updateDoc(uref(limitado, 'u-v1'), { casa: 'Casa 99', updatedAt: ts() }));
+    await denied('edicion limitada: ni su correo', () => updateDoc(uref(limitado, 'u-v1'), { email: 'otro@correo.com', updatedAt: ts() }));
+    await denied('edicion limitada: ni su fase', () => updateDoc(uref(limitado, 'u-v1'), { fase: '9', updatedAt: ts() }));
+    await denied('edicion limitada: ni el telefono junto con otro dato', () => updateDoc(uref(limitado, 'u-v1'), { phone: '5555-0001', casa: 'Casa 98', updatedAt: ts() }));
+    await denied('edicion limitada: ni el telefono de un guardia (no es residente)', () => updateDoc(uref(limitado, 'u-gnm'), { phone: '5555-0002', updatedAt: ts() }));
+    const soloVe = await opWith('u-nolim', 'PNOL1', 'Solo ve residentes', ['finanzas.residentes_ver']);
+    await denied('sin la edicion limitada (solo ver residentes) no cambia el NIT', () => updateDoc(xref(soloVe, 'res-t2'), { nit: '555', ownerGroup: 'nit:555', updated_at: ts() }));
+    await denied('sin la edicion limitada no cambia el telefono de un vecino', () => updateDoc(uref(soloVe, 'u-v1'), { phone: '5555-0003', updatedAt: ts() }));
     // Modificar saldos: un operador con TODO el Sistema Financiero no crea cargos ni anula sin que se le marque
     const oldIso = '2026-01-01T10:00:00.000Z';
     for (const d of [mv('ger-ch', { type: 'charge', kind: 'extra', created_at: oldIso, updated_at: oldIso }), mv('ger-in', { type: 'income', receiptNum: 'G-1', date: oldIso, created_at: oldIso, updated_at: oldIso }), mv('ger-eg', { type: 'expense', resiId: null, created_at: oldIso, updated_at: oldIso })]) await setDoc(mref(admin, d.id), d);

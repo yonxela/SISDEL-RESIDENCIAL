@@ -322,6 +322,10 @@ const SisdelFinanzas = (() => {
     const TOUCH_KEYS = ['updated_at', 'created_at', 'createdAt', 'id'];
     const RESIDENT_STATE_KEYS = ['status', 'closedAt', 'closeReason', 'closeNotes', 'reactivatedAt', 'feeFrom'];
     const RESIDENT_DELETE_KEYS = ['deleted', 'deleted_at', 'restored_at'];
+    // Lo que cambia la edicion limitada de un residente (finanzas.residentes_editar_limitado): el telefono (en el vecino de SISDEL) y
+    // el NIT, el tipo de propiedad y el Airbnb (en sus datos financieros). Las reglas exigen lo mismo (limitedResidentOk)
+    const LIMITED_CORE_KEYS = ['contact'];
+    const LIMITED_EXTRA_KEYS = ['nit', 'ownerGroup', 'unitType', 'airbnb', 'airbnbHost', 'airbnbPhone'];
     // Quien anulo (deleted_by, deleted_by_name: la sesion, desde el 2026-12-04) viaja con la anulacion; las reglas exigen que sea el mismo usuario
     const MOVEMENT_ANNUL_KEYS = ['deleted', 'deleted_at', 'deleted_reason', 'deleted_by', 'deleted_by_name', 'restored_at', 'updated_at'];
     // Lo que cambia al corregir a que se aplico un pago (finanzas.pagos_aplicar)
@@ -405,13 +409,21 @@ const SisdelFinanzas = (() => {
         if (!userExists || !prev) return [['finanzas.residentes_crear'], ['usuarios.crear']];
         const needs = [];
         // Nombre, casa y telefono viven en el vecino de SISDEL; el nombre, ademas, es privilegio de gerente
+        // Con la edicion LIMITADA (finanzas.residentes_editar_limitado, 2026-12-11) basta para el telefono y para el NIT, el tipo
+        // (lote o casa) y el Airbnb; lo demas sigue pidiendo la edicion total. "(total y usuarios.editar) o limitada" se escribe
+        // como (total o limitada) y (usuarios.editar o limitada)
         const coreChanged = changedKeys(next, prev).filter((k) => CORE_FIELDS.includes(k));
-        if (coreChanged.length) needs.push(['finanzas.residentes_editar'], ['usuarios.editar']);
+        const coreLimited = coreChanged.length > 0 && coreChanged.every((k) => LIMITED_CORE_KEYS.includes(k));
+        if (coreChanged.length) {
+            if (coreLimited) needs.push(['finanzas.residentes_editar', 'finanzas.residentes_editar_limitado'], ['usuarios.editar', 'finanzas.residentes_editar_limitado']);
+            else needs.push(['finanzas.residentes_editar'], ['usuarios.editar']);
+        }
         if (coreChanged.includes('name')) needs.push(['usuarios.vecinos_nombre']);
         const keys = changedKeys(extraOf(next), extraOf(prev)).filter((k) => !TOUCH_KEYS.includes(k));
         if (keys.some((k) => RESIDENT_STATE_KEYS.includes(k))) needs.push(['finanzas.residentes_finiquitar']);
         if (keys.some((k) => RESIDENT_DELETE_KEYS.includes(k))) needs.push(['finanzas.residentes_eliminar']);
-        if (keys.some((k) => !RESIDENT_STATE_KEYS.includes(k) && !RESIDENT_DELETE_KEYS.includes(k))) needs.push(['finanzas.residentes_editar']);
+        const dataKeys = keys.filter((k) => !RESIDENT_STATE_KEYS.includes(k) && !RESIDENT_DELETE_KEYS.includes(k));
+        if (dataKeys.length) needs.push(dataKeys.every((k) => LIMITED_EXTRA_KEYS.includes(k)) ? ['finanzas.residentes_editar', 'finanzas.residentes_editar_limitado'] : ['finanzas.residentes_editar']);
         return needs;
     }
 

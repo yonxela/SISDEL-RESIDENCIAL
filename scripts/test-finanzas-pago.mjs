@@ -182,16 +182,16 @@ console.log('\nIntegracion en OIKOS');
     yes('las casillas estan en la pestana Pago, antes del concepto', /id="inc-pane-pago"[^>]*>\s*<!--[^>]*-->\s*<div id="inc-months"[\s\S]{0,1400}<select id="inc-concept-type"/.test(oikos));
     yes('el saldo las pone al dia despues del Detalle por concepto', /syncIncAlloc\(r\);\s*syncIncMonths\(r\);/.test(oikos) && /syncIncAlloc\(null\); syncIncMonths\(null\);/.test(oikos));
     yes('antes de marcar se comprueba con el motor (covers); lo marcado se queda aunque cambie el monto (abono o lo que sobra a lo mas antiguo)', /SisdelPago\.covers\(incMonths\.before, after, sel/.test(oikos) && /Lo marcado se queda aunque cambie el monto/.test(oikos) && !/amtCents !== incMonths\.cents/.test(oikos));
-    yes('los meses se marcan uno por uno (cada casilla con sus ids) y lo marcado siempre dirige el pago (SisdelPago.direct)', /const on = ch\.ids\.every\(id => incMonths\.months\.indexOf\(id\) >= 0\);/.test(oikos) && /SisdelPago\.direct\(incMonths\.items, incMonthsIds\(\), amountCents/.test(oikos) && !/function incMonthsDirect\(/.test(oikos));
+    yes('los meses se marcan uno por uno (cada casilla con sus ids) y lo marcado siempre dirige el pago (SisdelPago.direct)', /const on = ch\.ids\.every\(id => incMonths\.months\.indexOf\(id\) >= 0\);/.test(oikos) && /SisdelPago\.direct\(incMonths\.items, t\.ids, amountCents/.test(oikos) && /if \(incMonthsAny\(\)\) return \{ kind: 'marcado', ids: incMonthsIds\(\) \};/.test(oikos) && !/function incMonthsDirect\(/.test(oikos));
     yes('cada casilla dice su cuota, su mora y el total (Q300.00 + mora Q13.80 = Q313.80)', /\$\{formatMoney\(ch\.capital\)\} \+ mora \$\{formatMoney\(ch\.mora\)\} = /.test(oikos));
     yes('anotar a mano en el Detalle quita lo marcado', /incAlloc\.manual = true;\s*incMonthsReset\(\);/.test(oikos));
     yes('lo que debe por mes se oculta y se bloquea sin ver estados de cuenta', /'#inc-months'/.test(lock) && /incMonthPick\|incCargoPick\|incMonthsMora\|incMonthsClear/.test(lock));
     yes('un cargo se marca solo (incCargoPick, el id en data-pick y no dentro del onclick)', /onclick="incCargoPick\(this\.dataset\.pick\)"/.test(oikos) && /Cargos · se marcan uno por uno/.test(oikos));
     yes('elegir en el concepto un cargo que debe (Pago de marbetes) lo marca', /incPickCargoForConcept\(\);   \/\/ SISDEL/.test(oikos) && /function incPickCargoForConcept\(\)/.test(oikos));
     yes('el pago registrado y la vista previa llevan alloc y allocTo de lo marcado', /if \(dir\) \{ alloc = dir\.alloc; allocTo = dir\.allocTo; \}/.test(oikos) && /if \(alloc && allocTo && type === 'income'\) tx\.allocTo = allocTo;/.test(oikos) && /if \(dir\) \{ fake\.alloc = dir\.alloc; fake\.allocTo = dir\.allocTo; \}/.test(oikos));
-    yes('el Ingreso no registra un pago cuyo concepto nombra un mes o un cargo que no recibiria el pago: hay que elegir (recuadro ambar)', /SisdelPago\.conceptCheck\(concept, incMonths\.items, paid, \{ known: fixedIncomeConcepts\(\) \}\)/.test(oikos) && /const problem = incConceptProblem\(conceptVal, resId, paymentPaid\(fake\)\);\s*if \(problem\) \{/.test(oikos) && /<div id="inc-apply-choice" class="hidden [^"]*" role="alert"><\/div>/.test(oikos) && /function incApplyNamed\(\)/.test(oikos) && /function incApplyOldest\(\)/.test(oikos));
+    yes('el Ingreso no registra un pago cuyo concepto nombra un mes o un cargo que no recibiria el pago: hay que elegir (recuadro ambar)', /SisdelPago\.conceptCheck\(concept, incMonths\.items, paid, \{ known: fixedIncomeConcepts\(\) \}\)/.test(oikos) && /const problem = incApplyProblem\(conceptVal, resId, paymentPaid\(fake\)\);\s*if \(problem\) \{/.test(oikos) && /<div id="inc-apply-choice" class="hidden [^"]*" role="alert"><\/div>/.test(oikos) && /function incApplyNamed\(\)/.test(oikos) && /function incApplyOldest\(\)/.test(oikos));
     yes('un pago dirigido a un cargo dice a que se aplico con el nombre del cargo (el motor), no "Cargos especiales"', (oikos.match(/tx\.alloc && !tx\.allocTo/g) || []).length === 3 && /\(!tx\.alloc \|\| tx\.allocTo\)/.test(oikos));
-    yes('OIKOS carga las versiones nuevas del motor y de los meses pendientes', /sisdel-mora\.js\?v=20261209a/.test(oikos) && /sisdel-pago\.js\?v=20261211a/.test(oikos));
+    yes('OIKOS carga las versiones nuevas del motor y de los meses pendientes', /sisdel-mora\.js\?v=20261209a/.test(oikos) && /sisdel-pago\.js\?v=20261211b/.test(oikos));
 }
 
 console.log('\nCada pago a lo que dice su concepto (2026-12-11: la casa 25 de Delco II)');
@@ -317,6 +317,56 @@ console.log('\nCada pago a lo que dice su concepto (2026-12-11: la casa 25 de De
         if (sumAlloc !== amount || toMarked !== Math.min(amount, dd.covered) || used !== amount) bad++;
     }
     equal('400 pagos dirigidos al azar: lo marcado recibe primero (todo o lo que alcanza) y lo aplicado suma el pago', bad, 0);
+}
+
+console.log('\nLas cuentas no se cruzan (2026-12-11, segunda vez: la casa 25 de Delco II)');
+{
+    // ASI PASO: debia noviembre Q310, diciembre Q350 y un marbete Q40. Se marco noviembre y se cobraron Q350 (Q310 de noviembre
+    // y Q40 del marbete): los Q40 que sobraron fueron a la cuota de diciembre y el marbete siguio sin pagar.
+    const NO_MORA = {};
+    const c = (period) => ({ id: `fee_${period}`, type: 'charge', kind: 'fee', resiId: 'r1', period, amount: 350, date: `${period}-01T12:00:00.000Z`, breakdown: { maintenance: 350 }, concept: 'Por aporte para mantenimiento' });
+    const marb = { id: 'marb', type: 'charge', kind: 'extra', resiId: 'r1', amount: 40, date: '2026-12-11T17:02:33.000Z', concept: 'Pago de marbetes' };
+    const base = [c('2026-11'), c('2026-12'), pay('ab', 40, '2026-11-20T15:00:00.000Z', { alloc: { maintenance: 40 }, allocTo: ['fee_2026-11'] }), marb];
+    const items = P.pendingItems(M.stateOf('r1', base, NO_MORA, '2026-12-11'), base, M);
+    equal('debe noviembre Q310, diciembre Q350 y el marbete Q40', items.map((x) => [x.id, x.capital]), [['fee_2026-11', 31000], ['fee_2026-12', 35000], ['marb', 4000]]);
+    const paidOf = (payment) => R.paidBy(payment, base.concat([payment]), NO_MORA, M);
+    // Lo que paso: noviembre marcado y Q350
+    const d1 = P.direct(items, ['fee_2026-11'], 35000, {});
+    const p1 = paidOf(pay('ma0209', 350, '2026-12-11T17:10:18.000Z', { alloc: d1.alloc, allocTo: d1.allocTo }));
+    equal('con solo noviembre marcado sobran Q40 y se cruzarian a diciembre (el Ingreso ya no lo registra)', P.crossed(p1, d1.allocTo).map((r) => [r.id, r.capitalPaid]), [['fee_2026-12', 4000]]);
+    // Lo correcto: noviembre y el marbete marcados
+    const d2 = P.direct(items, ['fee_2026-11', 'marb'], 35000, {});
+    const p2 = paidOf(pay('ma0209', 350, '2026-12-11T17:10:18.000Z', { alloc: d2.alloc, allocTo: d2.allocTo }));
+    equal('con noviembre y el marbete marcados no se cruza nada: Q310 a noviembre y Q40 al marbete', [P.crossed(p2, d2.allocTo).length, p2.rows.map((r) => [r.id, r.capitalPaid])], [0, [['fee_2026-11', 31000], ['marb', 4000]]]);
+    // Un abono a lo marcado (menos de lo marcado) tampoco se cruza
+    const d3 = P.direct(items, ['fee_2026-11'], 20000, {});
+    equal('un abono a lo marcado no se cruza', P.crossed(paidOf(pay('ab2', 200, '2026-12-11T17:10:18.000Z', { alloc: d3.alloc, allocTo: d3.allocTo })), d3.allocTo).length, 0);
+    // Si lo marcado es todo lo que debe, lo que sobra queda a favor (no hay a donde cruzarse)
+    const d4 = P.direct(items, ['fee_2026-11', 'fee_2026-12', 'marb'], 80000, {});
+    const p4 = paidOf(pay('todo', 800, '2026-12-11T17:10:18.000Z', { alloc: d4.alloc, allocTo: d4.allocTo }));
+    equal('marcado todo y sobra: queda a favor', [P.crossed(p4, d4.allocTo).length, p4.credit], [0, 10000]);
+
+    // A que se aplica un pago sin nada marcado, segun su concepto
+    const known = ['Pago de marbetes'];
+    equal('"Pago de marbetes" va solo a los marbetes', P.conceptTarget(items, 'Pago de marbetes', { known }), { kind: 'cargo', ids: ['marb'] });
+    equal('la cuota del mes va solo a las cuotas', P.conceptTarget(items, 'Cuota - Diciembre 2026', { fee: true, known }), { kind: 'cuota', ids: ['fee_2026-11', 'fee_2026-12'] });
+    equal('Personalizar con otro texto pide marcar', P.conceptTarget(items, 'Pago de Mario', { custom: true, known }), { kind: 'libre', ids: [] });
+    equal('Personalizar con el nombre de un cargo que debe va a ese cargo', P.conceptTarget(items, 'pago de MARBETES', { custom: true, known }), { kind: 'cargo', ids: ['marb'] });
+    equal('un concepto guardado que dice cuota va a las cuotas; otro cualquiera pide marcar', [P.conceptTarget(items, 'Pago de mantenimiento', { known }).kind, P.conceptTarget(items, 'Aportación', { known }).kind], ['cuota', 'libre']);
+    const noMarb = items.filter((x) => x.id !== 'marb');
+    equal('"Pago de marbetes" sin marbete pendiente: es de un cargo, pero no hay a que aplicarlo', P.conceptTarget(noMarb, 'Pago de marbetes', { known }), { kind: 'cargo', ids: [] });
+    equal('sin concepto, nada', P.conceptTarget(items, '', {}), null);
+    // Un pago de cuota sin marcar por mas de lo que debe de cuotas iria al marbete: se cruza
+    const plain = paidOf(pay('cuotas', 700, '2026-12-11T17:10:18.000Z'));
+    equal('Q700 de cuotas sin dirigir pagarian tambien el marbete (se cruza)', P.crossed(plain, ['fee_2026-11', 'fee_2026-12']).map((r) => r.id), ['marb']);
+}
+
+{
+    const oikos = read('finanzas/index.html');
+    yes('el Ingreso: lo marcado o, sin marcar, el concepto (incTarget); Personalizar pide marcar y lo que sobra no se cruza (incApplyProblem)', /function incTarget\(\)/.test(oikos) && /SisdelPago\.conceptTarget\(incMonths\.items, incConceptNow\(\), \{ fee: type === 'fee', custom: type === 'custom', known: fixedIncomeConcepts\(\) \}\)/.test(oikos) && /return \{ type: 'select'/.test(oikos) && /return \{ type: 'overflow'/.test(oikos) && /Las cuentas no se cruzan: marque arriba/.test(oikos));
+    yes('un pago de cuota sin marcar sigue siendo uno normal salvo que fuera a dar a un cargo', /if \(t\.kind === 'cuota'\) \{[\s\S]{0,400}if \(!SisdelPago\.crossed\(plain, t\.ids\)\.length\) return null;/.test(oikos));
+    yes('Corregir a que se aplico no guarda si lo que sobra se cruza', /afx\.cross = SisdelPago\.crossed\(paidNext, dir\.allocTo\)/.test(oikos) && /reason\.length < 5 \|\| afx\.cross > 0/.test(oikos));
+    yes('el aviso del tablero trae los pagos dirigidos cuyo sobrante cayo en otra cosa', /const cross = directed \? SisdelPago\.crossed\(paid, t\.allocTo\)/.test(oikos) && /Sobraron \$\{formatMoney\(row\.problem\.cross \/ 100\)\}/.test(oikos));
 }
 
 console.log(`\n${passed} pruebas pasaron, ${failures.length} fallaron`);

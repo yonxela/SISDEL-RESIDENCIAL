@@ -431,5 +431,38 @@
         return goesElsewhere ? { named: String(concept).replace(/\s+/g, ' ').trim(), pending: false, ids: [] } : null;
     }
 
-    return { pendingItems, chips, select, direct, conceptCheck, monthsNamed, monthsText, concept, covers, cargoMismatch, cargoKey, isCargo, shortLabel, CONCEPT_MAX };
+    // SISDEL (2026-12-11, segunda vez, casa 25 de Delco II: un pago de Q350 marcado a noviembre, que debia Q310, dejo los Q40
+    // del marbete en la cuota de diciembre; pedido del usuario: "si se selecciona pago de marbete operar el pago del marbete,
+    // si se selecciona pago de cuota operar pago de cuota y cuando es pago personalizado mostrar un cuadro para seleccionar
+    // lo que queremos pagar... asi no se cruzan las cuentas"). A QUE SE APLICA UN PAGO SIN NADA MARCADO, segun su concepto:
+    //   concept    -> el concepto elegido o escrito
+    //   opts.fee   -> es la opcion "cuota del mes" de la lista
+    //   opts.custom-> lo escribio quien cobra (Personalizar)
+    //   opts.known -> conceptos que siempre son de un cargo (los fijos de OIKOS, como "Pago de marbetes")
+    // { kind: 'cargo' (solo a los cargos de ese concepto que debe; ids vacio si no debe ninguno), 'cuota' (solo a sus cuotas)
+    //   o 'libre' (Personalizar u otro concepto: hay que marcar a que se aplica), ids } o null sin concepto
+    function conceptTarget(items, concept, opts) {
+        const o = opts || {};
+        const text = String(concept == null ? '' : concept).replace(/\s+/g, ' ').trim();
+        if (!text && !o.fee) return null;
+        const open = (items || []).filter((item) => item.capital > 0 || item.mora > 0);
+        const key = cargoKey(text);
+        if (!o.fee && key) {
+            const cargos = open.filter((item) => isCargo(item) && cargoKey(item.concept) === key);
+            if (cargos.length) return { kind: 'cargo', ids: cargos.map((item) => String(item.id)) };
+            if ((o.known || []).some((k) => cargoKey(k) === key)) return { kind: 'cargo', ids: [] };
+        }
+        const plain = text.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+        if (o.fee || (!o.custom && /\b(cuotas?|mantenimiento)\b/.test(plain))) return { kind: 'cuota', ids: open.filter((item) => !isCargo(item)).map((item) => String(item.id)) };
+        return { kind: 'libre', ids: [] };
+    }
+
+    // Lo que un pago dejaria FUERA de lo que debe recibirlo (las cuentas no se cruzan): las filas de SisdelRecibo.paidBy (en
+    // centavos) que reciben algo y no son de los ids. [] si todo va a esos ids (o queda a favor).
+    function crossed(paid, ids) {
+        const want = new Set((ids || []).map(String));
+        return ((paid && paid.rows) || []).filter((row) => ((row.capitalPaid || 0) + (row.moraPaid || 0)) > 0 && !want.has(String(row.id)));
+    }
+
+    return { pendingItems, chips, select, direct, conceptCheck, conceptTarget, crossed, monthsNamed, monthsText, concept, covers, cargoMismatch, cargoKey, isCargo, shortLabel, CONCEPT_MAX };
 });

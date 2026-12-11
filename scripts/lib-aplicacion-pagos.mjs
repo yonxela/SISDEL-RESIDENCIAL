@@ -13,6 +13,16 @@ const P = require('../finanzas/sisdel-pago.js');
 // Los conceptos fijos de un cargo que ofrece el Ingreso de OIKOS (fixedIncomeConcepts)
 export const KNOWN_CARGOS = ['Pago de marbetes'];
 const cents = (v) => Math.round((parseFloat(v) || 0) * 100);
+const MONTHS_ES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+// La opcion "cuota del mes" de la lista del Ingreso ("Cuota - Noviembre 2026", la del mes en que se registra): no dice que mes
+// pagaba el residente (2026-12-11: la casa 25 de Delco II pago con ella el 28/11 y la oficina lo tenia como octubre)
+export function isDefaultFeeConcept(concept, date) {
+    const m = /^Cuota - ([A-Za-zÁÉÍÓÚáéíóúñÑ]+) (\d{4})$/.exec(String(concept || '').replace(/\s+/g, ' ').trim());
+    if (!m) return false;
+    const month = MONTHS_ES.indexOf(m[1].normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase());
+    const d = new Date(date);
+    return month >= 0 && !Number.isNaN(d.getTime()) && d.getMonth() === month && d.getFullYear() === Number(m[2]);
+}
 // SisdelRecibo.applied da los montos en quetzales
 const appliedText = (paid) => {
     const lines = R.applied(paid);
@@ -51,10 +61,19 @@ export function planCorrections(txs, settings, opts = {}) {
             let paid;
             try { paid = R.paidBy(p, list, settings || {}, M, { withBefore: true }); } catch (e) { return; }
             if (!paid || !paid.before) return;
+            const base = { id: String(p.id), resiId: rid, ref: p.receiptNum || '', date: String(p.date || '').slice(0, 10), amount: p.amount, concept: concept.replace(/\s+/g, ' ').trim(), before: appliedText(paid), status: 'revisar', why: '', after: '', alloc: null, allocTo: null, allocFix: null };
+            // Un pago dirigido cuyo sobrante cayo en otra cosa (las cuentas no se cruzan): a donde va el resto lo decide la oficina
+            const crossCents = Array.isArray(p.allocTo) && p.allocTo.length ? P.crossed(paid, p.allocTo).reduce((a, r) => a + (r.capitalPaid || 0) + (r.moraPaid || 0), 0) : 0;
+            if (crossCents > 0) { out.push({ ...base, named: 'lo marcado', why: `sobraron Q${(crossCents / 100).toFixed(2)} de lo marcado y se aplicaron a otra cosa: la oficina decide a qué van` }); return; }
             const items = P.pendingItems(paid.before, list, M);
             const problem = P.conceptCheck(concept, items, paid, { known: KNOWN_CARGOS });
             if (!problem) return;
-            const row = { id: String(p.id), resiId: rid, ref: p.receiptNum || '', date: String(p.date || '').slice(0, 10), amount: p.amount, concept: concept.replace(/\s+/g, ' ').trim(), named: problem.named, before: appliedText(paid), status: 'revisar', why: '', after: '', alloc: null, allocTo: null, allocFix: null };
+            const row = { ...base, named: problem.named };
+            if (isDefaultFeeConcept(concept, p.date)) {
+                row.why = 'es la opción «cuota del mes» de la lista (el mes en que se registró): no dice qué mes pagaba; la oficina decide';
+                out.push(row);
+                return;
+            }
             if (!problem.pending) {
                 row.why = `no debía ${problem.named} al pagar`;
                 out.push(row);
@@ -71,6 +90,8 @@ export function planCorrections(txs, settings, opts = {}) {
             const paid2 = R.paidBy(next, trial, settings || {}, M, { withBefore: true });
             const still = paid2 && paid2.before ? P.conceptCheck(concept, P.pendingItems(paid2.before, trial, M), paid2, { known: KNOWN_CARGOS }) : true;
             if (!paid2 || still) { row.why = 'dirigido tampoco coincide'; out.push(row); return; }
+            // Lo que sobre de lo nombrado no puede caer en otra cosa
+            if (P.crossed(paid2, d.allocTo).length) { row.why = 'el pago es mayor que lo que nombra el concepto y el resto iría a otra cosa: la oficina decide'; out.push(row); return; }
             row.status = 'corregir';
             row.after = appliedText(paid2);
             row.alloc = d.alloc;

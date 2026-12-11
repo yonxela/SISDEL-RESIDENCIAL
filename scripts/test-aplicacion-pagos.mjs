@@ -2,7 +2,7 @@
 // Uso: node test-aplicacion-pagos.mjs (tambien corre con npm test). Datos inventados.
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
-import { planCorrections, isCashPayment } from './lib-aplicacion-pagos.mjs';
+import { planCorrections, isCashPayment, isDefaultFeeConcept } from './lib-aplicacion-pagos.mjs';
 
 const require = createRequire(import.meta.url);
 const M = require('../finanzas/sisdel-mora.js');
@@ -27,7 +27,7 @@ console.log('\nUn pago "de noviembre" aplicado a octubre y uno "de marbetes" apl
 const marb = { id: 'marb_r1', type: 'charge', kind: 'extra', resiId: 'r1', amount: 40, date: '2026-12-04T02:00:26.000Z', concept: 'Pago de marbetes' };
 const txs = [
     fee('r1', '2026-10'), fee('r1', '2026-11'), fee('r1', '2026-12'), marb,
-    pay('r1', 'ma0129', 350, '2026-11-28T16:03:07.000Z', 'Cuota - Noviembre 2026'),
+    pay('r1', 'ma0129', 350, '2026-12-02T16:03:07.000Z', 'Cuota - Noviembre 2026'),
     pay('r1', 'ma0161', 40, '2026-12-04T02:01:47.000Z', 'Pago de marbetes'),
     // otro residente sin problemas: su pago dice octubre y cubre octubre
     fee('r2', '2026-10'), pay('r2', 'ok0001', 350, '2026-10-20T15:00:00.000Z', 'Cuota - Octubre 2026'),
@@ -53,7 +53,7 @@ console.log('\nLo que no se decide solo');
     // Noviembre ya estaba pagado (pago dirigido) y otro pago dice "noviembre" otra vez: no lo debia (posible duplicado)
     const dup = [fee('r1', '2026-10'), fee('r1', '2026-11'),
         pay('r1', 'p1', 350, '2026-11-10T15:00:00.000Z', 'Cuota - Noviembre 2026', { alloc: { maintenance: 350 }, allocTo: ['fee_r1_2026-11'] }),
-        pay('r1', 'p2', 350, '2026-11-20T15:00:00.000Z', 'Cuota - Noviembre 2026')];
+        pay('r1', 'p2', 350, '2026-11-20T15:00:00.000Z', 'Pago cuota noviembre 2026')];
     const p = planCorrections(dup, NO_MORA, { at: AT });
     equal('un pago que nombra un mes ya pagado queda "revisar" (no se toca)', p.map((r) => [r.id, r.status, r.why]), [['p2', 'revisar', 'no debía noviembre 2026 al pagar']]);
     // Un adelanto: dice enero de 2027 (aun sin cuota) y no debia nada: queda a favor, no es un error
@@ -63,6 +63,21 @@ console.log('\nLo que no se decide solo');
     const part = [fee('r1', '2026-10'), fee('r1', '2026-11'), pay('r1', 'p1', 100, '2026-11-20T15:00:00.000Z', 'Abono cuota noviembre 2026')];
     const pp = planCorrections(part, NO_MORA, { at: AT });
     equal('un abono "de noviembre" aplicado a octubre se dirige a noviembre', pp.map((r) => [r.status, r.alloc, r.allocTo]), [['corregir', { maintenance: 100 }, ['fee_r1_2026-11']]]);
+}
+
+console.log('\nLa opcion "cuota del mes" y lo que sobra de lo marcado (casa 25 de Delco II, 2026-12-11)');
+{
+    yes('"Cuota - Noviembre 2026" registrado en noviembre es la opcion de la lista; registrado en diciembre, no', isDefaultFeeConcept('Cuota - Noviembre 2026', '2026-11-28T16:03:07.000Z') && !isDefaultFeeConcept('Cuota - Noviembre 2026', '2026-12-02T16:03:07.000Z') && !isDefaultFeeConcept('Pago cuota noviembre 2026', '2026-11-28T16:03:07.000Z'));
+    // Pago con la opcion de la lista el 28/11 que se aplico a octubre: no dice que mes pagaba, lo decide la oficina
+    const def = [fee('r4', '2026-10'), fee('r4', '2026-11'), pay('r4', 'd1', 350, '2026-11-28T16:03:07.000Z', 'Cuota - Noviembre 2026')];
+    equal('la opcion "cuota del mes" queda "revisar" (no se toca)', planCorrections(def, NO_MORA, { at: AT }).map((r) => [r.id, r.status, /cuota del mes/.test(r.why)]), [['d1', 'revisar', true]]);
+    // Q350 marcados a noviembre, que debia Q310: los Q40 que sobraron cayeron en diciembre (el residente pagaba el marbete)
+    const over = [fee('r5', '2026-11'), fee('r5', '2026-12'),
+        pay('r5', 'a1', 40, '2026-11-20T15:00:00.000Z', 'Abono noviembre 2026', { alloc: { maintenance: 40 }, allocTo: ['fee_r5_2026-11'] }),
+        { id: 'marb_r5', type: 'charge', kind: 'extra', resiId: 'r5', amount: 40, date: '2026-12-11T17:02:33.000Z', concept: 'Pago de marbetes' },
+        pay('r5', 'ma0209', 350, '2026-12-11T17:10:18.000Z', 'Pago de cuota de mantenimiento correspondiente a noviembre de 2026', { alloc: { fee: 40, maintenance: 310 }, allocTo: ['fee_r5_2026-11'] })];
+    equal('ASI ESTA: diciembre con Q40 abonados y el marbete sin pagar', capitals(over, 'r5').filter(([, c]) => c > 0), [['fee_r5_2026-12', 310], ['marb_r5', 40]]);
+    equal('el pago cuyo sobrante cayo en otra cosa queda "revisar" con lo que sobro', planCorrections(over, NO_MORA, { at: AT }).map((r) => [r.id, r.status, r.why]), [['ma0209', 'revisar', 'sobraron Q40.00 de lo marcado y se aplicaron a otra cosa: la oficina decide a qué van']]);
 }
 
 console.log('\nCon mora (como La Perla): el pago va a la cuota nombrada y a su mora');

@@ -14,6 +14,10 @@ const CONDO = 'condo-villa-ferrer';
 const CODE = 'VF100';
 const db = connect('emulator');
 const condoRef = db.doc(`condominios/${CONDO}`);
+// SISDEL (2026-12-11): un pago personalizado (u otro concepto que no es la cuota ni un cargo) no se registra sin marcar a que se
+// aplica (las cuentas no se cruzan): las pruebas de pagos marcan el mes mas antiguo, o todo lo que debe para un adelanto
+const MARK_OLDEST = "(() => { const ch = incMonths.chips.find((c) => !c.cargo && c.ids && c.ids.length); if (ch) incMonthPick(ch.upTo); })();";
+const MARK_ALL = "(() => { incMonths.chips.forEach((c) => { if (c.cargo) { if (incMonths.picked.indexOf(c.pick) < 0) incCargoPick(c.pick); } else if (c.ids && c.ids.length && !c.ids.every((id) => incMonths.months.indexOf(id) >= 0)) incMonthPick(c.upTo); }); })();";
 const txRef = (id) => condoRef.collection('finanzas_movimientos').doc(String(id));
 
 let passed = 0;
@@ -887,14 +891,14 @@ async function run() {
         // Un pago con su boleta
         // Desde el 2026-12-02 el pago pregunta a la nube por su documento antes de guardarse: se espera esa respuesta
         const waitDocCheck = () => oikos(`(async () => { for (let i = 0; i < 400 && incDocCloudBusy; i++) await new Promise((r) => setTimeout(r, 25)); return incDocCloudBusy; })()`);
-        const payWith = (resident, doc, amount) => `(async () => { openModal('modal-income'); document.getElementById('inc-resident').value = '${resident}'; updateIncomeConcepts(); document.getElementById('inc-concept-type').value = 'custom'; handleIncomeConceptChange(); document.getElementById('inc-concept-custom').value = 'Pago de prueba'; document.getElementById('inc-amount').value = '${amount}'; document.getElementById('inc-receipt-num').value = '${doc}'; checkIncomeDoc(); handleTransactionSubmit({ preventDefault() {} }, 'income'); for (let i = 0; i < 400 && incDocCloudBusy; i++) await new Promise((r) => setTimeout(r, 25)); })()`;
+        const payWith = (resident, doc, amount) => `(async () => { openModal('modal-income'); document.getElementById('inc-resident').value = '${resident}'; updateIncomeConcepts(); document.getElementById('inc-concept-type').value = 'custom'; handleIncomeConceptChange(); ${MARK_OLDEST} document.getElementById('inc-concept-custom').value = 'Pago de prueba'; document.getElementById('inc-amount').value = '${amount}'; document.getElementById('inc-receipt-num').value = '${doc}'; checkIncomeDoc(); handleTransactionSubmit({ preventDefault() {} }, 'income'); for (let i = 0; i < 400 && incDocCloudBusy; i++) await new Promise((r) => setTimeout(r, 25)); })()`;
         const paymentsNow = () => oikos(`Store.get('transactions').filter((t) => t.type === 'income').length`);
         const p0 = await paymentsNow();
         await oikos(payWith('u-maria', 'BOL-77', 40));
         equal('una boleta nueva se registra', [await paymentsNow(), await oikos(`Store.get('transactions').some((t) => t.type === 'income' && t.docNum === 'BOL-77' && t.amount === 40)`)], [p0 + 1, true]);
         const dupShown = await oikos(`(() => { openModal('modal-income'); document.getElementById('inc-resident').value = 'u-ana'; updateIncomeConcepts(); document.getElementById('inc-receipt-num').value = ' bol 77 '; checkIncomeDoc(); const m = document.getElementById('inc-doc-msg'); return [!m.classList.contains('hidden'), m.textContent, document.getElementById('btn-inc-reg').disabled]; })()`);
         record('la misma boleta (escrita distinto) avisa quien la tiene y apaga Registrar', dupShown[0] && dupShown[1].includes('Esta boleta ya está registrada') && dupShown[1].includes('Q40.00') && dupShown[2] === true, JSON.stringify(dupShown));
-        await oikos(`(() => { window.__alerts.length = 0; document.getElementById('inc-concept-type').value = 'custom'; handleIncomeConceptChange(); document.getElementById('inc-concept-custom').value = 'Otro pago'; document.getElementById('inc-amount').value = '15'; handleTransactionSubmit({ preventDefault() {} }, 'income'); })()`);
+        await oikos(`(() => { window.__alerts.length = 0; document.getElementById('inc-concept-type').value = 'custom'; handleIncomeConceptChange(); ${MARK_OLDEST} document.getElementById('inc-concept-custom').value = 'Otro pago'; document.getElementById('inc-amount').value = '15'; handleTransactionSubmit({ preventDefault() {} }, 'income'); })()`);
         equal('al guardar con una boleta repetida no se crea nada y avisa', [await paymentsNow(), (await oikos(`window.__alerts`)).some((m) => m.includes('Esta boleta ya está registrada'))], [p0 + 1, true]);
         equal('la boleta de un pago anulado se puede registrar otra vez', await oikos(`findDuplicateDoc('TRF-0001') === null`), true);
         await oikos(payWith('u-ana', 'BOL-78', 25));
@@ -908,7 +912,7 @@ async function run() {
         // El No. de documento es OBLIGATORIO y tiene que ser un numero de verdad (pedido del usuario el 2026-12-02)
         const tryDoc = (doc) => oikos(`(async () => {
             openModal('modal-income'); document.getElementById('inc-resident').value = 'u-maria'; updateIncomeConcepts();
-            document.getElementById('inc-concept-type').value = 'custom'; handleIncomeConceptChange(); document.getElementById('inc-concept-custom').value = 'Pago sin documento';
+            document.getElementById('inc-concept-type').value = 'custom'; handleIncomeConceptChange(); ${MARK_OLDEST} document.getElementById('inc-concept-custom').value = 'Pago sin documento';
             document.getElementById('inc-amount').value = '11'; setIncTab('detalle'); document.getElementById('inc-receipt-num').value = ${JSON.stringify(doc)};
             const before = Store.get('transactions').length; window.__alerts.length = 0;
             handleTransactionSubmit({ preventDefault() {} }, 'income');
@@ -929,7 +933,7 @@ async function run() {
             window.parent.sisdelDocCheck = { find: async () => [{ id: 'otro-equipo', type: 'income', deleted: false, docNum: 'NUBE-555', resiId: 'u-ana', amount: 10, date: new Date().toISOString(), receiptNum: 'AN0999' }] };
             try {
                 openModal('modal-income'); document.getElementById('inc-resident').value = 'u-maria'; updateIncomeConcepts();
-                document.getElementById('inc-concept-type').value = 'custom'; handleIncomeConceptChange(); document.getElementById('inc-concept-custom').value = 'Pago con boleta de otro equipo';
+                document.getElementById('inc-concept-type').value = 'custom'; handleIncomeConceptChange(); ${MARK_OLDEST} document.getElementById('inc-concept-custom').value = 'Pago con boleta de otro equipo';
                 document.getElementById('inc-amount').value = '12'; document.getElementById('inc-receipt-num').value = 'nube 555';
                 const before = Store.get('transactions').length; window.__alerts.length = 0;
                 handleTransactionSubmit({ preventDefault() {} }, 'income');
@@ -948,7 +952,7 @@ async function run() {
             const wait = async () => { for (let i = 0; i < 400 && incDocCloudBusy; i++) await new Promise((r) => setTimeout(r, 25)); };
             try {
                 openModal('modal-income'); document.getElementById('inc-resident').value = 'u-maria'; updateIncomeConcepts();
-                document.getElementById('inc-concept-type').value = 'custom'; handleIncomeConceptChange(); document.getElementById('inc-concept-custom').value = 'Pago sin conexion';
+                document.getElementById('inc-concept-type').value = 'custom'; handleIncomeConceptChange(); ${MARK_OLDEST} document.getElementById('inc-concept-custom').value = 'Pago sin conexion';
                 document.getElementById('inc-amount').value = '13'; document.getElementById('inc-receipt-num').value = 'SINRED-001';
                 const before = count(); window.__confirms.length = 0; window.__confirmAnswer = false;
                 handleTransactionSubmit({ preventDefault() {} }, 'income'); await wait();
@@ -987,7 +991,7 @@ async function run() {
         equal('al cerrar el estado de cuenta el pago sigue como estaba (el mismo residente elegido)', await oikos(`(() => { closeModal('modal-estado-cuenta'); return [document.getElementById('inc-resident').value, !document.getElementById('modal-income').classList.contains('hidden-section')]; })()`), ['u-ana', true]);
         equal('sin residente elegido no se envia nada y pide elegirlo', await oikos(`(() => { openModal('modal-income'); window.__alerts.length = 0; window.__opened.length = 0; ecQuickWhatsApp('inc'); return [window.__opened.length, window.__alerts[0] || '']; })()`), [0, 'Elija primero al residente.']);
         // El comprobante que sale al registrar el pago ofrece el estado de cuenta ya con ese pago
-        await oikos(`(async () => { document.getElementById('inc-resident').value = 'u-ana'; updateIncomeConcepts(); document.getElementById('inc-concept-type').value = 'custom'; handleIncomeConceptChange(); document.getElementById('inc-concept-custom').value = 'Pago con estado de cuenta'; document.getElementById('inc-amount').value = '12.34'; document.getElementById('inc-receipt-num').value = 'EC-QUICK-1'; checkIncomeDoc(); handleTransactionSubmit({ preventDefault() {} }, 'income'); for (let i = 0; i < 400 && incDocCloudBusy; i++) await new Promise((r) => setTimeout(r, 25)); })()`);
+        await oikos(`(async () => { document.getElementById('inc-resident').value = 'u-ana'; updateIncomeConcepts(); document.getElementById('inc-concept-type').value = 'custom'; handleIncomeConceptChange(); ${MARK_OLDEST} document.getElementById('inc-concept-custom').value = 'Pago con estado de cuenta'; document.getElementById('inc-amount').value = '12.34'; document.getElementById('inc-receipt-num').value = 'EC-QUICK-1'; checkIncomeDoc(); handleTransactionSubmit({ preventDefault() {} }, 'income'); for (let i = 0; i < 400 && incDocCloudBusy; i++) await new Promise((r) => setTimeout(r, 25)); })()`);
         await sleep(500);
         equal('el comprobante del pago muestra el bloque del estado de cuenta con el residente', [await oikos(ecShown('voucher-ec')), await oikos(`document.getElementById('voucher-ec-who').textContent.includes('Ana')`)], [true, true]);
         // Sale la vista Cuotas pendientes: lo que debe DESPUES de este pago (el total de Residentes, que ya lo descuenta)
@@ -1004,7 +1008,7 @@ async function run() {
         const todayKey = await oikos(`localDayKey(new Date())`);
         equal('el administrador ve la fecha del pago, en hoy y sin poder pasar de hoy', await oikos(`(() => { const el = document.getElementById('inc-date'); return [getComputedStyle(document.getElementById('inc-date-wrap')).display !== 'none', el.value, el.max]; })()`), [true, todayKey, todayKey]);
         const threeDaysAgo = await oikos(`localDayKey(new Date(Date.now() - 3 * 86400000))`);
-        const dateHint = await oikos(`(() => { document.getElementById('inc-resident').value = 'u-maria'; updateIncomeConcepts(); document.getElementById('inc-concept-type').value = 'custom'; handleIncomeConceptChange(); document.getElementById('inc-concept-custom').value = 'Pago con fecha cambiada'; document.getElementById('inc-amount').value = '33'; document.getElementById('inc-receipt-num').value = 'FECHA-1'; document.getElementById('inc-date').value = '${threeDaysAgo}'; checkIncomeDate(); const m = document.getElementById('inc-date-msg'); return [!m.classList.contains('hidden'), m.textContent]; })()`);
+        const dateHint = await oikos(`(() => { document.getElementById('inc-resident').value = 'u-maria'; updateIncomeConcepts(); document.getElementById('inc-concept-type').value = 'custom'; handleIncomeConceptChange(); ${MARK_OLDEST} document.getElementById('inc-concept-custom').value = 'Pago con fecha cambiada'; document.getElementById('inc-amount').value = '33'; document.getElementById('inc-receipt-num').value = 'FECHA-1'; document.getElementById('inc-date').value = '${threeDaysAgo}'; checkIncomeDate(); const m = document.getElementById('inc-date-msg'); return [!m.classList.contains('hidden'), m.textContent]; })()`);
         record('al elegir otro dia avisa que la mora se calcula hasta ese dia', dateHint[0] && /quedará con fecha/.test(dateHint[1]) && /mora/.test(dateHint[1]), JSON.stringify(dateHint));
         await oikos(`handleTransactionSubmit({ preventDefault() {} }, 'income')`);
         await waitDocCheck();
@@ -1014,7 +1018,7 @@ async function run() {
         equal('la nube tiene la fecha elegida', backTx && ((await txRef(backTx.id).get()).data() || {}).date, backTx && backTx.date);
         equal('el detalle del movimiento dice que la fecha se cambio al registrarlo', await oikos(`(() => { closeModal('modal-voucher-options'); openTxDetail(${JSON.stringify(backTx && backTx.id)}); return document.getElementById('tx-detail-body').textContent.includes('Fecha del pago cambiada al registrarlo'); })()`), true);
         const paysBefore = await oikos(`Store.get('transactions').filter((t) => t.type === 'income').length`);
-        const future = await oikos(`(() => { closeModal('modal-tx-detail'); window.__alerts.length = 0; openModal('modal-income'); document.getElementById('inc-resident').value = 'u-maria'; updateIncomeConcepts(); document.getElementById('inc-concept-type').value = 'custom'; handleIncomeConceptChange(); document.getElementById('inc-concept-custom').value = 'Pago a futuro'; document.getElementById('inc-amount').value = '7'; document.getElementById('inc-receipt-num').value = 'FUTURO-1'; document.getElementById('inc-date').value = localDayKey(new Date(Date.now() + 2 * 86400000)); handleTransactionSubmit({ preventDefault() {} }, 'income'); return [Store.get('transactions').filter((t) => t.type === 'income').length, window.__alerts[0] || '']; })()`);
+        const future = await oikos(`(() => { closeModal('modal-tx-detail'); window.__alerts.length = 0; openModal('modal-income'); document.getElementById('inc-resident').value = 'u-maria'; updateIncomeConcepts(); document.getElementById('inc-concept-type').value = 'custom'; handleIncomeConceptChange(); ${MARK_OLDEST} document.getElementById('inc-concept-custom').value = 'Pago a futuro'; document.getElementById('inc-amount').value = '7'; document.getElementById('inc-receipt-num').value = 'FUTURO-1'; document.getElementById('inc-date').value = localDayKey(new Date(Date.now() + 2 * 86400000)); handleTransactionSubmit({ preventDefault() {} }, 'income'); return [Store.get('transactions').filter((t) => t.type === 'income').length, window.__alerts[0] || '']; })()`);
         equal('una fecha posterior a hoy no se registra y avisa', future, [paysBefore, 'La fecha del pago no puede ser posterior a hoy.']);
         const todayTx = await oikos(`(async () => { document.getElementById('inc-date').value = localDayKey(new Date()); document.getElementById('inc-receipt-num').value = 'FECHA-HOY-1'; handleTransactionSubmit({ preventDefault() {} }, 'income'); for (let i = 0; i < 400 && incDocCloudBusy; i++) await new Promise((r) => setTimeout(r, 25)); const t = Store.get('transactions').find((x) => x.docNum === 'FECHA-HOY-1'); return t ? [txDateChanged(t), Math.abs(Date.parse(t.date) - Date.parse(t.created_at)) < 60000] : null; })()`);
         equal('con la fecha de hoy queda la hora exacta del registro (no se marca como cambiada)', todayTx, [false, true]);
@@ -1031,7 +1035,7 @@ async function run() {
             const shown = residentShownBalance(r).shown;
             const target = 2 * fee + 50;
             const amount = Math.round((target - shown) * 100) / 100;
-            document.getElementById('inc-concept-type').value = 'custom'; handleIncomeConceptChange(); document.getElementById('inc-concept-custom').value = 'Pago adelantado';
+            document.getElementById('inc-concept-type').value = 'custom'; handleIncomeConceptChange(); ${MARK_ALL} document.getElementById('inc-concept-custom').value = 'Pago adelantado';
             document.getElementById('inc-amount').value = amount.toFixed(2); renderIncomeBalance();
             document.getElementById('inc-receipt-num').value = 'ADEL-0001';
             const first = creditFirstPeriod(r);
@@ -1431,7 +1435,8 @@ async function run() {
         equal('el detalle del movimiento dice a que conceptos se aplico', txShows, true);
         await oikos(`closeModal('modal-tx-detail')`);
         const pdfHeights = await oikos(`(() => {
-            const plain = Store.get('transactions').filter((t) => t.type === 'income' && !t.alloc && !t.creditAfter).pop();
+            // Desde el 2026-12-11 los pagos de las pruebas quedan dirigidos (se marca a que se aplican): otro pago cualquiera
+            const plain = Store.get('transactions').filter((t) => t.type === 'income' && !t.creditAfter && String(t.id) !== String(window.__allocTx) && !t.openingCredit && !t.saldoAjuste).pop();
             const withAlloc = _buildVoucherPdf(window.__allocTx);
             const without = plain ? _buildVoucherPdf(plain.id) : null;
             // Desde el 2026-12-09 un pago sin reparto dirigido tambien dice a que se aplico (lo mas antiguo primero): crece 7 mm y 5 por linea
@@ -3335,8 +3340,8 @@ async function run() {
                 try { closeModal('modal-voucher-options'); } catch (e) { /* sin comprobante */ }
                 return out;
             })()`);
-            record('el recuadro ambar dice lo que nombra el concepto, a que se aplicaria y ofrece las dos opciones', /El concepto dice «Cuota de .+», pero el pago se aplicaría a: .+\.\s*¿A qué se aplica este pago\?/.test(md.choice) && md.named && md.oldest, JSON.stringify(md));
-            record('sin elegir, Registrar no guarda nada y lo explica', md.blocked && /Este pago todavía no se registró: el concepto dice/.test(md.alert), md.alert);
+            record('un pago personalizado sin marcar: el recuadro ambar pide marcar a que se aplica y ofrece lo que nombra el concepto', /^Pago personalizado: marque arriba, en Meses pendientes, a qué se aplica este pago/.test(md.choice) && md.named && !md.oldest, JSON.stringify(md));
+            record('sin marcar, Registrar no guarda nada y lo explica', md.blocked && /Este pago todavía no se registró: es un pago personalizado y no se marcó a qué se aplica/.test(md.alert), md.alert);
             record('"Aplicar a <el mes>" marca ese mes, quita el recuadro y deja el concepto escrito', md.after.months.length === 1 && md.after.choice && md.after.concept.startsWith('Cuota de ') && Math.round(Number(md.after.amount) * 100) === md.before[1], JSON.stringify(md.after));
             record('el pago se guarda dirigido a ese mes y la cuota mas antigua sigue debiendose', !!md.tx && JSON.stringify(md.tx.allocTo) === JSON.stringify(md.after.months) && md.items[0] === md.before[0] && md.items[0] > 0 && md.items[1] === 0, JSON.stringify([md.tx, md.before, md.items]));
             equal('el pago sube a la nube', await idle(), 'ok');
@@ -3352,7 +3357,12 @@ async function run() {
                 out.marked = afx.marked.slice();
                 // Marcar la vieja y quitar la nueva
                 const idx = (pid) => afx.chips.findIndex((c) => c.ids && c.ids.length === 1 && c.ids[0] === pid);
+                // Solo abril: lo que sobra se cruzaria a mayo y no deja guardar; con abril y mayo marcados, si
                 afxPick(idx(window.__md.ids[1])); afxPick(idx(window.__md.ids[0]));
+                document.getElementById('afx-reason').value = 'Prueba: era la cuota anterior'; paintApplyFix();
+                out.crossOnly = { save: document.getElementById('afx-save').disabled, preview: document.getElementById('afx-preview').textContent, cross: afx.cross };
+                document.getElementById('afx-reason').value = '';
+                afxPick(idx(window.__md.ids[1]));
                 out.saveOff = document.getElementById('afx-save').disabled;
                 document.getElementById('afx-reason').value = 'Prueba: era la cuota anterior'; paintApplyFix();
                 out.preview = document.getElementById('afx-preview').textContent;
@@ -3370,8 +3380,9 @@ async function run() {
                 return out;
             })()`);
             record('el detalle del pago trae "Corregir a que se aplico" y abre la ventana con lo que hoy cubre y lo marcado', fx.button && fx.open && /Hoy está aplicado a: Cuota de mantenimiento/.test(fx.now) && fx.marked.length === 1, JSON.stringify(fx));
-            record('sin motivo no se guarda; con motivo se ve como quedaria', fx.saveOff && fx.saveOn && /^Con la corrección se aplicará a: .+/.test(fx.preview), JSON.stringify(fx));
-            record('al guardar: el pago va a la cuota vieja, la nueva vuelve a deberse y queda el rastro con el motivo', !!fx.tx && fx.tx.allocTo.length === 1 && fx.tx.allocTo[0] !== (md.tx && md.tx.allocTo && md.tx.allocTo[0]) && fx.items[0] === Math.max(0, md.before[0] - md.before[1]) && fx.items[1] > 0 && fx.items[1] < md.before[1] && fx.tx.fix.length === 1 && fx.tx.fix[0][1] === 'Prueba: era la cuota anterior' && /Aplicación corregida el .+: Prueba: era la cuota anterior/.test(fx.detail), JSON.stringify(fx));
+            record('marcar solo abril, si lo que sobra iria a mayo, no deja guardar y lo dice', fx.crossOnly.cross === 0 || (fx.crossOnly.save && / SOBRAN Q[\d.,]+ que se aplicarían a otra cosa/.test(fx.crossOnly.preview)), JSON.stringify(fx.crossOnly));
+            record('sin motivo no se guarda; con motivo se ve como quedaria', fx.saveOff && fx.saveOn && /^Con la corrección se aplicará a: .+/.test(fx.preview) && !/SOBRAN/.test(fx.preview), JSON.stringify(fx));
+            record('al guardar: el pago va a la cuota vieja, la nueva vuelve a deberse y queda el rastro con el motivo', !!fx.tx && fx.tx.allocTo.length === 2 && fx.tx.allocTo[0] !== (md.tx && md.tx.allocTo && md.tx.allocTo[0]) && fx.items[0] === Math.max(0, md.before[0] - md.before[1]) && fx.items[1] > 0 && fx.items[1] < md.before[1] && fx.tx.fix.length === 1 && fx.tx.fix[0][1] === 'Prueba: era la cuota anterior' && /Aplicación corregida el .+: Prueba: era la cuota anterior/.test(fx.detail), JSON.stringify(fx));
             equal('la correccion sube a la nube', await idle(), 'ok');
             const cloudFix = md.tx ? await waitFor('la correccion esta en la nube', async () => { const d = await txRef(md.tx.id).get(); return d.exists && Array.isArray(d.data().allocFix) ? d.data() : null; }, 20000) : null;
             record('en la nube: el reparto se reemplazo entero (sin mezclar con el anterior) y el rastro dice quien', !!cloudFix && JSON.stringify(cloudFix.allocTo) === JSON.stringify(fx.tx && fx.tx.allocTo) && Math.round(Object.values(cloudFix.alloc || {}).reduce((a, v) => a + v, 0) * 100) === md.before[1] && cloudFix.allocFix.length === 1 && typeof cloudFix.allocFix[0].by === 'string' && cloudFix.allocFix[0].by.length > 0, JSON.stringify(cloudFix && { alloc: cloudFix.alloc, allocTo: cloudFix.allocTo }));
@@ -3448,7 +3459,7 @@ async function run() {
                 out.autoItem = { concept: first.concept, capital: first.capital, kind: first.kind };
                 incMonthsClear();
                 out.cleared = snap();
-                // El concepto dice marbete y el monto se escribe a mano: el pago iria a lo mas antiguo y se avisa
+                // El concepto dice marbete y el monto se escribe a mano: sin marcar nada, el pago va a los marbetes (no a la cuota)
                 document.getElementById('inc-concept-type').value = 'Pago de marbetes';
                 document.getElementById('inc-amount').value = '20'; renderIncomeBalance();
                 out.warned = snap();
@@ -3464,7 +3475,7 @@ async function run() {
             record('elegir el concepto "Pago de marbetes" marca un marbete que debe, con su monto, y el concepto queda elegido', cg.auto.picked.length === 1 && cg.auto.count === 0 && cg.autoItem.concept === 'Pago de marbetes' && Math.round(Number(cg.auto.amount) * 100) === cg.autoItem.capital && cg.auto.type === 'Pago de marbetes' && /^Marcado: 1 cargo/.test(cg.auto.note), JSON.stringify([cg.auto, cg.autoItem]));
             record('y la vista previa dice que se aplica al marbete, sin aviso', /Pago de marbetes/.test(cg.auto.applied) && !/cuota/i.test(cg.auto.applied) && cg.auto.warn === '', JSON.stringify([cg.auto.applied, cg.auto.warn]));
             record('"Quitar marcas" deja el monto vacio y quita el concepto puesto', cg.cleared.picked.length === 0 && cg.cleared.amount === '' && cg.cleared.type !== 'Pago de marbetes', JSON.stringify(cg.cleared));
-            record('con el concepto "Pago de marbetes" y un monto escrito a mano, el Ingreso no lo registra sin elegir: ofrece aplicarlo a los marbetes', /^El concepto dice «Pago de marbetes», pero el pago se aplicaría a: .+Aplicar a .*marbetes/.test(cg.warned.warn), cg.warned.warn);
+            record('con el concepto "Pago de marbetes" y un monto escrito a mano, sin marcar nada, el pago va a los marbetes que debe (abono), sin aviso', cg.warned.warn === '' && Array.isArray(cg.warned.to) && cg.warned.to.includes('cg-marb') && /marbetes/i.test(cg.warned.applied) && !/cuota|Multa/i.test(cg.warned.applied), JSON.stringify(cg.warned));
             record('marcar el marbete de prueba: Q61 dirigidos al concepto extra, sin meses', cg.chipOn === 'true' && cg.marb.amount === '61.00' && JSON.stringify(cg.marb.picked) === '["cg-marb"]' && cg.marb.count === 0 && JSON.stringify(cg.marb.to) === '["cg-marb"]' && cg.marb.alloc.extra === 61 && cg.marb.type === 'Pago de marbetes', JSON.stringify(cg.marb));
             // El pago de verdad
             await oikos(`(async () => {
@@ -3488,6 +3499,58 @@ async function run() {
             equal('el pago sube a la nube', await idle(), 'ok');
             const cloud = cgPaid.tx ? await waitFor('el pago esta en la nube con allocTo', async () => { const d = await txRef(cgPaid.tx.id).get(); return d.exists && Array.isArray(d.data().allocTo) ? d.data() : null; }, 20000) : null;
             equal('en la nube: alloc y allocTo', cloud && [cloud.alloc, cloud.allocTo], [{ extra: 61 }, ['cg-marb']]);
+
+            // SISDEL (2026-12-11, segunda vez, casa 25 de Delco II): Q350 marcados a noviembre, que debia Q310; los Q40 del marbete
+            // fueron a la cuota de diciembre. Las cuentas no se cruzan: lo que sobra de lo marcado no se registra en otra cosa.
+            const cr = await oikos(`(async () => {
+                window.__cr = { alert: window.alert, confirm: window.confirm, alerts: [] };
+                window.alert = (m) => { window.__cr.alerts.push(String(m)); }; window.confirm = () => true;
+                openModal('modal-income'); pickResident('inc-resident', 'u-ana');
+                const box = () => { const b = document.getElementById('inc-apply-choice'); return b.classList.contains('hidden') ? '' : b.textContent.replace(/\\s+/g, ' ').trim(); };
+                const out = {};
+                // Personalizar sin marcar: pide marcar
+                document.getElementById('inc-concept-type').value = 'custom'; handleIncomeConceptChange();
+                document.getElementById('inc-concept-custom').value = 'Pago de la casa';
+                document.getElementById('inc-amount').value = '10'; renderIncomeBalance();
+                out.select = box();
+                // La cuota del mes marcada y Q390 (la cuota y la multa): sobran Q40 que irian a la multa
+                document.getElementById('inc-amount').value = ''; renderIncomeBalance();
+                const feeChip = incMonths.chips.find((c) => !c.cargo && c.ids && c.ids.indexOf('cg-fee') >= 0);
+                incMonthPick(feeChip.upTo);
+                out.sel = Math.round(incMonthsSel().amount * 100);
+                const multa = incMonths.items.find((x) => x.id === 'cg-multa');
+                out.multa = multa ? multa.capital : 0;
+                out.amount = ((out.sel + out.multa) / 100).toFixed(2);
+                document.getElementById('inc-amount').value = out.amount; renderIncomeBalance();
+                out.over = box();
+                out.note = document.getElementById('inc-months-note').textContent.replace(/\\s+/g, ' ').trim();
+                out.fit = (document.getElementById('inc-apply-fit') || {}).dataset ? document.getElementById('inc-apply-fit').dataset.amount : null;
+                const before = Store.get('transactions').length;
+                document.getElementById('inc-receipt-num').value = '99118866'; checkIncomeDoc();
+                handleTransactionSubmit({ preventDefault() {} }, 'income');
+                for (let i = 0; i < 400 && incDocCloudBusy; i++) await new Promise((r) => setTimeout(r, 25));
+                out.blocked = Store.get('transactions').length === before;
+                out.alert = window.__cr.alerts.slice(-1)[0] || '';
+                // Se marca tambien la multa: ya no sobra nada y se registra
+                incCargoPick('cg-multa');
+                out.after = { box: box(), amount: document.getElementById('inc-amount').value, applied: document.getElementById('inc-bal-applied').textContent };
+                handleTransactionSubmit({ preventDefault() {} }, 'income');
+                for (let i = 0; i < 400 && incDocCloudBusy; i++) await new Promise((r) => setTimeout(r, 25));
+                const txs = Store.get('transactions');
+                const tx = txs.find((t) => t.type === 'income' && t.docNum === '99118866');
+                out.tx = tx && { amount: tx.amount, alloc: tx.alloc, allocTo: tx.allocTo };
+                const st = SisdelMora.stateOf('u-ana', txs.filter((t) => t.resiId === 'u-ana'), Store.get('settings'), localDayKey(new Date()));
+                out.items = Object.fromEntries(st.items.filter((x) => ['cg-fee', 'cg-multa'].indexOf(x.id) >= 0).map((x) => [x.id, x.capital]));
+                try { closeModal('modal-voucher-options'); } catch (e) { /* sin comprobante */ }
+                window.alert = window.__cr.alert; window.confirm = window.__cr.confirm;
+                return out;
+            })()`);
+            record('Personalizar sin marcar: el recuadro pide marcar a que se aplica', /^Pago personalizado: marque arriba, en Meses pendientes, a qué se aplica este pago/.test(cr.select), cr.select);
+            record('la cuota marcada y Q40 de mas (la multa): el recuadro dice que sobran Q40 y a donde irian, y ofrece cambiar el monto al de lo marcado', cr.multa === 4000 && /^Sobran Q40\.00: el pago es de lo marcado y ese dinero se aplicaría a .+Las cuentas no se cruzan/.test(cr.over) && cr.fit === (cr.sel / 100).toFixed(2) && /sobran Q40\.00: marque también a qué se aplican/.test(cr.note), JSON.stringify(cr));
+            record('asi no se registra y lo explica', cr.blocked && /sobran Q40\.00 que se aplicarían a otra cosa \(las cuentas no se cruzan\)/.test(cr.alert), cr.alert);
+            record('con la multa tambien marcada ya no sobra nada', cr.after.box === '' && cr.after.amount === cr.amount && /Multa de prueba/.test(cr.after.applied), JSON.stringify(cr.after));
+            record('se registra dirigido a la cuota y a la multa, y las dos quedan pagadas', !!cr.tx && Math.round(cr.tx.amount * 100) === cr.sel + cr.multa && cr.tx.allocTo.indexOf('cg-fee') >= 0 && cr.tx.allocTo.indexOf('cg-multa') >= 0 && cr.items['cg-fee'] === 0 && cr.items['cg-multa'] === 0, JSON.stringify([cr.tx, cr.items]));
+            equal('el pago sube a la nube', await idle(), 'ok');
         }
 
         console.log('\nVerificar comprobante: solo los bancos dados de alta en Bancos');

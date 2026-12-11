@@ -63,6 +63,8 @@ async function run() {
             navigate('accounting'); openModal('modal-income');
             document.getElementById('inc-resident').value = 'u-ana'; updateIncomeConcepts();
             document.getElementById('inc-concept-type').value = 'custom'; handleIncomeConceptChange();
+            // Un pago personalizado se marca a que se aplica (las cuentas no se cruzan, 2026-12-11)
+            (() => { const ch = incMonths.chips.find((c) => !c.cargo && c.ids && c.ids.length); if (ch) incMonthPick(ch.upTo); })();
             document.getElementById('inc-concept-custom').value = 'Mantenimiento registrado pasada la medianoche';
             document.getElementById('inc-amount').value = '41'; document.getElementById('inc-receipt-num').value = 'MEDIANOCHE-1';
             // El formulario "se abrio ayer": el campo de la fecha (que ella no ve) quedo con el dia de ayer
@@ -146,6 +148,7 @@ async function run() {
             openModal('modal-income');
             document.getElementById('inc-resident').value = 'u-ana'; updateIncomeConcepts(); renderIncomeBalance();
             document.getElementById('inc-concept-type').value = 'custom'; handleIncomeConceptChange();
+            (() => { const ch = incMonths.chips.find((c) => !c.cargo && c.ids && c.ids.length); if (ch) incMonthPick(ch.upTo); })();
             document.getElementById('inc-concept-custom').value = 'Pago sin conexion';
             document.getElementById('inc-amount').value = '45'; document.getElementById('inc-receipt-num').value = 'SINRED-9';
             handleTransactionSubmit({ preventDefault() {} }, 'income');
@@ -275,18 +278,21 @@ async function run() {
             Store.get = function (k) { const v = realGet.call(Store, k); return k === 'transactions' ? v.filter((t) => String(t.resiId) !== 'u-maria').concat(fees) : k === 'settings' ? { ...v, moraRules: [] } : v; };
             const read = () => ({ applied: document.getElementById('inc-bal-applied').textContent, warn: document.getElementById('inc-apply-choice').textContent.replace(/\\s+/g, ' ').trim(), warnShown: !document.getElementById('inc-apply-choice').classList.contains('hidden') });
             const name = (p) => SisdelRecibo.monthsLabel([p]);
+            const setConcept = (text, amount) => {
+                const sel = document.getElementById('inc-concept-type');
+                [...sel.options].filter((o) => o.dataset.prueba).forEach((o) => o.remove());
+                const o = new Option(text, text); o.dataset.prueba = '1'; sel.add(o);
+                sel.value = text; handleIncomeConceptChange();
+                document.getElementById('inc-amount').value = amount; renderIncomeBalance();
+            };
             try {
                 openModal('modal-income');
                 document.getElementById('inc-resident').value = 'u-maria'; updateIncomeConcepts();
-                document.getElementById('inc-concept-type').value = 'custom'; handleIncomeConceptChange();
-                document.getElementById('inc-concept-custom').value = 'Cuota de ' + name(newer);
-                document.getElementById('inc-amount').value = '350'; renderIncomeBalance();
+                setConcept('Cuota de ' + name(newer), '350');
                 const wrong = read();
-                document.getElementById('inc-concept-custom').value = 'Cuota de ' + name(older);
-                document.getElementById('inc-concept-custom').dispatchEvent(new Event('input', { bubbles: true }));
+                setConcept('Cuota de ' + name(older), '350');
                 const right = read();
-                document.getElementById('inc-concept-custom').value = 'Cuota de ' + name(newer);
-                document.getElementById('inc-amount').value = '700'; renderIncomeBalance();
+                setConcept('Cuota de ' + name(newer), '700');
                 const both = read();
                 return { older: name(older), newer: name(newer), wrong, right, both };
             } finally { Store.get = realGet; closeModal('modal-income'); }

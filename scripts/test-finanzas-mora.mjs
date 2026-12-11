@@ -99,6 +99,21 @@ equal('hasta el 5 de diciembre no hay mora; el 6, Q 9.00, y no cambia hasta el 6
 equal('pagada el 5, el 6 y el 7 de diciembre: sin mora, Q 9.00 y Q 9.00 (lo que queda debiendo al 10 de enero)', ['2026-12-05', '2026-12-06', '2026-12-07'].map((day) => M.moraOf('a', [nov, payOn(day, 300)], rules, at(2027, 0, 10)).debt), [0, 9, 9]);
 equal('la mora no cambia quien es moroso: la garita mira el capital vencido', (({ overdue, moroso }) => ({ overdue, moroso }))(M.moraOf('a', [nov], rules, at(2027, 0, 10))), { overdue: 300, moroso: false });
 
+console.log('\nPagos dirigidos (2026-12-11: un pago a noviembre con octubre pendiente)');
+{
+    // Sin regla de mora (Delco II): un pago dirigido a la cuota de diciembre, que sigue en su plazo, no quita lo vencido de octubre
+    const s = { fee: 350 };
+    const oct = { id: 'oct', type: 'charge', kind: 'fee', period: '2026-10', amount: 350, resiId: 'm', date: '2026-10-01T12:00:00.000Z' };
+    const nov = { id: 'nov', type: 'charge', kind: 'fee', period: '2026-11', amount: 350, resiId: 'm', date: '2026-11-01T12:00:00.000Z' };
+    const dic = { id: 'dic', type: 'charge', kind: 'fee', period: '2026-12', amount: 350, resiId: 'm', date: '2026-12-01T12:00:00.000Z' };
+    const toDic = { id: 'p', type: 'income', amount: 350, resiId: 'm', date: '2026-12-03T12:00:00.000Z', alloc: { fee: 350 }, allocTo: ['dic'] };
+    const normal = { id: 'p', type: 'income', amount: 350, resiId: 'm', date: '2026-12-03T12:00:00.000Z' };
+    const pick = (r) => [r.overdue, r.moroso];
+    equal('pago normal: cubre octubre; quedan noviembre vencido (Q350) y diciembre en su plazo: no es moroso (debe una cuota)', pick(M.moraOf('m', [oct, nov, dic, normal], s, at(2026, 11, 11))), [350, false]);
+    equal('pago dirigido a diciembre: octubre y noviembre vencidos (Q700): moroso', pick(M.moraOf('m', [oct, nov, dic, toDic], s, at(2026, 11, 11))), [700, true]);
+    equal('antes (sin mirar a que se dirigio) diciembre contaba como "en su plazo" aunque ya estuviera pagado', M.moraOf('m', [oct, nov, dic, { ...toDic, allocTo: undefined, alloc: undefined }], s, at(2026, 11, 11)).overdue, 350);
+}
+
 console.log(`\nResultado: ${passed} correctas, ${failures.length} fallas`);
 if (failures.length) failures.forEach((f) => console.log(`  - ${f}`));
 process.exit(failures.length ? 1 : 0);

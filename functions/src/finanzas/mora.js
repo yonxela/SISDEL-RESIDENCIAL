@@ -158,11 +158,21 @@ function moraOf(residentId, txs, settings, now = new Date(), resident = null) {
     // pedido del dueno el 2026-11-19 para todos los condominios): lo que aun esta en su plazo no cuenta como vencido.
     const { y, m, d } = localParts(now);
     const today = `${y}-${String(m + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+    // SISDEL (2026-12-11): con un pago dirigido (alloc + allocTo: un mes o un cargo marcado en el Ingreso de OIKOS) los pagos no
+    // van de lo mas antiguo a lo mas nuevo: lo que falta de cada cuota en su plazo lo dice el motor de pagos (mora-diaria.js,
+    // que sin reglas solo reparte), igual que en OIKOS (sisdelFeesInWindow). Sin pagos dirigidos, como siempre.
+    const directed = txs.some((t) => t && !t.deleted && t.type === 'income' && String(t.resiId) === String(residentId)
+        && t.alloc && typeof t.alloc === 'object' && Array.isArray(t.allocTo) && t.allocTo.length);
+    let unpaid = null;
+    if (directed) {
+        unpaid = new Map();
+        (moraDiaria.stateOf(residentId, txs, s, today).items || []).forEach((it) => unpaid.set(String(it.id), Math.max(0, it.capital || 0)));
+    }
     let notDue = 0;
     txs.forEach((t) => {
         if (!t || t.deleted || String(t.resiId) !== String(residentId)) return;
         const period = txFeePeriod(t);
-        if (period && String(cuotas.dueKey(period) || '') >= today) notDue += parseFloat(t.amount) || 0;
+        if (period && String(cuotas.dueKey(period) || '') >= today) notDue += unpaid && unpaid.has(String(t.id)) ? unpaid.get(String(t.id)) : (parseFloat(t.amount) || 0);
     });
     const overdue = round2(Math.max(0, debt - notDue));
     return { balance, debt: round2(debt), overdue, moroso: overdue > fee + EPS };

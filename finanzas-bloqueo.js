@@ -99,6 +99,8 @@
         // cualquier privilegio de anular (el tipo lo revisa deleteTransaction, mas abajo)
         [/^(openAnnulSearch|annulSetType|annulSearch)\(/, ['pagos_anular', 'egresos_anular']],
         [/^annulConfirm\(/, ANNUL_KEYS],
+        // Corregir a que se aplico un pago (2026-12-11): privilegio de gerente
+        [/^(openApplyFix|afxPick|afxMora|afxKeep|afxConfirm|openAppliedAudit)\(/, ['pagos_aplicar']],
         [/^openTxDetail\(/, ['contabilidad_ver', 'residentes_estado', 'reportes_libro', 'reportes_ingresos']],
         [/^(openVoucherOptions|printVoucher|downloadVoucher|viewReceiptImage|downloadReceiptImage)\(/, ['comprobantes']],
         // Reimprimir el ultimo pago de un residente y mandar su comprobante por WhatsApp (2026-12-04): el privilegio de los comprobantes
@@ -223,6 +225,7 @@
         [['pagos_fecha'], ['#inc-date-wrap']],
         [['egresos_registrar'], ['#view-accounting button[onclick="openModal(\'modal-expense\')"]', '#modal-expense']],
         [ANNUL_KEYS, ['#tx-detail-footer button[onclick*="deleteTransaction("]', '#ec-table-body button[onclick*="deleteTransaction("]', '#modal-annul']],
+        [['pagos_aplicar'], ['#tx-detail-footer .tx-apply-fix', '#modal-apply-fix', '#dash-aplicados', '#modal-aplicados']],
         // Anular un ingreso o un egreso: el boton de Contabilidad con cualquiera de los dos; cada tipo (y sus filas) con el suyo
         [['pagos_anular', 'egresos_anular'], ['#btn-annul-open', '#annul-search-pane']],
         [['pagos_anular'], ['#annul-type-income', '#annul-results [data-type="income"]']],

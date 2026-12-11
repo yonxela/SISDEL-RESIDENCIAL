@@ -313,6 +313,11 @@ equal('con cargar cuotas por mes y la Cuota del mes marcados, el administrador n
 equal('Cuota del mes: sin marcarla, ni el administrador ni el operador con Finanzas ven el boton ni pueden aplicarla; marcada, si', [blocked('openFeeRun()', (key) => PRIV.has('admin', {}, key)), blocked('applyFeeRun()', (key) => PRIV.has('operador', { 'finanzas.usar': true }, key)), blocked('openFeeRun()', (key) => PRIV.has('admin', { 'finanzas.cuotas_mes': true }, key)), blocked('openFeeRun()', (key) => PRIV.has('operador', { 'finanzas.usar': true, 'finanzas.cuotas_mes': true }, key))], [true, true, false, false]);
 equal('sin cargar cuotas por mes no se abre la ventana de meses ni se marcan meses', ["openResidentFeeMonths('r1')", 'setAllResRetroMonths(true)'].map((a) => B.checkAttribute(a, (key) => PRIV.has('admin', {}, key)) !== null), [true, true]);
 equal('un auditor ve las pantallas pero no puede usar el sistema financiero', B.firstView((key) => PRIV.has('auditor', {}, key)), null);
+equal('corregir a que se aplico un pago y el aviso de pagos aplicados a otra cosa piden el privilegio de gerente', [
+    blocked('openApplyFix(this.dataset.id)', only('pagos_anular')), blocked('afxConfirm()', only('pagos_anular')), blocked('openAppliedAudit()', only('pagos_registrar')),
+    blocked('openApplyFix(this.dataset.id)', only('pagos_aplicar')), blocked('afxConfirm()', only('pagos_aplicar')), blocked('afxKeep()', only('pagos_aplicar')),
+    B.cssFor(only('pagos_anular')).includes('#tx-detail-footer .tx-apply-fix'), B.cssFor(only('pagos_anular')).includes('#dash-aplicados'), B.cssFor(only('pagos_aplicar')).includes('#dash-aplicados')
+], [true, true, true, false, false, false, true, true, false]);
 
 console.log(`\nResultado: ${passed} correctas, ${failures.length} fallas`);
 if (failures.length) failures.forEach((f) => console.log(`  - ${f}`));

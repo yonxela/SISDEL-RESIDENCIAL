@@ -181,16 +181,142 @@ console.log('\nIntegracion en OIKOS');
     yes('OIKOS carga sisdel-pago.js despues del motor de mora', /sisdel-mora\.js\?v=\w+"><\/script>\s*<!--[^>]*-->\s*<script src="\.\/sisdel-pago\.js\?v=\w+"><\/script>/.test(oikos));
     yes('las casillas estan en la pestana Pago, antes del concepto', /id="inc-pane-pago"[^>]*>\s*<!--[^>]*-->\s*<div id="inc-months"[\s\S]{0,1400}<select id="inc-concept-type"/.test(oikos));
     yes('el saldo las pone al dia despues del Detalle por concepto', /syncIncAlloc\(r\);\s*syncIncMonths\(r\);/.test(oikos) && /syncIncAlloc\(null\); syncIncMonths\(null\);/.test(oikos));
-    yes('antes de marcar se comprueba con el motor (covers) y lo marcado vale mientras el monto sea el suyo', /SisdelPago\.covers\(incMonths\.before, after, sel/.test(oikos) && /if \(incMonthsAny\(\) && amtCents !== incMonths\.cents\)/.test(oikos));
+    yes('antes de marcar se comprueba con el motor (covers); lo marcado se queda aunque cambie el monto (abono o lo que sobra a lo mas antiguo)', /SisdelPago\.covers\(incMonths\.before, after, sel/.test(oikos) && /Lo marcado se queda aunque cambie el monto/.test(oikos) && !/amtCents !== incMonths\.cents/.test(oikos));
+    yes('los meses se marcan uno por uno (cada casilla con sus ids) y lo marcado siempre dirige el pago (SisdelPago.direct)', /const on = ch\.ids\.every\(id => incMonths\.months\.indexOf\(id\) >= 0\);/.test(oikos) && /SisdelPago\.direct\(incMonths\.items, incMonthsIds\(\), amountCents/.test(oikos) && !/function incMonthsDirect\(/.test(oikos));
     yes('cada casilla dice su cuota, su mora y el total (Q300.00 + mora Q13.80 = Q313.80)', /\$\{formatMoney\(ch\.capital\)\} \+ mora \$\{formatMoney\(ch\.mora\)\} = /.test(oikos));
-    yes('anotar a mano en el Detalle quita lo marcado', /incAlloc\.manual = true;\s*incMonths\.count = 0;/.test(oikos));
+    yes('anotar a mano en el Detalle quita lo marcado', /incAlloc\.manual = true;\s*incMonthsReset\(\);/.test(oikos));
     yes('lo que debe por mes se oculta y se bloquea sin ver estados de cuenta', /'#inc-months'/.test(lock) && /incMonthPick\|incCargoPick\|incMonthsMora\|incMonthsClear/.test(lock));
     yes('un cargo se marca solo (incCargoPick, el id en data-pick y no dentro del onclick)', /onclick="incCargoPick\(this\.dataset\.pick\)"/.test(oikos) && /Cargos · se marcan uno por uno/.test(oikos));
     yes('elegir en el concepto un cargo que debe (Pago de marbetes) lo marca', /incPickCargoForConcept\(\);   \/\/ SISDEL/.test(oikos) && /function incPickCargoForConcept\(\)/.test(oikos));
-    yes('el pago registrado y la vista previa llevan allocTo (a que cargos va)', /if \(alloc && type === 'income'\) \{ const to = incMonthsAllocTo\(/.test(oikos) && /if \(to\) fake\.allocTo = to;/.test(oikos) && /allocTo: sel\.ids/.test(oikos));
-    yes('el Ingreso avisa si el concepto nombra un cargo y el pago se aplicaria a otra cosa', /SisdelPago\.cargoMismatch\(incConceptNow\(\), incMonths\.items, paid, \{ known: fixedIncomeConcepts\(\) \}\)/.test(oikos));
+    yes('el pago registrado y la vista previa llevan alloc y allocTo de lo marcado', /if \(dir\) \{ alloc = dir\.alloc; allocTo = dir\.allocTo; \}/.test(oikos) && /if \(alloc && allocTo && type === 'income'\) tx\.allocTo = allocTo;/.test(oikos) && /if \(dir\) \{ fake\.alloc = dir\.alloc; fake\.allocTo = dir\.allocTo; \}/.test(oikos));
+    yes('el Ingreso no registra un pago cuyo concepto nombra un mes o un cargo que no recibiria el pago: hay que elegir (recuadro ambar)', /SisdelPago\.conceptCheck\(concept, incMonths\.items, paid, \{ known: fixedIncomeConcepts\(\) \}\)/.test(oikos) && /const problem = incConceptProblem\(conceptVal, resId, paymentPaid\(fake\)\);\s*if \(problem\) \{/.test(oikos) && /<div id="inc-apply-choice" class="hidden [^"]*" role="alert"><\/div>/.test(oikos) && /function incApplyNamed\(\)/.test(oikos) && /function incApplyOldest\(\)/.test(oikos));
     yes('un pago dirigido a un cargo dice a que se aplico con el nombre del cargo (el motor), no "Cargos especiales"', (oikos.match(/tx\.alloc && !tx\.allocTo/g) || []).length === 3 && /\(!tx\.alloc \|\| tx\.allocTo\)/.test(oikos));
-    yes('OIKOS carga las versiones nuevas del motor y de los meses pendientes', /sisdel-mora\.js\?v=20261209a/.test(oikos) && /sisdel-pago\.js\?v=20261209a/.test(oikos));
+    yes('OIKOS carga las versiones nuevas del motor y de los meses pendientes', /sisdel-mora\.js\?v=20261209a/.test(oikos) && /sisdel-pago\.js\?v=20261211a/.test(oikos));
+}
+
+console.log('\nCada pago a lo que dice su concepto (2026-12-11: la casa 25 de Delco II)');
+{
+    // ASI PASO: debia octubre (de la carga) y noviembre; se registro "Cuota - Noviembre 2026" por Q350 y se aplico a octubre.
+    // Despues, "Pago de marbetes" por Q40 se aplico a noviembre. Sin regla de mora, como Delco II.
+    const NO_MORA = {};
+    const c = (period) => ({ id: `fee_${period}`, type: 'charge', kind: 'fee', resiId: 'r1', period, amount: 350, date: `${period}-01T12:00:00.000Z`, breakdown: { maintenance: 350 }, concept: 'Por aporte para mantenimiento' });
+    const marb = { id: 'marb', type: 'charge', kind: 'extra', resiId: 'r1', amount: 40, date: '2026-12-04T02:00:26.000Z', concept: 'Pago de marbetes' };
+    const base = [c('2026-10'), c('2026-11')];
+    const st = M.stateOf('r1', base, NO_MORA, '2026-11-28');
+    const items = P.pendingItems(st, base, M);
+    const paidOf = (payment, list, settings = NO_MORA) => R.paidBy(payment, list.concat([payment]), settings, M);
+    const nov = pay('ma0129', 350, '2026-11-28T16:03:07.000Z', { concept: 'Cuota - Noviembre 2026' });
+    const normal = paidOf(nov, base);
+    equal('los meses que nombra un concepto', [P.monthsNamed('Cuota - Noviembre 2026'), P.monthsNamed('Mantenimiento mes de octubre '), P.monthsNamed('Pago de marbetes')], [[{ m: 10, y: 2026 }], [{ m: 9, y: null }], []]);
+    equal('un mes sin ano toma el del siguiente que lo dice ("septiembre, octubre y noviembre de 2026")', P.monthsNamed('septiembre, octubre y noviembre de 2026').map((x) => x.y), [2026, 2026, 2026]);
+    equal('"X a Y" nombra tambien los meses de en medio, con su ano', [P.monthsNamed('cuotas de enero a diciembre de 2025').map((x) => `${x.m}/${x.y}`).join(' '), P.monthsNamed('noviembre de 2025 a febrero de 2026').map((x) => `${x.m}/${x.y}`).join(' '), P.monthsNamed('Pago cuota de mantenimiento octubre a diciembre 2026').length, P.monthsNamed('del mes de agosto a noviembre del año 2026').map((x) => `${x.m}/${x.y}`).join(' ')], ['0/2025 1/2025 2/2025 3/2025 4/2025 5/2025 6/2025 7/2025 8/2025 9/2025 10/2025 11/2025', '10/2025 11/2025 0/2026 1/2026', 3, '7/2026 8/2026 9/2026 10/2026']);
+    equal('"julio Q200 - agosto Q100" no es un rango', P.monthsNamed('Complemento Julio Q200 - Agosto Q100.00').length, 2);
+    {
+        // Un cargo que nombra los meses ("Cuota de Agua - Noviembre y Diciembre 2026") es lo que el concepto nombra
+        const agua = { id: 'agua', type: 'charge', kind: 'extra', resiId: 'r1', amount: 320, date: '2026-12-01T12:00:00.000Z', concept: 'Cuota de Agua - Noviembre y Diciembre 2026' };
+        const ag = [agua];
+        const ia = P.pendingItems(M.stateOf('r1', ag, NO_MORA, '2026-12-09'), ag, M);
+        const pa = pay('pa', 320, '2026-12-09T15:00:00.000Z', { concept: 'Pago de Cuota de Agua - Noviembre y Diciembre 2...' });
+        equal('un pago a un cargo que nombra los mismos meses no avisa (aunque el concepto venga cortado)', P.conceptCheck(pa.concept, ia, R.paidBy(pa, ag.concat([pa]), NO_MORA, M), {}), null);
+    }
+    {
+        // La descripcion que arma el Ingreso al marcar un ano entero no avisa aunque deba el enero siguiente
+        const yr = [];
+        for (let mth = 1; mth <= 12; mth++) yr.push(c(`2025-${String(mth).padStart(2, '0')}`));
+        yr.push(c('2026-01'));
+        const sy = M.stateOf('r1', yr, NO_MORA, '2026-02-20');
+        const iy = P.pendingItems(sy, yr, M);
+        const ids2025 = iy.filter((x) => x.period.startsWith('2025')).map((x) => x.id);
+        const selY = P.select(iy, 0, { months: ids2025 });
+        const dY = P.direct(iy, ids2025, Math.round(selY.amount * 100), {});
+        const pY = pay('py', selY.amount, '2026-02-20', { alloc: dY.alloc, allocTo: dY.allocTo });
+        equal('marcar todo 2025 (con enero de 2026 pendiente): la descripcion no avisa', [P.concept(selY), P.conceptCheck(P.concept(selY), iy, R.paidBy(pY, yr.concat([pY]), NO_MORA, M), {})], ['Pago de cuotas de mantenimiento de enero a diciembre de 2025', null]);
+    }
+    const prob = P.conceptCheck(nov.concept, items, normal, {});
+    equal('ASI PASO: "Cuota - Noviembre 2026" sin dirigir se aplicaria a octubre: se detecta (debe noviembre)', prob && [prob.pending, prob.named, prob.ids, prob.goes], [true, 'noviembre de 2026', ['fee_2026-11'], ['fee_2026-10']]);
+    const d = P.direct(items, prob.ids, 35000, {});
+    equal('dirigido a noviembre: Q350 de mantenimiento a esa cuota', [d.alloc, d.allocTo, d.covered, d.partial, d.extra], [{ maintenance: 350 }, ['fee_2026-11'], 35000, false, 0]);
+    const fixed = M.stateOf('r1', base.concat([{ ...nov, alloc: d.alloc, allocTo: d.allocTo }]), NO_MORA, '2026-11-28');
+    equal('con el pago dirigido, noviembre queda pagado y octubre sigue debiendose', fixed.items.map((x) => [x.id, x.capital]), [['fee_2026-10', 350], ['fee_2026-11', 0]]);
+    equal('y ya no hay nada que avisar', P.conceptCheck(nov.concept, items, paidOf({ ...nov, alloc: d.alloc, allocTo: d.allocTo }, base), {}), null);
+    equal('si el concepto dice octubre (lo mas antiguo), no hay nada que avisar', P.conceptCheck('Mantenimiento mes de octubre', items, normal, {}), null);
+    equal('un concepto que no nombra meses ni cargos ("Abono") no avisa', P.conceptCheck('Abono a cuenta', items, normal, {}), null);
+
+    // Un pago de MAS de lo nombrado: noviembre completo y lo que sobra a lo mas antiguo (octubre)
+    const d400 = P.direct(items, ['fee_2026-11'], 40000, {});
+    equal('Q400 dirigidos a noviembre: Q350 a noviembre y Q50 a un concepto que nadie debe (se reparte como pago normal)', [d400.alloc, d400.extra], [{ maintenance: 350, fee: 50 }, 5000]);
+    const s400 = M.stateOf('r1', base.concat([pay('x', 400, '2026-11-28', { alloc: d400.alloc, allocTo: d400.allocTo })]), NO_MORA, '2026-11-28');
+    equal('el motor: noviembre pagado y los Q50 a octubre', s400.items.map((x) => [x.id, x.capital]), [['fee_2026-10', 300], ['fee_2026-11', 0]]);
+    equal('noviembre completo con lo que sobra en octubre: no avisa', P.conceptCheck(nov.concept, items, paidOf(pay('x', 400, '2026-11-28', { alloc: d400.alloc, allocTo: d400.allocTo, concept: nov.concept }), base), {}), null);
+    // Un pago de MENOS: abono a noviembre
+    const d100 = P.direct(items, ['fee_2026-11'], 10000, {});
+    equal('Q100 dirigidos a noviembre: abono a esa cuota', [d100.alloc, d100.partial], [{ maintenance: 100 }, true]);
+    const s100 = M.stateOf('r1', base.concat([pay('x', 100, '2026-11-28', { alloc: d100.alloc, allocTo: d100.allocTo })]), NO_MORA, '2026-11-28');
+    equal('el motor: noviembre queda debiendo Q250 y octubre intacto', s100.items.map((x) => [x.id, x.capital]), [['fee_2026-10', 350], ['fee_2026-11', 250]]);
+    equal('un abono que va todo a lo nombrado no avisa', P.conceptCheck('Abono cuota noviembre 2026', items, paidOf(pay('x', 100, '2026-11-28', { alloc: d100.alloc, allocTo: d100.allocTo }), base), {}), null);
+    const partialOther = P.conceptCheck('Abono cuota noviembre 2026', items, paidOf(pay('x', 100, '2026-11-28'), base), {});
+    equal('un abono "de noviembre" que el reparto normal llevaria a octubre si avisa', partialOther && partialOther.ids, ['fee_2026-11']);
+
+    // El marbete (con la cuota de diciembre en su plazo): un "Pago de marbetes" normal va a la cuota mas antigua
+    const withMarb = [c('2026-11'), c('2026-12'), marb];
+    const stM = M.stateOf('r1', withMarb, NO_MORA, '2026-12-04');
+    const itemsM = P.pendingItems(stM, withMarb, M);
+    const mPay = pay('ma0161', 40, '2026-12-04T02:01:47.000Z', { concept: 'Pago de marbetes' });
+    const probM = P.conceptCheck(mPay.concept, itemsM, paidOf(mPay, withMarb), { known: ['Pago de marbetes'] });
+    equal('ASI PASO: "Pago de marbetes" sin dirigir se aplicaria a noviembre: se detecta', probM && [probM.pending, probM.named, probM.cargos, probM.months], [true, 'marbetes', ['marb'], []]);
+    const dM = P.direct(itemsM, probM.ids, 4000, {});
+    equal('dirigido al marbete', [dM.alloc, dM.allocTo], [{ extra: 40 }, ['marb']]);
+    equal('un concepto libre con la cuota y el marbete ("cuota de diciembre mas 2 marbetes") nombra los dos', (() => { const x = P.conceptCheck('cuota de diciembre mas 2 marbetes', itemsM, paidOf(pay('y', 390, '2026-12-04'), withMarb), {}); return x && [x.months, x.cargos]; })(), [['fee_2026-12'], ['marb']]);
+    // Lo nombrado que ya no se debe
+    const paidNov = withMarb.concat([pay('pn', 350, '2026-12-02', { alloc: { maintenance: 350 }, allocTo: ['fee_2026-11'] })]);
+    const stP = M.stateOf('r1', paidNov, NO_MORA, '2026-12-04');
+    const itemsP = P.pendingItems(stP, paidNov, M);
+    const probP = P.conceptCheck('Cuota - Noviembre 2026', itemsP, paidOf(pay('z', 350, '2026-12-04'), paidNov), {});
+    equal('"Cuota - Noviembre 2026" cuando noviembre ya esta pagado y el pago iria a diciembre: avisa que no lo debe', probP && [probP.pending, probP.named, probP.missing], [false, 'noviembre 2026', 'noviembre 2026']);
+    equal('un adelanto (no debe nada y el pago queda a favor) no avisa', P.conceptCheck('Cuota - Enero 2027', [], { rows: [], credit: 35000 }, {}), null);
+    const noCargo = P.conceptCheck('Pago de marbetes', itemsP.filter((x) => x.id !== 'marb'), paidOf(pay('z', 40, '2026-12-04'), paidNov.filter((t) => t.id !== 'marb')), { known: ['Pago de marbetes'] });
+    equal('"Pago de marbetes" sin tener el cargo: avisa que no lo debe', noCargo && [noCargo.pending, noCargo.named], [false, 'marbetes']);
+
+    // Meses sueltos: marcar noviembre sin octubre
+    equal('select con meses marcados uno por uno (opts.months)', (() => { const x = P.select(items, 0, { months: ['fee_2026-11'] }); return [x.periods, x.amount, x.ids]; })(), [['2026-11'], 350, ['fee_2026-11']]);
+    equal('las casillas traen los ids que marcan (una por cuota y por cargo)', P.chips(itemsM).map((ch) => ch.ids), [['fee_2026-11'], ['fee_2026-12'], ['marb']]);
+    const many = Array.from({ length: 16 }, (_, i) => ({ id: 'f' + i, kind: 'fee', period: `2025-${String((i % 12) + 1).padStart(2, '0')}`, capital: 100, mora: 0, amount: 100, parts: { fee: 100 } }));
+    yes('una casilla de un ano junto marca todas las cuotas de ese ano', P.chips(many)[0].kind === 'year' && P.chips(many)[0].ids.length === P.chips(many)[0].count);
+
+    // Con mora (La Perla): marcar un mes con su mora, y sin ella
+    const lp = [fee('2026-09'), fee('2026-10')];
+    const stL = stateOf(lp);
+    const itemsL = P.pendingItems(stL, lp, M);
+    const oct = itemsL.find((x) => x.id === 'fee_2026-10');
+    const dL = P.direct(itemsL, ['fee_2026-10'], oct.capital + oct.mora, {});
+    const sL = stateOf(lp.concat([pay('pl', (oct.capital + oct.mora) / 100, TODAY, { alloc: dL.alloc, allocTo: dL.allocTo })]));
+    equal('con mora: octubre y su mora pagados, septiembre intacto (aunque sea mas antiguo)', [sL.items.find((x) => x.id === 'fee_2026-10').capital, sL.items.find((x) => x.id === 'fee_2026-10').mora, sL.items.find((x) => x.id === 'fee_2026-09').capital], [0, 0, 380]);
+    const dLn = P.direct(itemsL, ['fee_2026-10'], oct.capital, { withMora: false });
+    equal('sin su mora: solo la cuota', dLn.alloc, { maintenance: 300, water: 80 });
+
+    // Al azar: el motor aplica cualquier pago dirigido a lo marcado, primero, y nunca pierde un centavo
+    let bad = 0;
+    for (let k = 0; k < 400; k++) {
+        const n = 2 + (k % 4);
+        const txs = [];
+        for (let i = 0; i < n; i++) txs.push(fee(`2026-0${i + 3}`, { amount: 380 }));
+        if (k % 3 === 0) txs.push({ id: 'cx', type: 'charge', kind: 'extra', resiId: 'r1', amount: 55, date: '2026-07-15', concept: 'Multa' });
+        if (k % 5 === 0) txs.push(pay('prev', 100 + (k % 7) * 30, '2026-06-20'));
+        const s0 = stateOf(txs);
+        const it = P.pendingItems(s0, txs, M);
+        const pick = it.filter((_, i) => (k >> i) % 2 === 1).map((x) => x.id);
+        if (!pick.length) continue;
+        const amount = 100 + ((k * 7919) % 250000);
+        const dd = P.direct(it, pick, amount, {});
+        const sumAlloc = Math.round(Object.values(dd.alloc).reduce((a, v) => a + v * 100, 0));
+        const s1 = stateOf(txs.concat([pay('pz', amount / 100, TODAY, { alloc: dd.alloc, allocTo: dd.allocTo })]));
+        const before = Object.fromEntries(s0.items.map((x) => [x.id, x]));
+        const toMarked = s1.items.filter((x) => pick.includes(x.id)).reduce((a, x) => a + Math.round((before[x.id].capital - x.capital + before[x.id].mora - x.mora) * 100), 0);
+        const owedBefore = Math.round((s0.capital + s0.mora) * 100), owedAfter = Math.round((s1.capital + s1.mora) * 100);
+        const used = owedBefore - owedAfter + Math.round((s1.credit - s0.credit) * 100);
+        if (sumAlloc !== amount || toMarked !== Math.min(amount, dd.covered) || used !== amount) bad++;
+    }
+    equal('400 pagos dirigidos al azar: lo marcado recibe primero (todo o lo que alcanza) y lo aplicado suma el pago', bad, 0);
 }
 
 console.log(`\n${passed} pruebas pasaron, ${failures.length} fallaron`);

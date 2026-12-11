@@ -204,6 +204,7 @@ service cloud.firestore {
     function pFinanzasSaldosAjustar(c) { return pFinanzasUsar(c) && childAuto(c, 'finanzas.saldos_ajustar', ['admin']); }
     function pFinanzasPagosFecha(c) { return pFinanzasUsar(c) && childAuto(c, 'finanzas.pagos_fecha', ['admin']); }
     function pFinanzasPagosAnular(c) { return pFinanzasUsar(c) && childAuto(c, 'finanzas.pagos_anular', ['admin']); }
+    function pFinanzasPagosAplicar(c) { return pFinanzasUsar(c) && childAuto(c, 'finanzas.pagos_aplicar', ['admin']); }
     function pFinanzasEgresosAnular(c) { return pFinanzasUsar(c) && childAuto(c, 'finanzas.egresos_anular', ['admin']); }
     function pFinanzasMoraDescontar(c) { return pFinanzasUsar(c) && childAuto(c, 'finanzas.mora_descontar', ['admin']); }
     function pUsuariosCodigos(c) { return can(c, 'usuarios.codigos', ['admin']); }
@@ -701,7 +702,27 @@ service cloud.firestore {
           || (resource.data.get('deleted', false) == true && request.resource.data.get('deleted', false) != true
               && finChanged().hasOnly(['deleted', 'deleted_at', 'deleted_reason', 'restored_at', 'updated_at', 'server_at'])
               && pFinanzasDeshacer(condoId) && undoWindow('updated_at')
-              && (resource.data.get('saldoAjuste', false) != true || pFinanzasSaldosAjustar(condoId)));
+              && (resource.data.get('saldoAjuste', false) != true || pFinanzasSaldosAjustar(condoId)))
+          // Corregir a que se aplico un pago en dinero vigente (2026-12-11, privilegio de gerente finanzas.pagos_aplicar): solo
+          // su reparto (alloc, allocTo) y el rastro allocFix, que solo crece (lo de antes queda igual; lo nuevo dice quien)
+          || (resource.data.get('type', '') == 'income' && resource.data.get('deleted', false) != true
+              && resource.data.get('saldoAjuste', false) != true && resource.data.get('openingCredit', false) != true
+              && finChanged().hasOnly(['alloc', 'allocTo', 'allocFix', 'updated_at', 'server_at'])
+              && allocFixOk() && pFinanzasPagosAplicar(condoId));
+      }
+      function allocFixOk() {
+        let before = resource.data.get('allocFix', []);
+        let after = request.resource.data.get('allocFix', []);
+        return before is list && after is list && after.size() == before.size() + 1 && after.size() <= 50
+          && (before.size() == 0 || after[0:before.size()] == before)
+          && after[after.size() - 1] is map
+          && after[after.size() - 1].keys().hasOnly(['at', 'by', 'byName', 'reason', 'before', 'after'])
+          && after[after.size() - 1].get('by', '') == request.auth.uid
+          && after[after.size() - 1].get('reason', '') is string
+          && after[after.size() - 1].reason.size() >= 5 && after[after.size() - 1].reason.size() <= 300
+          && request.resource.data.get('alloc', null) is map && request.resource.data.alloc.size() <= 8
+          && request.resource.data.get('allocTo', null) is list
+          && request.resource.data.allocTo.size() >= 1 && request.resource.data.allocTo.size() <= 200;
       }
       // Imagenes de respaldo de un ajuste de saldo (una por documento, para no cargar la lista de movimientos que baja cada
       // equipo): las guarda quien actualiza saldos y las lee quien lee las finanzas; no se cambian ni se borran

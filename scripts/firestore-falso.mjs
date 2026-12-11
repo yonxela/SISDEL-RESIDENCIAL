@@ -131,7 +131,7 @@ export function createDb(server, deviceId) {
         return {
             path, id,
             collection: (name) => query(path + '/' + name, { where: [] }),
-            set: (data, opts) => commit([{ op: 'set', path, data, merge: !!(opts && opts.merge) }]),
+            set: (data, opts) => commit([{ op: 'set', path, data, merge: !!(opts && (opts.merge || opts.mergeFields)) }]),
             onSnapshot: (cb) => {
                 const evaluate = () => { const m = new Map(); if (server.docs.has(path)) m.set(id, JSON.stringify(server.docs.get(path))); return m; };
                 const l = { deviceId, evaluate, last: new Map(), dead: false, emit: (changes, now) => cb(docSnap(id, now.get(id))) };
@@ -152,7 +152,7 @@ export function createDb(server, deviceId) {
         batch: () => {
             const writes = [];
             return {
-                set: (ref, data, opts) => writes.push({ op: 'set', path: ref.path, data, merge: !!(opts && opts.merge) }),
+                set: (ref, data, opts) => writes.push({ op: 'set', path: ref.path, data, merge: !!(opts && (opts.merge || opts.mergeFields)) }),
                 update: (ref, data) => writes.push({ op: 'update', path: ref.path, data }),
                 commit: () => commit(writes)
             };
@@ -162,7 +162,7 @@ export function createDb(server, deviceId) {
             const writes = [];
             const tx = {
                 get: async (ref) => { const d = server.docs.get(ref.path); return docSnap(ref.id, d === undefined ? undefined : JSON.stringify(d)); },
-                set: (ref, data, opts) => { writes.push({ op: 'set', path: ref.path, data, merge: !!(opts && opts.merge) }); return tx; },
+                set: (ref, data, opts) => { writes.push({ op: 'set', path: ref.path, data, merge: !!(opts && (opts.merge || opts.mergeFields)) }); return tx; },
                 update: (ref, data) => { writes.push({ op: 'update', path: ref.path, data }); return tx; }
             };
             const result = await fn(tx);

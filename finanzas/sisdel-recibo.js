@@ -75,7 +75,8 @@
     //   engine   -> SisdelMora (stateOf y dayOf)
     // Devuelve montos en CENTAVOS: { amount, capital, mora, credit, rows: [{ id, kind, period, concept, amount, capitalPaid,
     // capitalLeft, moraPaid, partKeys }], exact } (exact: lo cubierto suma el pago al centavo). null si no es un pago de un residente.
-    function paidBy(payment, txs, settings, engine) {
+    // opts.withBefore: tambien `before`, el estado del residente justo antes del pago (lo que debia: SisdelPago.pendingItems)
+    function paidBy(payment, txs, settings, engine, opts) {
         if (!payment || payment.type !== 'income' || payment.deleted) return null;
         const rid = payment.resiId;
         if (rid === undefined || rid === null || rid === '') return null;
@@ -121,7 +122,9 @@
         });
         const credit = Math.max(0, cents(after.credit) - cents(before.credit));
         const amount = cents(payment.amount);
-        return { amount, capital, mora, credit, rows, exact: capital + mora + credit === amount };
+        const out = { amount, capital, mora, credit, rows, exact: capital + mora + credit === amount };
+        if (opts && opts.withBefore) out.before = before;
+        return out;
     }
 
     const feeName = (partKeys) => {

@@ -1328,6 +1328,25 @@ async function run() {
     await allowed('admin anula un egreso anotando que fue el', () => updateDoc(mref(admin, 'adm-eg-by'), { ...annul(), deleted_by: admin.auth.currentUser.uid, deleted_by_name: 'Admin' }));
     await denied('quien anulo no se cambia despues', () => updateDoc(mref(admin, 'adm-in-by'), { deleted_by_name: 'Otro nombre', updated_at: ts() }));
     await allowed('una anulacion sin quien (la version anterior de OIKOS) sigue valiendo', () => updateDoc(mref(admin, 'adm-in-by2'), annul()));
+    // Corregir a que se aplico un pago (2026-12-11, privilegio de gerente finanzas.pagos_aplicar): solo el reparto y el rastro
+    // allocFix, que solo crece; quien corrige es la sesion; un cajero no; un pago anulado tampoco
+    for (const id of ['adm-in-fix', 'adm-in-fix2']) await setDoc(mref(admin, id), mv(id, { type: 'income' }));
+    const fixOf = (by, reason = 'El vecino pago noviembre') => ({ at: ts(), by, byName: 'Quien', reason, before: { alloc: null, allocTo: null }, after: { alloc: { fee: 500 }, allocTo: ['fin-ch-2'] } });
+    const fixUid = () => admin.auth.currentUser.uid;
+    await allowed('admin corrige a que se aplico un pago (reparto + rastro)', () => updateDoc(mref(admin, 'adm-in-fix'), { alloc: { fee: 500 }, allocTo: ['fin-ch-2'], allocFix: [fixOf(fixUid())], updated_at: ts() }));
+    await allowed('y lo vuelve a corregir: el rastro crece y lo de antes queda igual', async () => {
+        const prev = (await getDoc(mref(admin, 'adm-in-fix'))).data().allocFix;
+        await updateDoc(mref(admin, 'adm-in-fix'), { alloc: { maintenance: 500 }, allocTo: ['fin-ch-2'], allocFix: prev.concat([fixOf(fixUid(), 'Era otro mes')]), updated_at: ts() });
+    });
+    await denied('no se borra ni se cambia el rastro de antes', async () => {
+        const prev = (await getDoc(mref(admin, 'adm-in-fix'))).data().allocFix;
+        await updateDoc(mref(admin, 'adm-in-fix'), { alloc: { fee: 500 }, allocTo: ['fin-ch-2'], allocFix: [{ ...prev[0], reason: 'Otro motivo' }, prev[1], fixOf(fixUid())], updated_at: ts() });
+    });
+    await denied('el reparto no cambia sin dejar el rastro', () => updateDoc(mref(admin, 'adm-in-fix2'), { alloc: { fee: 500 }, allocTo: ['fin-ch-2'], updated_at: ts() }));
+    await denied('nadie anota que corrigio otro usuario', () => updateDoc(mref(admin, 'adm-in-fix2'), { alloc: { fee: 500 }, allocTo: ['fin-ch-2'], allocFix: [fixOf('u-otro')], updated_at: ts() }));
+    await denied('la correccion lleva motivo (5 letras o mas)', () => updateDoc(mref(admin, 'adm-in-fix2'), { alloc: { fee: 500 }, allocTo: ['fin-ch-2'], allocFix: [fixOf(fixUid(), 'x')], updated_at: ts() }));
+    await denied('corregir no cambia el monto ni el residente', () => updateDoc(mref(admin, 'adm-in-fix2'), { amount: 1, alloc: { fee: 1 }, allocTo: ['fin-ch-2'], allocFix: [fixOf(fixUid())], updated_at: ts() }));
+    await denied('un pago anulado no se corrige', () => updateDoc(mref(admin, 'adm-in-by'), { alloc: { fee: 500 }, allocTo: ['fin-ch-2'], allocFix: [fixOf(fixUid())], updated_at: ts() }));
     await allowed('admin cambia la cuota y los datos generales', () => patchCfg(admin, { fee: 300, chargeDay: 2, currency: 'GTQ', customIncomeConcepts: ['Parqueo'], customExpenseConcepts: ['Jardin'] }));
     await allowed('admin edita y finiquita residentes', async () => {
         await updateDoc(xref(admin, 'res-t4'), { dpi: '444', updated_at: ts() });
@@ -1349,6 +1368,7 @@ async function run() {
     await denied('cajero no crea cargos especiales', () => setDoc(mref(cajero, 'caj-ch'), mv('caj-ch', { type: 'charge', kind: 'extra' })));
     await denied('cajero no genera cuotas automaticas', () => setDoc(mref(cajero, 'fee_u-ana_2031-01'), mv('fee_u-ana_2031-01', { type: 'charge', kind: 'fee', period: '2031-01', auto: true })));
     await denied('cajero no anula pagos', () => updateDoc(mref(cajero, 'fin-in-1'), annul()));
+    await denied('cajero no corrige a que se aplico un pago', () => updateDoc(mref(cajero, 'fin-in-1'), { alloc: { fee: 500 }, allocTo: ['fin-ch-2'], allocFix: [{ at: ts(), by: cajero.auth.currentUser.uid, byName: 'Cajero', reason: 'El vecino pago noviembre', before: {}, after: {} }], updated_at: ts() }));
     await denied('cajero no reasigna el periodo de una cuota', () => updateDoc(mref(cajero, 'fin-ch-2'), { period: '2030-05', updated_at: ts() }));
     await allowed('cajero si migra un cargo viejo sin periodo (lo hace OIKOS al abrir)', async () => {
         // Un cargo de antes de que OIKOS guardara periodo y tipo: ya no se puede crear asi, se siembra sin pasar por las reglas

@@ -213,6 +213,19 @@ equal('quien solo debe lo que aun no vence no esta en mora', [solo.late, solo.pe
 const old = R.paymentMap([{ id: 'x' }], [mfee('x1', 'x', '2012-03', 300)], { today: '2026-11-15', dayKey: gtDay, dueOf: due, maxYears: 6 });
 equal('con muchos anos, los mas viejos se juntan en una columna', old.columns.slice(0, 2).map((c) => c.label), ['Antes de 2020', 'Año 2020']);
 equal('y lo de esos anos se ve ahi', old.rows[0].cells.older.status, 'owed');
+{
+    // 2026-12-11 (la casa 25 de Delco II): un pago DIRIGIDO a noviembre (alloc + allocTo) pinta noviembre en verde y
+    // octubre sigue en rojo; uno normal cubre primero octubre. Lo que sobra del dirigido va con los demas pagos.
+    const dTxs = [mfee('d10', 'm', '2026-10', 350), mfee('d11', 'm', '2026-11', 350)];
+    const dirPay = (amount, extra) => ({ ...mpay('dp', 'm', '2026-11-28T16:00:00.000Z', amount), ...extra });
+    const cellOf = (txs) => { const row = R.paymentMap([{ id: 'm' }], txs, { today: '2026-12-11', dayKey: gtDay, dueOf: due }).rows[0]; return [row.cells['2026-10'].status, row.cells['2026-11'].status]; };
+    equal('pago normal de Q350: cubre octubre (lo mas antiguo)', cellOf(dTxs.concat([dirPay(350)])), ['paid', 'owed']);
+    equal('pago dirigido a noviembre: noviembre pagado y octubre en rojo', cellOf(dTxs.concat([dirPay(350, { alloc: { maintenance: 350 }, allocTo: ['d11'] })])), ['owed', 'paid']);
+    equal('dirigido a noviembre por Q400: lo que sobra (Q50) va a octubre', (() => { const row = R.paymentMap([{ id: 'm' }], dTxs.concat([dirPay(400, { alloc: { maintenance: 350, fee: 50 }, allocTo: ['d11'] })]), { today: '2026-12-11', dayKey: gtDay, dueOf: due }).rows[0]; return [row.cells['2026-10'].owed, row.cells['2026-11'].status]; })(), [300, 'paid']);
+    equal('un alloc que no suma el pago no dirige nada (como el motor)', cellOf(dTxs.concat([dirPay(350, { alloc: { maintenance: 300 }, allocTo: ['d11'] })])), ['paid', 'owed']);
+    equal('allocTo sin alloc tampoco', cellOf(dTxs.concat([dirPay(350, { allocTo: ['d11'] })])), ['paid', 'owed']);
+    equal('la mora de un pago dirigido no paga la cuota marcada (va con los demas pagos)', (() => { const row = R.paymentMap([{ id: 'm' }], dTxs.concat([dirPay(360, { alloc: { maintenance: 350, mora: 10 }, allocTo: ['d11'] })]), { today: '2026-12-11', dayKey: gtDay, dueOf: due }).rows[0]; return [row.cells['2026-10'].owed, row.cells['2026-11'].status]; })(), [340, 'paid']);
+}
 equal('un residente sin movimientos sale al dia y en gris', R.paymentMap([{ id: 'z' }], [], { today: '2026-11-15', dueOf: due }).rows[0].cells['2026-11'].status, 'none');
 
 // Orden por el total con mora (el saldo de Residentes) y meses dados por pagados (carga inicial desde una cartera)

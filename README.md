@@ -41,7 +41,7 @@ Dónde se usa: en `admin.html`, botón **Configuración** (`admin.html#configura
 
 <!-- BEGIN tabla-privilegios (scripts/generar-tabla-privilegios.mjs) -->
 
-173 privilegios: 35 paraguas y 138 acciones. **Garantía** dice quién hace cumplir cada uno: *Reglas* = las reglas de Firestore (o el servidor) lo rechazan aunque se salten la pantalla; *Pantalla* = solo oculta o bloquea en la interfaz (lectura de datos que las reglas no separan por campo).
+174 privilegios: 35 paraguas y 139 acciones. **Garantía** dice quién hace cumplir cada uno: *Reglas* = las reglas de Firestore (o el servidor) lo rechazan aunque se salten la pantalla; *Pantalla* = solo oculta o bloquea en la interfaz (lectura de datos que las reglas no separan por campo).
 
 ### Privilegios de gerente
 
@@ -58,6 +58,7 @@ Dónde se usa: en `admin.html`, botón **Configuración** (`admin.html#configura
 | `finanzas.saldos_ajustar` | Actualización de saldo de un residente **(sensible)**. La opción «Actualización de saldo» del menú de cada residente y del estado de cuenta: escribir el saldo correcto (o cuánto sube o baja lo que debe), con el motivo y al menos una imagen de respaldo. No registra dinero; cada cambio queda con quién lo hizo, su motivo y su respaldo, y se puede anular. | los de su paraguas | Reglas |
 | `finanzas.pagos_fecha` | Cambiar la fecha de un pago al registrarlo **(sensible)**. Registrar un pago con una fecha anterior a hoy (por ejemplo, una boleta de días atrás); la fecha cuenta para la mora. Sin este privilegio el pago queda con la fecha y la hora en que se registra. | los de su paraguas | Reglas |
 | `finanzas.pagos_anular` | Anular ingresos (pagos) **(sensible)**. Anular un pago registrado por error (Contabilidad > Anular, o desde su detalle). El residente vuelve a deber ese monto y, si entró a una cuenta de Bancos, se quita de ella. Queda con su motivo y quién lo anuló; nunca se borra. | los de su paraguas | Reglas |
+| `finanzas.pagos_aplicar` | Corregir a qué se aplicó un pago **(sensible)**. En el detalle de un pago: «Corregir a qué se aplicó», marcar los meses o cargos a los que corresponde (por ejemplo, un pago de noviembre que se aplicó a octubre porque debía octubre). El monto, el residente, la fecha y el comprobante no cambian; queda el motivo, quién lo corrigió y cómo estaba antes. | los de su paraguas | Reglas |
 | `finanzas.egresos_anular` | Anular egresos (gastos) **(sensible)**. Anular un gasto registrado por error (Contabilidad > Anular, o desde su detalle). Si salió de una cuenta de Bancos, se devuelve a ella. Queda con su motivo y quién lo anuló; nunca se borra. | los de su paraguas | Reglas |
 | `finanzas.mora_descontar` | Descontar mora a un residente **(sensible)**. La pestaña Descontar mora del Ingreso: quitar la mora de los meses que se marquen, o escribir un total que se descuenta de los meses más recientes con mora. Baja lo que debe el residente sin registrar dinero; cada descuento queda con su motivo y quién lo hizo, y se puede anular. | los de su paraguas | Reglas |
 | `finanzas.reportes_descuentos` | Reporte de descuentos de mora **(sensible)**. Cada descuento de mora: fecha, residente, meses, mora descontada, saldo antes y después, motivo y quién lo hizo, con gráfica, Imprimir, PDF, Excel y WhatsApp. | los de su paraguas | Pantalla |

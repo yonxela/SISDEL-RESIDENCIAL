@@ -4,9 +4,13 @@
    En el Ingreso de OIKOS, quien cobra marca HASTA QUE MES paga el residente y el sistema llena el concepto y el monto
    (pedido del dueno el 2026-12-04: "que seleccione los meses pendientes que tiene y que llene la descripcion").
 
-   Los pagos cubren siempre primero lo mas antiguo (asi reparte el motor de mora, sisdel-mora.js), por eso no se marcan
-   meses sueltos: marcar un mes marca ese y todos los anteriores. Lo marcado se convierte en un pago DIRIGIDO
-   (movimiento.alloc, por concepto) que el motor aplica exactamente a esas cuotas y a su mora.
+   Desde el 2026-12-11 los meses se marcan UNO POR UNO (pedido del usuario con Delco II: un "Cuota - Noviembre 2026" se
+   aplico a octubre porque un pago sin marcar cubre primero lo mas antiguo; "todos los ingresos deben ser operados
+   correctamente y actualizar su estado de cuenta"). Lo marcado se convierte en un pago DIRIGIDO (movimiento.alloc, por
+   concepto, y movimiento.allocTo, los ids de lo marcado) que el motor aplica primero a esas cuotas y cargos, por cualquier
+   monto (direct): si alcanza, lo marcado completo y lo que sobra a lo mas antiguo (o a favor); si no, se abona a lo marcado.
+   conceptCheck dice si el pago NO se aplicaria a lo que nombra su concepto (un mes o un cargo): el Ingreso no lo deja
+   registrar hasta que quien cobra elija a que se aplica.
 
    Los CARGOS que no son cuota (marbetes, multas, una actualizacion de saldo) se marcan uno por uno, sin los meses
    (pedido del usuario el 2026-12-09, con Delco II: "se selecciono pago de marbete pero lo desconto de la cuota del mes...
@@ -18,7 +22,9 @@
    scripts/test-finanzas-pago.mjs.
      pendingItems(state, txs, engine)  lo que falta pagar, en el orden en que el motor lo paga
      chips(items, opts)                las casillas: una por cuota (por ano cuando son muchas) y una por cargo
-     select(items, count, opts)        lo marcado (count meses + opts.picked cargos): monto, mora, reparto, meses e ids
+     select(items, count, opts)        lo marcado (opts.months o los `count` meses mas antiguos + opts.picked cargos)
+     direct(items, ids, cents, opts)   el reparto dirigido a lo marcado para un monto cualquiera (alloc y allocTo)
+     conceptCheck(concept, items, paid, opts)  el concepto nombra meses o cargos y el pago no se les aplica
      cargoMismatch(concept, items, paid, opts)  el concepto nombra un cargo y el pago no lo cubre
      monthsText(periods)               "septiembre, octubre y noviembre de 2026"
      concept(sel, opts)                la descripcion del pago
@@ -108,7 +114,9 @@
         const withMora = !(opts && opts.withMora === false);
         const all = items || [];
         const months = all.filter((item) => !isCargo(item));
-        const marked = new Set(months.slice(0, Math.max(0, Math.min(months.length, Math.floor(count) || 0))));
+        // Meses marcados uno por uno (opts.months: sus ids); sin ellos, los `count` mas antiguos (como antes)
+        const one = opts && Array.isArray(opts.months) ? new Set(opts.months.map(String)) : null;
+        const marked = new Set(one ? months.filter((item) => one.has(String(item.id))) : months.slice(0, Math.max(0, Math.min(months.length, Math.floor(count) || 0))));
         const picked = new Set(((opts && opts.picked) || []).map(String));
         const list = all.filter((item) => (isCargo(item) ? picked.has(String(item.id)) : marked.has(item)));
         const alloc = {};
@@ -145,7 +153,7 @@
     // [{ upTo, pick, cargo, label, capital, mora, total, overdue, count, year }]
     function chips(items, opts) {
         const cargoChips = (items || []).filter(isCargo).map((item) => ({
-            upTo: null, pick: String(item.id), cargo: true, count: 1, year: null, kind: item.kind, period: null,
+            upTo: null, pick: String(item.id), ids: [String(item.id)], cargo: true, count: 1, year: null, kind: item.kind, period: null,
             label: item.concept || 'Cargo', partial: item.capital > 0 && item.capital < item.amount, moraOnly: false,
             capital: money(item.capital), mora: money(item.mora), total: money(item.capital + item.mora), overdue: item.overdue, dueDate: item.dueDate
         }));
@@ -155,7 +163,7 @@
         const max = (opts && opts.max) || 14;
         const recent = (opts && opts.recent) || 12;
         const one = (item, i) => ({
-            upTo: i + 1, count: 1, year: null, kind: item.kind, period: item.period,
+            upTo: i + 1, ids: [String(item.id)], count: 1, year: null, kind: item.kind, period: item.period,
             label: item.kind === 'fee' && item.period ? shortLabel(item.period) : (item.kind === 'mora' ? 'Mora: ' : '') + (item.concept || 'Cargo'),
             partial: item.capital > 0 && item.capital < item.amount, moraOnly: item.capital <= 0,
             capital: money(item.capital), mora: money(item.mora), total: money(item.capital + item.mora), overdue: item.overdue, dueDate: item.dueDate
@@ -168,10 +176,10 @@
             const p = item.kind === 'fee' ? periodParts(item.period) : null;
             const year = p ? p.y : (group ? group.year : null);
             if (!group || group.year !== year) {
-                group = { upTo: i + 1, count: 0, year, kind: 'year', period: null, label: year ? String(year) : 'Anteriores', partial: false, moraOnly: false, capitalC: 0, moraC: 0, overdue: false, dueDate: null };
+                group = { upTo: i + 1, ids: [], count: 0, year, kind: 'year', period: null, label: year ? String(year) : 'Anteriores', partial: false, moraOnly: false, capitalC: 0, moraC: 0, overdue: false, dueDate: null };
                 out.push(group);
             }
-            group.upTo = i + 1; group.count++; group.capitalC += item.capital; group.moraC += item.mora; group.overdue = group.overdue || item.overdue;
+            group.upTo = i + 1; group.ids.push(String(item.id)); group.count++; group.capitalC += item.capital; group.moraC += item.mora; group.overdue = group.overdue || item.overdue;
         });
         out.forEach((g) => { g.capital = money(g.capitalC); g.mora = money(g.moraC); g.total = money(g.capitalC + g.moraC); delete g.capitalC; delete g.moraC; });
         list.slice(cut).forEach((item, i) => out.push(one(item, cut + i)));
@@ -251,6 +259,155 @@
         });
     }
 
+    // Los conceptos que acepta un pago dirigido (los de sisdel-mora.js, ALLOC_KEYS), en su orden
+    const ALLOC_KEYS = PART_PHRASES.map(([key]) => key).concat(['fee', 'extra', 'mora']);
+    // Para lo que sobra de lo marcado, el primero de estos que no deba nadie (fee: cuotas sin desglose, lo mas comun)
+    const OVERFLOW_KEYS = ['fee', 'other', 'electricity', 'garbage', 'water', 'maintenance', 'extra', 'mora'].filter((key) => ALLOC_KEYS.indexOf(key) >= 0);
+
+    // El reparto DIRIGIDO a lo marcado (ids) para un pago de `amountCents`, del mas antiguo al mas nuevo de lo marcado: de
+    // cada uno sus conceptos y, con su mora (opts.withMora, por defecto si), su mora. Si alcanza, lo marcado queda completo y
+    // lo que sobra va a un concepto que nadie mas debe: el motor lo reparte como un pago normal (lo mas antiguo, o a favor).
+    // Si no alcanza, se abona a lo marcado. El motor aplica cada concepto primero a lo marcado (allocTo), asi que el pago
+    // queda en lo marcado aunque haya algo mas antiguo.
+    // { alloc (en unidades, suma el pago), allocTo (ids), covered (lo marcado, en centavos), partial, extra (lo que sobra) } o null
+    function direct(items, ids, amountCents, opts) {
+        const withMora = !(opts && opts.withMora === false);
+        const want = new Set((ids || []).map(String));
+        const all = items || [];
+        const list = all.filter((item) => want.has(String(item.id)));
+        const amount = Math.round(Number(amountCents) || 0);
+        if (!list.length || !(amount > 0)) return null;
+        const alloc = {};
+        const add = (key, c) => { if (c > 0) alloc[key] = (alloc[key] || 0) + c; };
+        let rest = amount;
+        let covered = 0;
+        list.forEach((item) => {
+            let inParts = 0;
+            Object.keys(item.parts || {}).forEach((key) => {
+                const have = item.parts[key];
+                inParts += have;
+                covered += have;
+                const take = Math.min(rest, have);
+                add(key, take); rest -= take;
+            });
+            const loose = item.capital - inParts;
+            if (loose > 0) { covered += loose; const take = Math.min(rest, loose); add(item.kind === 'fee' ? 'fee' : 'extra', take); rest -= take; }
+            if (withMora && item.mora > 0) { covered += item.mora; const take = Math.min(rest, item.mora); add('mora', take); rest -= take; }
+        });
+        if (rest > 0) {
+            // Lo que sobra, a un concepto que no debe nadie (despues de lo marcado): el motor lo reparte como un pago normal
+            const owed = new Set();
+            all.forEach((item) => {
+                const mine = want.has(String(item.id));
+                if (!mine) {
+                    let inParts = 0;
+                    Object.keys(item.parts || {}).forEach((key) => { if (item.parts[key] > 0) owed.add(key); inParts += item.parts[key]; });
+                    if (item.capital - inParts > 0) owed.add(item.kind === 'fee' ? 'fee' : 'extra');
+                }
+                if (item.mora > 0 && (!mine || !withMora)) owed.add('mora');
+            });
+            add(OVERFLOW_KEYS.find((key) => !owed.has(key)) || 'fee', rest);
+        }
+        const out = {};
+        Object.keys(alloc).forEach((key) => { if (alloc[key] > 0) out[key] = money(alloc[key]); });
+        return { alloc: out, allocTo: list.map((item) => String(item.id)), covered, partial: amount < covered, extra: Math.max(0, amount - covered) };
+    }
+
+    // Los meses que nombra un texto ("Cuota - Noviembre 2026", "mantenimiento mes de octubre"): [{ m (0 a 11), y (o null) }]
+    // (lo mismo que SisdelRecibo.monthsNamed)
+    function monthsNamed(text) {
+        const plain = String(text || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+        const out = [];
+        const re = new RegExp('(?:^|[^a-z])(' + MONTHS.join('|') + '|setiembre)(?![a-z])(?:\\s+(?:de\\s+|del\\s+)?(?:ano\\s+)?(\\d{4}))?', 'g');
+        let m;
+        while ((m = re.exec(plain))) {
+            out.push({ m: m[1] === 'setiembre' ? 8 : MONTHS.indexOf(m[1]), y: m[2] ? parseInt(m[2], 10) : null, start: m.index + m[0].indexOf(m[1]), end: re.lastIndex });
+        }
+        // "enero a diciembre de 2025", "septiembre, octubre y noviembre de 2026": un mes sin ano toma el del siguiente que lo dice
+        let carry = null;
+        for (let i = out.length - 1; i >= 0; i--) {
+            if (out[i].y !== null) carry = out[i].y;
+            else if (carry !== null) out[i].y = carry;
+        }
+        // "octubre a diciembre de 2026", "agosto hasta noviembre": tambien los meses de en medio
+        const full = [];
+        out.forEach((cur, i) => {
+            full.push({ m: cur.m, y: cur.y });
+            const next = out[i + 1];
+            if (!next || !/^\s*,?\s*(?:a|al|hasta)\s+(?:el\s+)?(?:mes\s+de\s+)?$/.test(plain.slice(cur.end, next.start))) return;
+            const from = (cur.y === null ? 0 : cur.y) * 12 + cur.m;
+            let to = (next.y === null ? 0 : next.y) * 12 + next.m;
+            if (cur.y === null && next.y === null && to < from) to += 12;   // "noviembre a febrero", sin anos
+            for (let k = from + 1; k < to && k - from < 24; k++) full.push({ m: k % 12, y: cur.y === null && next.y === null ? null : Math.floor(k / 12) });
+        });
+        return full;
+    }
+    // El nombre corto de un cargo para buscarlo dentro de un concepto ("marbetes" -> "marbete"): '' si es muy corto
+    function cargoStem(text) {
+        const key = cargoKey(text).replace(/s$/, '');
+        return key.length >= 4 ? key : '';
+    }
+
+    // ¿El pago se aplica a lo que dice su concepto? (2026-12-11, pedido del usuario: en Delco II un pago "Cuota - Noviembre 2026"
+    // se aplico a octubre y un "Pago de marbetes" a una cuota). El concepto nombra MESES (monthsNamed) o CARGOS (el nombre de
+    // un cargo que el residente debe esta en el concepto, o es un concepto fijo de un cargo: opts.known).
+    //   items -> pendingItems (lo que debe el residente antes del pago)
+    //   paid  -> SisdelRecibo.paidBy del pago como quedaria (rows con id, capitalPaid y moraPaid, en centavos)
+    // Lo nombrado que se debe tiene que recibir el pago: si alcanza, completo; si no, todo el pago. Lo nombrado que NO se debe
+    // (ya pagado, o un cargo que no tiene) solo avisa si el pago se aplicaria a otra cosa (un adelanto que queda a favor, no).
+    // null si esta bien o si el concepto no nombra nada; si no:
+    //   { named (lo que dice el concepto, en palabras), pending (debe lo nombrado), ids (lo nombrado que debe), months, cargos,
+    //     missing (lo nombrado que no debe, en palabras), goes (los ids a los que se aplicaria) }
+    function conceptCheck(concept, items, paid, opts) {
+        const text = String(concept == null ? '' : concept);
+        if (!text.trim() || !paid) return null;
+        const all = items || [];
+        const plain = text.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+        // Los meses nombrados que debe (sin ano: el mas reciente de ese mes)
+        const named = monthsNamed(text);
+        const monthItems = [];
+        const cargoByMonth = [];
+        const missingMonths = [];
+        named.forEach((n) => {
+            const fit = all.filter((item) => !isCargo(item) && item.kind === 'fee' && item.period && (item.capital > 0 || item.mora > 0)
+                && periodParts(item.period).m === n.m && (n.y === null || periodParts(item.period).y === n.y));
+            const pick = n.y === null ? fit.slice(-1) : fit;
+            if (pick.length) { pick.forEach((item) => { if (monthItems.indexOf(item) < 0) monthItems.push(item); }); return; }
+            // Un cargo que nombra ese mes ("Cuota de Agua - Noviembre y Diciembre 2026") tambien es lo nombrado
+            const cargo = all.filter((item) => isCargo(item) && item.capital > 0 && monthsNamed(item.concept).some((c) => c.m === n.m && (c.y === null || n.y === null || c.y === n.y)));
+            if (cargo.length) cargo.forEach((item) => { if (cargoByMonth.indexOf(item) < 0) cargoByMonth.push(item); });
+            else missingMonths.push(MONTHS[n.m] + (n.y ? ' ' + n.y : ''));
+        });
+        // Los cargos nombrados que debe (por su nombre o por los meses que nombran)
+        const cargoItems = all.filter((item) => isCargo(item) && item.capital > 0 && ((cargoStem(item.concept) && plain.indexOf(cargoStem(item.concept)) >= 0) || cargoByMonth.indexOf(item) >= 0));
+        const knownKey = cargoKey(text);
+        const knownCargo = !cargoItems.length && ((opts && opts.known) || []).some((k) => cargoKey(k) === knownKey) ? cargoName(text) : '';
+        if (!named.length && !cargoItems.length && !knownCargo) return null;
+        const ids = new Set(monthItems.concat(cargoItems).map((item) => String(item.id)));
+        const rows = paid.rows || [];
+        let toNamed = 0;
+        let toOther = 0;
+        const goes = [];
+        rows.forEach((row) => {
+            const got = (row.capitalPaid || 0) + (row.moraPaid || 0);
+            if (got <= 0) return;
+            if (ids.has(String(row.id))) toNamed += row.capitalPaid || 0; else { toOther += got; goes.push(String(row.id)); }
+        });
+        const owedNamed = monthItems.concat(cargoItems).reduce((sum, item) => sum + item.capital, 0);
+        const words = [];
+        if (monthItems.length) words.push(monthsText(monthItems.map((item) => item.period)));
+        cargoItems.forEach((item) => { const name = cargoName(item.concept); if (words.indexOf(name) < 0) words.push(name); });
+        const missing = missingMonths.concat(knownCargo ? [knownCargo] : []);
+        if (ids.size) {
+            // Lo que debe de lo nombrado recibe el pago: todo, o completo si alcanza
+            if (!toOther || toNamed >= owedNamed) return null;
+            return { named: joinList(words), pending: true, ids: [...ids], months: monthItems.map((item) => String(item.id)), cargos: cargoItems.map((item) => String(item.id)), missing: joinList(missing), goes };
+        }
+        // No debe nada de lo nombrado: solo avisa si el pago se aplicaria a otra cosa que no sea saldo a favor
+        if (!toOther) return null;
+        return { named: joinList(missing), pending: false, ids: [], months: [], cargos: [], missing: joinList(missing), goes };
+    }
+
     // El concepto del pago nombra un cargo (marbetes, multa...) y el pago NO se aplicaria a el (pedido del usuario el 2026-12-09:
     // un "Pago de marbetes" se aplico a la cuota de diciembre). null si no hay nada que avisar.
     //   concept -> el concepto del pago
@@ -274,5 +431,5 @@
         return goesElsewhere ? { named: String(concept).replace(/\s+/g, ' ').trim(), pending: false, ids: [] } : null;
     }
 
-    return { pendingItems, chips, select, monthsText, concept, covers, cargoMismatch, cargoKey, isCargo, shortLabel, CONCEPT_MAX };
+    return { pendingItems, chips, select, direct, conceptCheck, monthsNamed, monthsText, concept, covers, cargoMismatch, cargoKey, isCargo, shortLabel, CONCEPT_MAX };
 });

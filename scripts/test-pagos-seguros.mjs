@@ -273,7 +273,7 @@ async function run() {
             const fees = [older, newer].map((p) => ({ id: 'fee_prueba_' + p, type: 'charge', kind: 'fee', resiId: 'u-maria', period: p, amount: 350, date: p + '-01T12:00:00.000Z', concept: 'Cuota' }));
             // (sin lo que otras pruebas le hayan dejado a esa residente, y sin regla de mora)
             Store.get = function (k) { const v = realGet.call(Store, k); return k === 'transactions' ? v.filter((t) => String(t.resiId) !== 'u-maria').concat(fees) : k === 'settings' ? { ...v, moraRules: [] } : v; };
-            const read = () => ({ applied: document.getElementById('inc-bal-applied').textContent, warn: document.getElementById('inc-bal-mismatch').textContent, warnShown: !document.getElementById('inc-bal-mismatch').classList.contains('hidden') });
+            const read = () => ({ applied: document.getElementById('inc-bal-applied').textContent, warn: document.getElementById('inc-apply-choice').textContent.replace(/\\s+/g, ' ').trim(), warnShown: !document.getElementById('inc-apply-choice').classList.contains('hidden') });
             const name = (p) => SisdelRecibo.monthsLabel([p]);
             try {
                 openModal('modal-income');
@@ -291,7 +291,7 @@ async function run() {
                 return { older: name(older), newer: name(newer), wrong, right, both };
             } finally { Store.get = realGet; closeModal('modal-income'); }
         })()`);
-        record('con una cuota anterior pendiente, un pago "del mes siguiente" avisa en ambar que cubre primero la mas antigua', appliedOut.wrong.warnShown && appliedOut.wrong.warn.includes('el concepto dice ' + appliedOut.newer) && appliedOut.wrong.warn.includes('lo más antiguo: ' + appliedOut.older) && appliedOut.wrong.applied === 'Este pago se aplicará a: Cuota de mantenimiento - ' + appliedOut.older + ' Q350.00', JSON.stringify(appliedOut.wrong));
+        record('con una cuota anterior pendiente, un pago "del mes siguiente" no se registra sin elegir: el recuadro ambar dice a que se aplicaria y ofrece aplicarlo a ese mes', appliedOut.wrong.warnShown && appliedOut.wrong.warn.includes('El concepto dice «Cuota de ' + appliedOut.newer + '»') && appliedOut.wrong.warn.includes('Cuota de mantenimiento - ' + appliedOut.older) && appliedOut.wrong.warn.includes('Aplicar a ') && appliedOut.wrong.applied === 'Este pago se aplicará a: Cuota de mantenimiento - ' + appliedOut.older + ' Q350.00', JSON.stringify(appliedOut.wrong));
         record('si el concepto nombra el mes que cubre, o el pago alcanza para los dos, no hay aviso', !appliedOut.right.warnShown && appliedOut.right.warn === '' && /^Este pago se aplicará a: /.test(appliedOut.right.applied) && !appliedOut.both.warnShown && /\(x2\) Q700\.00$/.test(appliedOut.both.applied), JSON.stringify([appliedOut.right, appliedOut.both]));
         const detail = midnight.tx ? await oikos(`(async () => { openTxDetail(${JSON.stringify(midnight.tx.id)}); await new Promise((r) => setTimeout(r, 150)); const el = document.querySelector('.tx-applied'); return el ? el.textContent.trim() : null; })()`) : null;
         record('el detalle del movimiento tambien dice a que se aplico', /^Aplicado a: .+ Q/.test(detail || '') && detail === midnight.appliedWant, JSON.stringify([detail, midnight.appliedWant]));

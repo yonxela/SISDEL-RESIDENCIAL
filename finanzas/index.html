@@ -20,12 +20,12 @@
     <!-- SISDEL: mora de cada cuota vencida, cargada una vez al mes (el dia 6 con 5 dias de plazo; settings.moraRules); la misma que usa el servidor -->
     <script src="./sisdel-mora.js?v=20261209a"></script>
     <!-- SISDEL: meses pendientes en el pago (que se marca, cuanto suma y su descripcion) -->
-    <script src="./sisdel-pago.js?v=20261209a"></script>
+    <script src="./sisdel-pago.js?v=20261211a"></script>
     <!-- SISDEL: las lineas del recibo de la SAT de un pago (que cuotas cubrio, la mora como "Gastos administrativos") -->
-    <script src="./sisdel-recibo.js?v=20261209d"></script>
+    <script src="./sisdel-recibo.js?v=20261211a"></script>
     <!-- SISDEL: calculos de los reportes (ingresos, egresos y saldo por mes) y su paso a Excel y WhatsApp con el modulo de
          reportes de SISDEL (reportes-export.js, el mismo del panel Reportes) -->
-    <script src="./sisdel-reportes.js?v=20261210a"></script>
+    <script src="./sisdel-reportes.js?v=20261211a"></script>
     <!-- SISDEL: bancos (que le toca a cada cuenta, libro y saldos) -->
     <script src="./sisdel-bancos.js?v=20261202a"></script>
     <script src="./sisdel-presupuesto.js?v=20261130a"></script>
@@ -606,6 +606,15 @@
                             <p id="dash-recibos-text" class="mt-1 text-sm text-rose-900 dark:text-rose-100"></p>
                         </div>
                         <button type="button" onclick="openReceiptControl()" class="shrink-0 px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-lg font-bold transition">Revisar ahora</button>
+                    </div>
+                    <!-- SISDEL (2026-12-11): pagos cuyo concepto nombra un mes o un cargo que NO recibio el pago (casa 25 de Delco II:
+                         "Cuota - Noviembre 2026" se aplico a octubre). Lo ve quien puede corregirlos (finanzas.pagos_aplicar) -->
+                    <div id="dash-aplicados" class="hidden rounded-2xl border-2 border-amber-500 bg-amber-50 dark:bg-amber-950/40 p-5 flex flex-col md:flex-row md:items-center md:justify-between gap-3" role="alert">
+                        <div>
+                            <p class="text-base font-extrabold text-amber-800 dark:text-amber-200"><i class="fas fa-arrows-turn-to-dots mr-2"></i><span id="dash-aplicados-title"></span></p>
+                            <p id="dash-aplicados-text" class="mt-1 text-sm text-amber-900 dark:text-amber-100"></p>
+                        </div>
+                        <button type="button" onclick="openAppliedAudit()" class="shrink-0 px-4 py-2 bg-amber-600 hover:bg-amber-700 text-white rounded-lg font-bold transition">Revisar</button>
                     </div>
                     <!-- SISDEL: la barra roja "Residentes en Mora" se quito del Dashboard (pedido del usuario, 2026-11-16); lo que
                          deben esta en Reportes y el Envio de Recordatorios sigue en Residentes -->
@@ -2112,7 +2121,6 @@
                     <p class="hidden mt-1 text-xs leading-snug text-emerald-800 dark:text-emerald-200" id="inc-bal-cover"></p>
                     <!-- SISDEL (2026-12-09): a que se aplicara este pago (lo mas antiguo primero) y, si el concepto nombra otro mes, el aviso (paintIncApplied) -->
                     <p class="hidden mt-1 text-xs leading-snug" id="inc-bal-applied"></p>
-                    <p class="hidden mt-2 rounded-lg border border-amber-400 bg-amber-50 text-amber-900 dark:bg-amber-900/30 dark:text-amber-100 px-3 py-2 text-xs font-bold leading-snug" id="inc-bal-mismatch" role="alert"></p>
                 </div>
                 <!-- SISDEL: dos pestanas: Pago (lo de siempre) y Detalle por concepto (de lo que debe, cuanto es de cada concepto, y
                      donde se anota cuanto del pago va a cada uno cuando el residente no paga todo). Ver "detalle del pago por concepto" -->
@@ -2206,6 +2214,9 @@
                 <textarea id="inc-concept-custom" rows="2" maxlength="300" oninput="paintIncApplied()" class="w-full px-4 py-2 bg-slate-50 dark:bg-slate-700 dark:text-white border border-slate-200 dark:border-slate-600 rounded-lg resize-none leading-snug hidden" placeholder="Concepto"></textarea>
                 <input type="number" step="0.01" min="0.01" id="inc-amount" oninput="renderIncomeBalance()" class="w-full px-4 py-2 bg-slate-50 dark:bg-slate-700 dark:text-white border border-slate-200 dark:border-slate-600 rounded-lg" required placeholder="Monto">
                 <p id="inc-amount-hint" class="hidden -mt-2 text-xs font-semibold text-amber-700 dark:text-amber-300"></p>
+                <!-- SISDEL (2026-12-11): el concepto nombra un mes o un cargo y el pago se aplicaria a otra cosa: no se registra hasta que
+                     quien cobra elige a que se aplica (paintIncChoice). Va fuera de la caja del saldo: lo ve tambien quien no ve estados de cuenta -->
+                <div id="inc-apply-choice" class="hidden rounded-xl border-2 border-amber-400 bg-amber-50 text-amber-900 dark:bg-amber-900/30 dark:text-amber-100 px-3 py-2.5 text-sm leading-snug" role="alert"></div>
                 <!-- SISDEL: fecha del pago (privilegio de gerente finanzas.pagos_fecha; sin el, finanzas-bloqueo.js lo oculta y el pago
                      queda con la fecha y la hora en que se registra). Hoy = la hora exacta; otro dia = ese dia a mediodia -->
                 <div id="inc-date-wrap">
@@ -2970,6 +2981,59 @@
          Dos pasos: buscar el movimiento (#annul-search-pane, desde Contabilidad > Anular) y confirmar (#annul-confirm-pane: lo que
          cambia en el saldo del residente y en la cuenta de Bancos, y el motivo). Nada se borra: queda anulado con su motivo,
          quien y cuando. La confirmacion la usan tambien el detalle del movimiento y el estado de cuenta (deleteTransaction). -->
+    <!-- SISDEL (2026-12-11): la lista de pagos aplicados a otra cosa que su concepto (appliedAuditNow), cada uno con Corregir -->
+    <div id="modal-aplicados" class="fixed inset-0 z-[80] flex items-center justify-center glass-overlay hidden-section opacity-0 p-3" onclick="if(event.target===this){closeModal('modal-aplicados')}">
+        <div class="bg-white dark:bg-slate-800 rounded-2xl shadow-2xl w-full max-w-4xl max-h-[92vh] overflow-y-auto border-t-4 border-amber-500">
+            <div class="sticky top-0 z-10 bg-white dark:bg-slate-800 border-b border-slate-200 dark:border-slate-700 px-6 py-4 flex items-start gap-3 rounded-t-2xl">
+                <div class="min-w-0">
+                    <h3 class="text-lg font-bold text-slate-800 dark:text-white"><i class="fas fa-arrows-turn-to-dots text-amber-500 mr-2"></i>Pagos aplicados a otra cosa que su concepto</h3>
+                    <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Un pago sin meses marcados cubre primero lo más antiguo que debe el residente. Aquí salen los que dicen un mes o un cargo y se aplicaron a otra cosa. Corrija cada uno (o déjelo como está, con su motivo) y deja de salir.</p>
+                </div>
+                <button type="button" onclick="closeModal('modal-aplicados')" class="ml-auto -mr-2 -mt-1 shrink-0 text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 p-2 rounded-lg transition" title="Cerrar" aria-label="Cerrar"><i class="fas fa-times sisdel-x-lg"></i></button>
+            </div>
+            <div class="p-6">
+                <p id="apl-summary" class="text-sm font-semibold text-slate-700 dark:text-slate-200 mb-3"></p>
+                <div class="overflow-x-auto"><table class="w-full text-left text-xs"><thead class="text-[11px] uppercase text-slate-400"><tr><th class="py-2 pr-2">Fecha</th><th class="py-2 pr-2">Recibo</th><th class="py-2 pr-2">Residente</th><th class="py-2 pr-2">Concepto</th><th class="py-2 pr-2">Se aplicó a</th><th class="py-2 pr-2 text-right">Monto</th><th class="py-2"></th></tr></thead><tbody id="apl-rows" class="divide-y divide-slate-100 dark:divide-slate-700"></tbody></table></div>
+            </div>
+        </div>
+    </div>
+    <!-- SISDEL (2026-12-11): corregir a que se aplico un pago ya registrado (privilegio de gerente finanzas.pagos_aplicar). Un pago
+         "de noviembre" que se aplico a octubre (casa 25 de Delco II) se dirige a noviembre: cambian solo su reparto (alloc y
+         allocTo) y el rastro allocFix (quien, cuando, por que y como estaba); el monto, el residente y el comprobante no cambian -->
+    <div id="modal-apply-fix" class="fixed inset-0 z-[85] flex items-center justify-center glass-overlay hidden-section opacity-0 p-3" onclick="if(event.target===this){closeModal('modal-apply-fix')}">
+        <div class="bg-white dark:bg-slate-800 rounded-2xl shadow-2xl w-full max-w-2xl max-h-[92vh] overflow-y-auto border-t-4 border-amber-500">
+            <div class="sticky top-0 z-10 bg-white dark:bg-slate-800 border-b border-slate-200 dark:border-slate-700 px-6 py-4 flex items-start gap-3 rounded-t-2xl">
+                <div class="min-w-0">
+                    <h3 class="text-lg font-bold text-slate-800 dark:text-white"><i class="fas fa-arrows-turn-to-dots text-amber-500 mr-2"></i>Corregir a qué se aplicó el pago</h3>
+                    <p id="afx-subtitle" class="text-xs text-slate-500 dark:text-slate-400 mt-0.5"></p>
+                </div>
+                <button type="button" onclick="closeModal('modal-apply-fix')" class="ml-auto -mr-2 -mt-1 shrink-0 text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 p-2 rounded-lg transition" title="Cerrar" aria-label="Cerrar"><i class="fas fa-times sisdel-x-lg"></i></button>
+            </div>
+            <div class="p-6 space-y-4 text-sm">
+                <div id="afx-head" class="rounded-xl border border-slate-200 dark:border-slate-600 p-3 space-y-1"></div>
+                <div>
+                    <div class="flex items-center justify-between gap-3 mb-2">
+                        <p class="text-xs font-bold text-slate-400 uppercase"><i class="fas fa-calendar-check mr-1"></i>¿A qué se aplica? Marque los meses o cargos</p>
+                        <label id="afx-mora-wrap" class="hidden flex items-center gap-1.5 text-xs font-semibold text-slate-600 dark:text-slate-300 cursor-pointer"><input type="checkbox" id="afx-mora" checked onchange="afxMora()" class="w-4 h-4"> Con su mora</label>
+                    </div>
+                    <div id="afx-list" class="flex flex-wrap gap-2 max-h-48 overflow-y-auto"></div>
+                    <button type="button" id="afx-keep" onclick="afxKeep()" class="mt-2 text-xs font-semibold underline text-slate-600 dark:text-slate-300">Dejarlo aplicado como está hoy (marca lo que cubre ahora)</button>
+                    <p id="afx-empty" class="hidden text-xs text-slate-500 dark:text-slate-400">Sin este pago, el residente no debería nada: el pago quedaría como saldo a favor. No hay a qué aplicarlo.</p>
+                </div>
+                <p id="afx-preview" class="hidden rounded-lg bg-emerald-50 dark:bg-emerald-900/25 border border-emerald-200 dark:border-emerald-800 text-emerald-900 dark:text-emerald-100 px-3 py-2 text-xs font-semibold leading-snug"></p>
+                <div>
+                    <label for="afx-reason" class="block text-xs font-bold text-slate-400 uppercase mb-1">Motivo de la corrección *</label>
+                    <textarea id="afx-reason" rows="2" maxlength="300" oninput="paintApplyFix()" placeholder="Ej.: el vecino pagó la cuota de noviembre, no la de octubre" class="w-full px-3 py-2 bg-slate-50 dark:bg-slate-700 dark:text-white border border-slate-200 dark:border-slate-600 rounded-lg resize-none leading-snug"></textarea>
+                </div>
+                <p class="text-xs text-slate-500 dark:text-slate-400 leading-snug">El monto, el residente, la fecha y el comprobante no cambian: solo a qué cuotas o cargos se aplica, y con eso su estado de cuenta, la mora y la Tabla general. Queda el motivo, quién lo corrigió y cómo estaba antes. Un recibo de la SAT ya emitido no cambia.</p>
+                <p id="afx-msg" class="hidden text-xs font-semibold text-rose-600 dark:text-rose-400"></p>
+                <div class="flex flex-wrap justify-end gap-2 pt-2 border-t border-slate-100 dark:border-slate-700">
+                    <button type="button" onclick="closeModal('modal-apply-fix')" class="px-4 py-2 text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white font-semibold transition">Cancelar</button>
+                    <button type="button" id="afx-save" onclick="afxConfirm()" class="px-4 py-2 bg-amber-600 hover:bg-amber-700 disabled:opacity-40 disabled:cursor-not-allowed text-white rounded-lg font-bold transition shadow"><i class="fas fa-check mr-1.5"></i>Guardar corrección</button>
+                </div>
+            </div>
+        </div>
+    </div>
     <div id="modal-annul" class="fixed inset-0 z-[80] flex items-center justify-center glass-overlay hidden-section opacity-0 p-3" onclick="if(event.target===this){closeModal('modal-annul')}">
         <div class="bg-white dark:bg-slate-800 rounded-2xl shadow-2xl w-full max-w-3xl max-h-[92vh] overflow-y-auto border-t-4 border-rose-500" id="annul-card">
             <div class="sticky top-0 z-10 bg-white dark:bg-slate-800 border-b border-slate-200 dark:border-slate-700 px-6 py-4 flex items-start gap-3 rounded-t-2xl">
@@ -5894,13 +5958,24 @@
         function sisdelFeesInWindow() {
             const today = localDayKey(new Date());
             const compute = (txs) => {
+                // SISDEL (2026-12-11): con un pago dirigido (alloc + allocTo: un mes o un cargo marcado en el Ingreso) los pagos no
+                // van de lo mas antiguo a lo mas nuevo: de esos residentes, lo que falta de cada cuota lo dice el motor de pagos
+                const directed = new Set();
+                txs.forEach(t => { if (t && !t.deleted && t.type === 'income' && t.alloc && typeof t.alloc === 'object' && Array.isArray(t.allocTo) && t.allocTo.length) directed.add(String(t.resiId)); });
+                let unpaid = null;
+                if (directed.size && typeof SisdelMora !== 'undefined') {
+                    unpaid = new Map();
+                    const states = SisdelMora.statesByResident(txs.filter(t => t && directed.has(String(t.resiId))), Store.get('settings') || {}, today);
+                    Object.keys(states).forEach(id => (states[id].items || []).forEach(it => unpaid.set(String(it.id), Math.max(0, it.capital || 0))));
+                }
                 const sums = new Map();
                 txs.forEach(t => {
                     if (!t || t.deleted) return;
                     const period = txFeePeriod(t);
                     if (!period || !(sisdelPeriodDue(period) >= today)) return;
                     const key = String(t.resiId);
-                    sums.set(key, (sums.get(key) || 0) + (parseFloat(t.amount) || 0));
+                    const left = unpaid && directed.has(key) && unpaid.has(String(t.id)) ? unpaid.get(String(t.id)) : (parseFloat(t.amount) || 0);
+                    sums.set(key, (sums.get(key) || 0) + left);
                 });
                 return sums;
             };
@@ -5992,6 +6067,7 @@
             renderChart(txs);
             renderBudgetDashboard();   // SISDEL: el presupuesto del mes se actualiza con cada gasto
             paintReceiptAlert();       // SISDEL: un recibo con numero y sin movimiento se avisa arriba del tablero
+            paintAppliedAlert();       // SISDEL (2026-12-11): pagos aplicados a otra cosa que su concepto
         }
 
         // SISDEL: Ingresos, egresos y saldo por mes, UNA GRAFICA POR MES (pedido del usuario, 2026-11-30: "graficas en barras
@@ -6687,6 +6763,235 @@
             if (typeof refreshBanks === 'function') refreshBanks();
             if (!(opts && opts.quiet)) showToast('Movimiento anulado');
             return true;
+        }
+
+        // ── SISDEL (2026-12-11): aviso permanente de pagos aplicados a otra cosa que su concepto ───────────────────────
+        // Cada pago en dinero de un residente cuyo concepto nombra un mes o un cargo (SisdelPago.conceptCheck, con lo que debia
+        // justo antes del pago: SisdelRecibo.paidBy con withBefore) y que se aplico a otra cosa. Los que ya se corrigieron o se
+        // dejaron como estaban con su motivo (allocFix) no salen. Una vez por cambio de la lista de movimientos.
+        function appliedAuditNow() {
+            if (typeof SisdelPago === 'undefined' || typeof SisdelRecibo === 'undefined' || typeof SisdelMora === 'undefined') return [];
+            const compute = (all) => {
+                const txs = (all || []).filter(t => t && !t.deleted);
+                const settings = Store.get('settings') || {};
+                const known = fixedIncomeConcepts();
+                const byRes = new Map();
+                const withCargo = new Set();
+                txs.forEach(t => {
+                    if (t.resiId === undefined || t.resiId === null || t.resiId === '') return;
+                    const k = String(t.resiId);
+                    if (!byRes.has(k)) byRes.set(k, []);
+                    byRes.get(k).push(t);
+                    if (t.type === 'charge' && t.kind === 'extra') withCargo.add(k);
+                });
+                const out = [];
+                txs.forEach(t => {
+                    if (t.type !== 'income' || !isCashTx(t) || !byRes.has(String(t.resiId))) return;
+                    if (Array.isArray(t.allocFix) && t.allocFix.length) return;
+                    const concept = String(t.concept || '');
+                    if (!concept.trim()) return;
+                    const names = SisdelPago.monthsNamed(concept).length > 0;
+                    if (!names && !withCargo.has(String(t.resiId)) && !known.some(k => SisdelPago.cargoKey(k) === SisdelPago.cargoKey(concept))) return;
+                    try {
+                        const own = byRes.get(String(t.resiId));
+                        const paid = SisdelRecibo.paidBy(t, own, settings, SisdelMora, { withBefore: true });
+                        if (!paid || !paid.before) return;
+                        const items = SisdelPago.pendingItems(paid.before, own, SisdelMora);
+                        const problem = SisdelPago.conceptCheck(concept, items, paid, { known });
+                        if (problem) out.push({ id: String(t.id), date: t.date, problem, applied: SisdelRecibo.applied(paid) });
+                    } catch (e) { console.warn('Pagos aplicados a otra cosa', t.id, e); }
+                });
+                return out.sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
+            };
+            const mem = sisdelMem();
+            return mem ? sisdelDerived(mem, 'appliedAudit', compute) : compute(Store.getRaw('transactions'));
+        }
+        function appliedAuditAllowed() {
+            const b = document.getElementById('dash-aplicados');
+            // finanzas-bloqueo.js lo esconde sin el privilegio de gerente (con !important): se pregunta a la hoja de estilos
+            if (!b) return false;
+            const was = b.classList.contains('hidden');
+            b.classList.remove('hidden');
+            const shown = getComputedStyle(b).display !== 'none';
+            if (was) b.classList.add('hidden');
+            return shown;
+        }
+        function paintAppliedAlert() {
+            const box = document.getElementById('dash-aplicados');
+            if (!box) return;
+            if (!appliedAuditAllowed()) { box.classList.add('hidden'); return; }
+            let list = [];
+            try { list = appliedAuditNow(); } catch (e) { console.warn('Pagos aplicados a otra cosa', e); }
+            box.classList.toggle('hidden', !list.length);
+            if (!list.length) return;
+            document.getElementById('dash-aplicados-title').textContent = list.length === 1 ? '1 pago se aplicó a otra cosa que la que dice su concepto.' : list.length + ' pagos se aplicaron a otra cosa que la que dice su concepto.';
+            document.getElementById('dash-aplicados-text').textContent = 'Por ejemplo, un pago «de noviembre» que cubrió octubre porque el residente debía octubre. Su estado de cuenta no dice lo que el residente pagó: revíselos y corrija a qué se aplica cada uno.';
+        }
+        function openAppliedAudit() {
+            openModal('modal-aplicados');
+            paintAppliedAudit();
+        }
+        function paintAppliedAudit() {
+            const list = appliedAuditNow();
+            const residents = new Map((Store.get('residents') || []).map(r => [String(r.id), r]));
+            const all = Store.getRaw('transactions') || [];
+            const byId = new Map(all.map(t => [String(t.id), t]));
+            document.getElementById('apl-summary').textContent = list.length ? (list.length === 1 ? '1 pago por revisar.' : list.length + ' pagos por revisar.') : 'No hay pagos aplicados a otra cosa que su concepto.';
+            document.getElementById('apl-rows').innerHTML = list.slice(0, 300).map(row => {
+                const t = byId.get(row.id) || {};
+                const r = residents.get(String(t.resiId));
+                const where = row.applied.length ? row.applied.slice(0, 3).map(a => a.label).join(', ') + (row.applied.length > 3 ? ' y ' + (row.applied.length - 3) + ' más' : '') : 'saldo a favor';
+                const why = row.problem.pending ? '' : ` <span class="block text-[11px] text-amber-700 dark:text-amber-300">No debía ${ecEsc(row.problem.named)} al pagar</span>`;
+                return `<tr class="align-top">
+                    <td class="py-2 pr-2 whitespace-nowrap">${ecEsc(new Date(t.date).toLocaleDateString('es-MX'))}</td>
+                    <td class="py-2 pr-2 font-mono whitespace-nowrap">${ecEsc(t.receiptNum || '')}</td>
+                    <td class="py-2 pr-2"><span class="font-bold">${ecEsc(r ? r.unit || '' : '')}</span> ${ecEsc(r ? r.name || '' : 'Residente que ya no está')}</td>
+                    <td class="py-2 pr-2">${ecEsc(t.concept || '')}</td>
+                    <td class="py-2 pr-2 text-amber-800 dark:text-amber-200">${ecEsc(where)}${why}</td>
+                    <td class="py-2 pr-2 text-right font-mono whitespace-nowrap">${formatMoney(t.amount)}</td>
+                    <td class="py-2 whitespace-nowrap"><button type="button" class="apl-fix px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-bold" data-id="${ecEsc(row.id)}" onclick="openApplyFix(this.dataset.id)">Corregir</button></td>
+                </tr>`;
+            }).join('');
+        }
+
+        // ── SISDEL (2026-12-11): corregir a que se aplico un pago ya registrado (#modal-apply-fix) ─────────────────────
+        // La casa 25 de Delco II pago "Cuota - Noviembre 2026" y el pago se aplico a octubre (lo mas antiguo), y su
+        // "Pago de marbetes" a noviembre. Con el privilegio de gerente finanzas.pagos_aplicar se marcan los meses o cargos a los
+        // que se aplica: el pago queda DIRIGIDO (alloc y allocTo, SisdelPago.direct) y guarda el rastro en allocFix (lista que
+        // solo crece: cuando, quien, motivo y como estaba). Las reglas solo dejan cambiar esos campos, con ese privilegio.
+        var afx = { id: null, items: [], chips: [], marked: [], own: [], tx: null };
+        function afxTx() {
+            const tx = (Store.getRaw('transactions') || []).find(t => t && String(t.id) === String(afx.id));
+            return tx && tx.type === 'income' && !tx.deleted && !isNonCashCredit(tx) && tx.resiId ? tx : null;
+        }
+        function afxWithMora() { const el = document.getElementById('afx-mora'); return !el || el.checked; }
+        // Lo marcado, en el orden en que se paga
+        function afxIds() {
+            const on = new Set(afx.marked.map(String));
+            return afx.items.filter(x => on.has(String(x.id))).map(x => String(x.id));
+        }
+        function afxDirect(tx) {
+            const ids = afxIds();
+            return ids.length ? SisdelPago.direct(afx.items, ids, Math.round((parseFloat(tx.amount) || 0) * 100), { withMora: afxWithMora() }) : null;
+        }
+        function openApplyFix(txId) {
+            if (typeof SisdelPago === 'undefined' || typeof SisdelMora === 'undefined') return;
+            try { closeModal('modal-tx-detail'); } catch (e) { /* no estaba abierto */ }
+            afx = { id: String(txId), items: [], chips: [], marked: [], own: [], tx: null };
+            const tx = afxTx();
+            if (!tx) { showToast('Solo se corrige un pago en dinero, vigente y de un residente.'); return; }
+            // Lo que debia el residente SIN este pago (a eso se puede aplicar), con el plazo de pago de todos los condominios
+            afx.own = (Store.get('transactions') || []).filter(t => t && String(t.resiId) === String(tx.resiId) && String(t.id) !== String(tx.id));
+            const today = localDayKey(new Date());
+            const settings = Store.get('settings');
+            const state = SisdelMora.stateOf(tx.resiId, afx.own, settings, today);
+            const shown = SisdelMora.rulesOf(settings).length ? state : SisdelReportesOikos.withDueDates(state, sisdelPeriodDue, today);
+            afx.items = SisdelPago.pendingItems(shown, afx.own, SisdelMora);
+            afx.chips = SisdelPago.chips(afx.items);
+            // Lo que ya tenia marcado (allocTo) aparece marcado
+            if (Array.isArray(tx.allocTo)) afx.marked = tx.allocTo.map(String).filter(id => afx.items.some(x => String(x.id) === id));
+            afx.tx = tx;
+            document.getElementById('afx-reason').value = '';
+            const moraEl = document.getElementById('afx-mora'); if (moraEl) moraEl.checked = true;
+            paintApplyFix();
+            openModal('modal-apply-fix');
+        }
+        function afxPick(i) {
+            const ch = afx.chips[Number(i)];
+            if (!ch || !ch.ids) return;
+            const on = ch.ids.every(id => afx.marked.indexOf(id) >= 0);
+            afx.marked = on ? afx.marked.filter(id => ch.ids.indexOf(id) < 0) : afx.marked.concat(ch.ids.filter(id => afx.marked.indexOf(id) < 0));
+            paintApplyFix();
+        }
+        function afxMora() { paintApplyFix(); }
+        // Dejarlo como esta: se marca lo que el pago cubre hoy (con el motivo queda revisado y deja de salir en el aviso)
+        function afxKeep() {
+            const tx = afxTx();
+            if (!tx) return;
+            const paid = paymentPaid(tx);
+            const got = new Set(((paid && paid.rows) || []).filter(x => (x.capitalPaid || 0) + (x.moraPaid || 0) > 0).map(x => String(x.id)));
+            afx.marked = afx.items.filter(x => got.has(String(x.id))).map(x => String(x.id));
+            paintApplyFix();
+        }
+        function paintApplyFix() {
+            const tx = afxTx();
+            if (!tx) return;
+            const owner = (Store.get('residents') || []).find(r => String(r.id) === String(tx.resiId));
+            document.getElementById('afx-subtitle').textContent = 'Pago ' + (tx.receiptNum || '') + ' · ' + formatMoney(tx.amount) + ' · ' + (owner ? (owner.unit || '') + ' ' + (owner.name || '') : 'residente');
+            const now = paymentAppliedLines(tx);
+            const head = document.getElementById('afx-head');
+            head.innerHTML = `<p><span class="text-xs uppercase text-slate-400 font-semibold">Concepto:</span> <span class="font-semibold text-slate-800 dark:text-white">${ecEsc(tx.concept || '')}</span></p>
+                <p><span class="text-xs uppercase text-slate-400 font-semibold">Fecha:</span> ${ecEsc(new Date(tx.date).toLocaleString('es-MX'))}${tx.docNum ? ' · <span class="text-xs uppercase text-slate-400 font-semibold">Boleta:</span> ' + ecEsc(tx.docNum) : ''}</p>
+                <p class="text-amber-800 dark:text-amber-200"><span class="text-xs uppercase font-semibold">Hoy está aplicado a:</span> ${ecEsc(now.length ? now.map(([l, v]) => l + ' ' + v).join(' · ') : 'saldo a favor')}</p>
+                ${(tx.allocFix || []).length ? `<p class="text-xs text-slate-500 dark:text-slate-400">Ya se corrigió ${tx.allocFix.length === 1 ? 'una vez' : tx.allocFix.length + ' veces'}; la última: ${ecEsc(tx.allocFix[tx.allocFix.length - 1].byName || '')} (${ecEsc(String(tx.allocFix[tx.allocFix.length - 1].reason || ''))}).</p>` : ''}`;
+            const withMora = afxWithMora();
+            document.getElementById('afx-mora-wrap').classList.toggle('hidden', !afx.items.some(x => x.mora > 0));
+            const marked = new Set(afx.marked);
+            document.getElementById('afx-list').innerHTML = afx.chips.map((ch, i) => {
+                if (!withMora && !(ch.capital > 0)) return '';
+                const on = (ch.ids || []).length > 0 && ch.ids.every(id => marked.has(String(id)));
+                const amountText = withMora && ch.mora > 0 ? (ch.capital > 0 ? `${formatMoney(ch.capital)} + mora ${formatMoney(ch.mora)}` : `mora ${formatMoney(ch.mora)}`) : formatMoney(ch.capital);
+                const tone = on ? 'bg-amber-600 border-amber-600 text-white' : 'bg-white dark:bg-slate-700 text-slate-700 dark:text-slate-100 hover:border-amber-500 border-slate-300 dark:border-slate-500';
+                return `<button type="button" class="afx-chip px-2.5 py-1.5 rounded-lg border text-left leading-tight transition ${tone}" data-i="${i}" onclick="afxPick(this.dataset.i)" aria-pressed="${on}">
+                    <span class="block text-xs font-bold whitespace-nowrap">${on ? '<i class="fas fa-check mr-1 text-[10px]"></i>' : ''}${ecEsc(ch.label.length > 22 ? ch.label.slice(0, 21) + '...' : ch.label)}</span>
+                    <span class="block text-[11px] font-mono whitespace-nowrap opacity-80">${amountText}</span>
+                </button>`;
+            }).join('');
+            document.getElementById('afx-empty').classList.toggle('hidden', afx.items.length > 0);
+            const preview = document.getElementById('afx-preview');
+            const dir = afxDirect(tx);
+            let text = '';
+            if (dir) {
+                const next = { ...tx, alloc: dir.alloc, allocTo: dir.allocTo };
+                const lines = SisdelRecibo.applied(SisdelRecibo.paidBy(next, afx.own.concat([next]), Store.get('settings') || {}, SisdelMora));
+                text = 'Con la corrección se aplicará a: ' + (lines.length ? lines.map(a => a.label + ' ' + formatMoney(a.amount)).join(' · ') : 'saldo a favor') + (dir.partial ? ' (abono: no alcanza para todo lo marcado)' : '');
+            }
+            preview.textContent = text;
+            preview.classList.toggle('hidden', !text);
+            const reason = String(document.getElementById('afx-reason').value || '').trim();
+            document.getElementById('afx-save').disabled = !dir || reason.length < 5;
+            document.getElementById('afx-msg').classList.add('hidden');
+        }
+        function afxConfirm() {
+            const tx = afxTx();
+            const msg = document.getElementById('afx-msg');
+            const say = (t) => { msg.textContent = t; msg.classList.remove('hidden'); };
+            if (!tx) return say('El pago ya no se puede corregir (se anuló o no existe).');
+            const dir = afxDirect(tx);
+            if (!dir) return say('Marque al menos un mes o un cargo.');
+            const reason = String(document.getElementById('afx-reason').value || '').trim().replace(/\s+/g, ' ').slice(0, 300);
+            if (reason.length < 5) { document.getElementById('afx-reason').focus(); return say('Escriba el motivo de la corrección (5 letras o más).'); }
+            const sameTo = JSON.stringify((tx.allocTo || []).map(String)) === JSON.stringify(dir.allocTo) && JSON.stringify(tx.alloc || null) === JSON.stringify(dir.alloc);
+            if (sameTo && (tx.allocFix || []).length) return say('El pago ya está aplicado así.');
+            let who = null;
+            try { who = window.parent && window.parent !== window ? window.parent.sisdelWho : null; } catch (e) { who = null; }
+            if (!who || !who.id) return say('Solo se puede corregir dentro de SISDEL (hace falta saber quién lo corrige).');
+            const preview = document.getElementById('afx-preview').textContent;
+            if (!confirm('¿Guardar la corrección del pago ' + (tx.receiptNum || '') + ' por ' + formatMoney(tx.amount) + '?\n\n' + preview + '\n\nMotivo: ' + reason)) return;
+            const raw = Store.getRaw('transactions');
+            const target = raw.find(t => t && String(t.id) === String(tx.id));
+            if (!target) return say('El pago ya no existe.');
+            const at = new Date().toISOString();
+            const entry = { at, by: String(who.id), byName: String(who.name || '').slice(0, 120), reason, before: { alloc: target.alloc || null, allocTo: target.allocTo || null }, after: { alloc: dir.alloc, allocTo: dir.allocTo } };
+            target.alloc = dir.alloc;
+            target.allocTo = dir.allocTo;
+            target.allocFix = (Array.isArray(target.allocFix) ? target.allocFix : []).concat([entry]);
+            target.updated_at = at;
+            Store.set('transactions', raw);
+            closeModal('modal-apply-fix');
+            renderAccounting(); renderResidents(); renderDashboard();
+            const ecModal = document.getElementById('modal-estado-cuenta');
+            if (ecResidentId && ecModal && !ecModal.classList.contains('hidden-section')) renderEstadoCuenta();
+            try { paintAppliedAlert(); if (!document.getElementById('modal-aplicados').classList.contains('hidden-section')) paintAppliedAudit(); } catch (e) { /* el aviso se pinta con el tablero */ }
+            showToast('Corrección guardada: el pago se aplica a lo marcado');
+            let saved = null;
+            try { saved = window.parent && window.parent.sisdelSaved; } catch (e) { saved = null; }
+            if (saved && typeof saved.when === 'function') {
+                saved.when(tx.id, 12000).then(state => {
+                    if (state === 'rejected' || state === 'denied') alert('La corrección del pago ' + (tx.receiptNum || '') + ' NO se guardó en la nube: su usuario no tiene el privilegio «Corregir a qué se aplicó un pago». Pídaselo a la administración.');
+                    else if (state === 'pending') showToast('La corrección todavía no está guardada en la nube: no cierre la página.');
+                });
+            }
         }
 
         // ── SISDEL: ventana Anular un ingreso o un egreso (#modal-annul) ──────────────────────────────────────────────
@@ -9766,7 +10071,7 @@
                 if (same && !again && !confirm(`Ya se registró un pago de ${formatMoney(amt)} para este residente hace ${same.minutes} minuto(s) (Ref. ${same.tx.receiptNum || 's/n'}).\n\n¿Registrar otro igual?`)) return;
             }
             // SISDEL: con el reparto anotado a mano en el Detalle por concepto, el pago queda dirigido a esos conceptos (alloc) y debe sumar el monto
-            let alloc = null;
+            let alloc = null, allocTo = null;
             if (type === 'income' && incAlloc.manual) {
                 alloc = incAllocValues();
                 const allocCents = Object.values(alloc).reduce((a, v) => a + Math.round(v * 100), 0);
@@ -9802,6 +10107,23 @@
             // SISDEL: la fecha del pago (solo la cambia quien tiene el privilegio de gerente; sin el, el campo no se ve y queda hoy)
             const payDate = type === 'income' ? incomePayDate() : null;
             if (payDate === false) { const el = document.getElementById('inc-date'); if (el) el.focus(); return; }
+            // SISDEL (2026-12-11): lo marcado en Meses pendientes dirige el pago (alloc y allocTo) por cualquier monto, y un pago cuyo
+            // concepto nombra un mes o un cargo que no recibiria el pago no se registra hasta que quien cobra elige a que se aplica
+            if (type === 'income') {
+                const resId = document.getElementById('inc-resident').value;
+                const dir = incPayDirect(Math.round(amt * 100));
+                if (dir) { alloc = dir.alloc; allocTo = dir.allocTo; }
+                const fake = { id: '__pago_por_registrar__', type: 'income', resiId: resId, amount: amt, date: payDate || new Date().toISOString() };
+                if (alloc) fake.alloc = alloc;
+                if (allocTo) fake.allocTo = allocTo;
+                const problem = incConceptProblem(conceptVal, resId, paymentPaid(fake));
+                if (problem) {
+                    setIncTab('pago'); paintIncApplied();
+                    alert('Este pago todavía no se registró: el concepto dice ' + (problem.named || 'otro mes') + ', pero el pago se aplicaría a otra cosa.\n\nElija a qué se aplica en el recuadro ámbar (arriba del botón Registrar).');
+                    const box = document.getElementById('inc-apply-choice'); if (box) box.scrollIntoView({ block: 'center' });
+                    return;
+                }
+            }
             // SISDEL: con todo lo demas en orden, la boleta tampoco puede estar ya en la nube (otro equipo acaba de registrarla):
             // se pregunta y, si no esta, se vuelve a registrar (incomeDocCloudCheck)
             if (type === 'income' && incomeDocCloudCheck(document.getElementById('inc-receipt-num').value, () => handleTransactionSubmit(e, type, true))) return;
@@ -9814,8 +10136,8 @@
             History.push();
             let tx = { id: Date.now().toString(), date: payDate || new Date().toISOString(), type, amount: amt, concept: conceptVal };
             if (alloc) tx.alloc = alloc;
-            // SISDEL (2026-12-09): lo marcado en Meses pendientes va primero a ESOS cargos (un marbete, aunque haya algo mas antiguo)
-            if (alloc && type === 'income') { const to = incMonthsAllocTo(Math.round(amt * 100)); if (to) tx.allocTo = to; }
+            // SISDEL (2026-12-09/11): lo marcado en Meses pendientes va primero a ESO (un mes o un marbete, aunque haya algo mas antiguo)
+            if (alloc && allocTo && type === 'income') tx.allocTo = allocTo;
             if (creditInfo) { tx.creditAfter = creditInfo.after; if (creditInfo.note) tx.creditNote = creditInfo.note; }
             // Document number (manual - payment doc like transfer, check, etc.)
             const prefix = type.substring(0, 3);
@@ -16162,38 +16484,86 @@
             if (/^\d{4}-\d{2}-\d{2}$/.test(day) && day < localDayKey(new Date())) { const [y, m, d] = day.split('-').map(Number); return new Date(y, m - 1, d, 12, 0, 0).toISOString(); }
             return new Date().toISOString();
         }
+        // El pago como quedaria si se registrara ahora (sin numero): dirigido a lo marcado en Meses pendientes, o con lo anotado
+        // en el Detalle por concepto, o uno normal
+        function incFakePayment(resId, amt, date) {
+            const fake = { id: '__pago_por_registrar__', type: 'income', resiId: resId, amount: amt, date: date || incPreviewDate() };
+            const dir = incPayDirect(Math.round(amt * 100));
+            if (dir) { fake.alloc = dir.alloc; fake.allocTo = dir.allocTo; }
+            else if (incAlloc.manual) {
+                const alloc = incAllocValues();
+                if (Object.values(alloc).reduce((a, v) => a + Math.round(v * 100), 0) === Math.round(amt * 100)) fake.alloc = alloc;
+            }
+            return fake;
+        }
+        // SISDEL (2026-12-11, casa 25 de Delco II: "Cuota - Noviembre 2026" se aplico a octubre y "Pago de marbetes" a una
+        // cuota): el concepto nombra un mes o un cargo y el pago se aplicaria a otra cosa (SisdelPago.conceptCheck)
+        function incConceptProblem(concept, resId, paid) {
+            if (typeof SisdelPago === 'undefined' || !paid || String(incMonths.rid) !== String(resId)) return null;
+            try { return SisdelPago.conceptCheck(concept, incMonths.items, paid, { known: fixedIncomeConcepts() }); }
+            catch (e) { console.warn('Ingreso: no se pudo comparar el concepto con el pago', e); return null; }
+        }
         function paintIncApplied() {
-            const el = document.getElementById('inc-bal-applied'), warn = document.getElementById('inc-bal-mismatch');
-            if (!el || !warn) return;
-            let text = '', alertText = '';
+            const el = document.getElementById('inc-bal-applied');
+            if (!el) return;
+            let text = '', problem = null, lines = [];
             try {
                 const resId = (document.getElementById('inc-resident') || {}).value;
                 const amt = parseFloat((document.getElementById('inc-amount') || {}).value);
                 if (resId && amt > 0) {
-                    const fake = { id: '__pago_por_registrar__', type: 'income', resiId: resId, amount: amt, date: incPreviewDate() };
-                    if (incAlloc.manual) {
-                        const alloc = incAllocValues();
-                        if (Object.values(alloc).reduce((a, v) => a + Math.round(v * 100), 0) === Math.round(amt * 100)) fake.alloc = alloc;
-                        const to = fake.alloc ? incMonthsAllocTo(Math.round(amt * 100)) : null;
-                        if (to) fake.allocTo = to;
-                    }
-                    const paid = paymentPaid(fake);
-                    const lines = SisdelRecibo.applied(paid);
+                    const paid = paymentPaid(incFakePayment(resId, amt));
+                    lines = SisdelRecibo.applied(paid);
                     if (lines.length) text = 'Este pago se aplicará a: ' + lines.slice(0, 6).map(a => a.label + ' ' + formatMoney(a.amount)).join(' · ') + (lines.length > 6 ? ' · y ' + (lines.length - 6) + ' más' : '');
-                    const miss = SisdelRecibo.monthMismatch(incConceptNow(), paid);
-                    if (miss) alertText = 'ATENCIÓN: el concepto dice ' + miss.named + ', pero este residente debe cuotas anteriores y el pago cubre primero lo más antiguo: ' + miss.covers + '. Así quedará en su estado de cuenta.';
-                    // SISDEL (2026-12-09): el concepto nombra un cargo (como "Pago de marbetes") y el pago se aplicaria a otra cosa
-                    const cargo = typeof SisdelPago !== 'undefined' && String(incMonths.rid) === String(resId) ? SisdelPago.cargoMismatch(incConceptNow(), incMonths.items, paid, { known: fixedIncomeConcepts() }) : null;
-                    if (cargo && !alertText) {
-                        const where = lines.length ? lines.slice(0, 3).map(a => a.label).join(', ') : 'su saldo';
-                        alertText = cargo.pending
-                            ? `ATENCIÓN: el concepto dice «${cargo.named}», pero este pago se aplicará a ${where}. Para que descuente ese cargo, tóquelo en Meses pendientes (arriba).`
-                            : `ATENCIÓN: el concepto dice «${cargo.named}», pero este residente no tiene ese cargo pendiente: el pago se aplicará a ${where}. Si se cobra aparte, registre primero el cargo (Contabilidad › Cargo) y después el pago.`;
-                    }
+                    problem = incConceptProblem(incConceptNow(), resId, paid);
                 }
             } catch (e) { console.warn('Ingreso: no se pudo calcular a que se aplica el pago', e); }
             el.textContent = text; el.classList.toggle('hidden', !text);
-            warn.textContent = alertText; warn.classList.toggle('hidden', !alertText);
+            paintIncChoice(problem, lines);
+        }
+        // El recuadro ambar: lo que dice el concepto, a que se aplicaria y las opciones (no se registra hasta elegir)
+        var incChoice = null;
+        function paintIncChoice(problem, lines) {
+            incChoice = problem || null;
+            const box = document.getElementById('inc-apply-choice');
+            if (!box) return;
+            if (!problem) { box.innerHTML = ''; box.classList.add('hidden'); return; }
+            const where = lines && lines.length ? lines.slice(0, 3).map(a => a.label).join(', ') + (lines.length > 3 ? ' y ' + (lines.length - 3) + ' más' : '') : 'su saldo';
+            const concept = String(incConceptNow() || '').replace(/\s+/g, ' ').trim();
+            const short = concept.length > 90 ? concept.slice(0, 89) + '...' : concept;
+            const btn = 'px-3 py-1.5 rounded-lg text-xs font-bold transition';
+            let html = `<p class="font-bold"><i class="fas fa-triangle-exclamation mr-1"></i>El concepto dice «${ecEsc(short)}», pero `
+                + (problem.pending ? `el pago se aplicaría a: ${ecEsc(where)}.` : `este residente no debe ${ecEsc(problem.named)} (ya está pagado o no tiene ese cargo): el pago se aplicaría a: ${ecEsc(where)}.`) + '</p>';
+            html += `<p class="mt-1 text-xs">${problem.pending ? '¿A qué se aplica este pago? Elija una opción para poder registrarlo (así quedará en su estado de cuenta):' : 'Para registrarlo, use el botón o escriba el concepto de lo que paga:'}</p><div class="mt-2 flex flex-wrap gap-2">`;
+            if (problem.pending) html += `<button type="button" id="inc-apply-named" onclick="incApplyNamed()" class="${btn} bg-amber-600 hover:bg-amber-700 text-white">Aplicar a ${ecEsc(problem.named)}</button>`;
+            html += `<button type="button" id="inc-apply-oldest" onclick="incApplyOldest()" class="${btn} bg-white dark:bg-slate-700 border border-amber-500 text-amber-900 dark:text-amber-100 hover:bg-amber-100 dark:hover:bg-slate-600">Aplicar a lo más antiguo y cambiar el concepto</button></div>`;
+            if (!problem.pending && problem.cargos && !problem.months.length && !problem.ids.length && !SisdelPago.monthsNamed(concept).length) html += '<p class="mt-2 text-xs">Si ese cargo se cobra aparte, registre primero el cargo (Contabilidad › Cargo) y después el pago.</p>';
+            box.innerHTML = html;
+            box.classList.remove('hidden');
+        }
+        // "Aplicar a noviembre de 2026": se marca lo que nombra el concepto (el monto y el concepto se quedan como estan)
+        function incApplyNamed() {
+            const p = incChoice;
+            if (!p || !p.pending) return;
+            incAlloc.manual = false;
+            incMonths.months = p.months.slice();
+            incMonths.picked = p.cargos.slice();
+            incMonths.keepConcept = true;
+            applyIncMonths({ keepAmount: true });
+        }
+        // "Aplicar a lo mas antiguo": se marca lo que el pago cubre del mas antiguo al mas nuevo y el concepto pasa a decirlo
+        function incApplyOldest() {
+            const resId = (document.getElementById('inc-resident') || {}).value;
+            const amt = parseFloat((document.getElementById('inc-amount') || {}).value);
+            if (!resId || !(amt > 0) || String(incMonths.rid) !== String(resId)) return;
+            incMonthsReset();
+            incAlloc.manual = false;
+            const paid = paymentPaid({ id: '__pago_por_registrar__', type: 'income', resiId: resId, amount: amt, date: incPreviewDate() });
+            const got = new Set(((paid && paid.rows) || []).filter(x => (x.capitalPaid || 0) + (x.moraPaid || 0) > 0).map(x => String(x.id)));
+            const items = incMonths.items.filter(x => got.has(String(x.id)));
+            if (!items.length) { renderIncomeBalance(); return; }
+            incMonths.months = items.filter(x => !SisdelPago.isCargo(x)).map(x => String(x.id));
+            incMonths.picked = items.filter(x => SisdelPago.isCargo(x)).map(x => String(x.id));
+            applyIncMonths({ keepAmount: true });
         }
 
         // ───────── SISDEL: detalle del pago por concepto (pestana "Detalle por concepto" del ingreso) ─────────
@@ -16512,7 +16882,17 @@
             const settings = Store.get('settings');
             const amt = parseFloat((document.getElementById('inc-amount') || {}).value) || 0;
             let extra = 0;
-            if (!incAlloc.manual) {
+            // SISDEL (2026-12-11): con algo marcado en Meses pendientes, el reparto es el de lo marcado
+            const dir = !incAlloc.manual && amt > 0 ? incPayDirect(Math.round(amt * 100)) : null;
+            if (dir) {
+                incAlloc.rows.forEach(row => {
+                    if (!row.pay) return;
+                    const el = incAllocInputFor(row.key);
+                    const v = dir.alloc[row.key] || 0;
+                    if (el) el.value = v > 0 ? v.toFixed(2) : '';
+                });
+                extra = dir.extra / 100;
+            } else if (!incAlloc.manual) {
                 const pv = amt > 0 ? SisdelMora.previewPayment(r.id, incAlloc.own, settings, amt, localDayKey(new Date())) : { parts: {}, mora: 0, credit: 0 };
                 incAlloc.rows.forEach(row => {
                     if (!row.pay) return;
@@ -16531,11 +16911,12 @@
             const rules = SisdelMora.rulesOf(settings);
             const rule = SisdelMora.ruleAt(rules, SisdelMora.dayOfKey(localDayKey(new Date())));
             const modeEl = document.getElementById('inc-alloc-mode');
-            modeEl.textContent = incAlloc.manual ? 'Reparto anotado por usted' : 'Reparto automático';
+            modeEl.textContent = incAlloc.manual ? 'Reparto anotado por usted' : dir ? 'Reparto de lo marcado' : 'Reparto automático';
             modeEl.className = 'text-[11px] font-bold px-2 py-0.5 rounded-full ' + (incAlloc.manual ? 'bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-200' : 'bg-slate-100 text-slate-600 dark:bg-slate-700 dark:text-slate-300');
             const order = rule && rule.payFirst === 'mora' ? 'primero la mora y después las cuotas más antiguas' : (rules.length ? 'primero las cuotas más antiguas y después la mora' : 'primero lo más antiguo');
             const note = document.getElementById('inc-alloc-note');
             if (incAlloc.manual) note.textContent = 'El monto del pago es la suma de lo que anota aquí. Cada concepto admite hasta lo que debe; para pagar de más, escriba el monto en la pestaña Pago.';
+            else if (dir) note.textContent = 'Así se aplicará el pago a lo marcado en Meses pendientes (pestaña Pago).' + (extra > 0.004 ? ` Sobran ${formatMoney(extra)}: se aplican a lo más antiguo que debe o quedan a su favor.` : '');
             else if (amt > 0) note.textContent = `Así se aplicará el monto escrito (${order}). Para decidir a qué concepto va cada parte, anote los montos en la columna Pagar.` + (extra > 0.004 ? ` Sobran ${formatMoney(extra)}: quedan a favor del residente y se aplican solos a sus próximas cuotas.` : '');
             else note.textContent = `Escriba el monto en la pestaña Pago y aquí verá cómo se aplica (${order}), o anote cuánto va a cada concepto en la columna Pagar.`;
             if (hint) {
@@ -16551,7 +16932,7 @@
             if (v < 0) { v = 0; el.value = ''; }
             if (v > row.cents / 100) el.value = (row.cents / 100).toFixed(2);
             incAlloc.manual = true;
-            incMonths.count = 0; incMonths.picked = []; incMonths.cents = 0;   // SISDEL: anotar a mano quita lo marcado en Meses pendientes
+            incMonthsReset();   // SISDEL: anotar a mano quita lo marcado en Meses pendientes
             const sum = Object.values(incAllocValues()).reduce((a, x) => a + Math.round(x * 100), 0);
             document.getElementById('inc-amount').value = sum > 0 ? (sum / 100).toFixed(2) : '';
             incAlloc.driving = true;
@@ -16572,23 +16953,35 @@
         // El calculo esta en finanzas/sisdel-pago.js (prueba test-finanzas-pago.mjs). `var`: el saldo se pinta al abrir.
         // SISDEL (2026-12-09): los cargos que no son cuota (marbetes, multas...) se marcan uno por uno (`picked`, sus ids) y el
         // pago lleva allocTo para que el motor lo aplique a ESE cargo (un "Pago de marbetes" se habia aplicado a la cuota del mes)
-        var incMonths = { rid: null, items: [], chips: [], count: 0, picked: [], cents: 0, concept: '', before: null };
-        function incMonthsAny() { return incMonths.count > 0 || incMonths.picked.length > 0; }
-        function incMonthsReset() { incMonths.count = 0; incMonths.picked = []; incMonths.cents = 0; }
+        // SISDEL (2026-12-11, pedido del usuario con Delco II: "todos los ingresos deben ser operados correctamente y actualizar su
+        // estado de cuenta"): los meses se marcan UNO POR UNO (`months`, sus ids) y lo marcado SIEMPRE dirige el pago (alloc y
+        // allocTo, SisdelPago.direct), por cualquier monto: si alcanza, lo marcado completo y lo que sobra a lo mas antiguo (o a
+        // favor); si no alcanza, es un abono a lo marcado. Escribir otro monto ya no quita las marcas. `auto`: el monto que se
+        // lleno solo (si sigue igual, marcar otra cosa lo cambia); `keepConcept`: el concepto lo escribio quien cobra.
+        var incMonths = { rid: null, items: [], chips: [], months: [], picked: [], auto: 0, concept: '', before: null, keepConcept: false };
+        function incMonthsAny() { return incMonths.months.length > 0 || incMonths.picked.length > 0; }
+        function incMonthsReset() { incMonths.months = []; incMonths.picked = []; incMonths.auto = 0; incMonths.keepConcept = false; }
         function incMonthsWithMora() { const el = document.getElementById('inc-months-mora'); return !el || el.checked; }
         function incMonthsResident() {
             const resId = (document.getElementById('inc-resident') || {}).value;
             return resId ? (Store.get('residents') || []).find(x => String(x.id) === String(resId)) : null;
         }
-        function incMonthsSel() { return SisdelPago.select(incMonths.items, incMonths.count, { withMora: incMonthsWithMora(), picked: incMonths.picked }); }
-        // Los ids de lo marcado, para dirigir el pago (movimiento.allocTo), si lo marcado sigue siendo el monto del pago
-        function incMonthsAllocTo(amountCents) {
-            if (!incMonthsAny() || incMonths.cents !== amountCents) return null;
-            const ids = incMonthsSel().ids;
-            return ids.length ? ids : null;
+        // Lo marcado (meses y cargos), en el orden en que se paga
+        function incMonthsIds() {
+            const on = new Set(incMonths.months.concat(incMonths.picked).map(String));
+            return incMonths.items.filter(x => on.has(String(x.id))).map(x => String(x.id));
+        }
+        function incMonthsSel() { return SisdelPago.select(incMonths.items, 0, { withMora: incMonthsWithMora(), months: incMonths.months, picked: incMonths.picked }); }
+        // El reparto dirigido a lo marcado para el monto del pago ({ alloc, allocTo, covered, partial, extra }), o null
+        function incPayDirect(amountCents) {
+            if (!incMonthsAny() || typeof SisdelPago === 'undefined' || !(amountCents > 0)) return null;
+            const resId = (document.getElementById('inc-resident') || {}).value;
+            if (String(incMonths.rid) !== String(resId)) return null;
+            const d = SisdelPago.direct(incMonths.items, incMonthsIds(), amountCents, { withMora: incMonthsWithMora() });
+            return d && Object.keys(d.alloc).length ? d : null;
         }
         function buildIncMonths(r) {
-            incMonths.rid = String(r.id); incMonthsReset();
+            incMonths.rid = String(r.id); incMonthsReset(); incMonths.concept = '';
             const today = localDayKey(new Date());
             const settings = Store.get('settings');
             const state = SisdelMora.stateOf(r.id, incAlloc.own, settings, today);
@@ -16622,12 +17015,19 @@
             } else if (incMonths.concept && type && type.value === incMonths.concept) type.selectedIndex = 0;
             incMonths.concept = '';
         }
-        // Tocar una casilla: marca hasta ahi; tocar la ultima marcada la quita
+        // La descripcion de lo marcado; si el monto no alcanza para todo, es un abono ("Abono a cuota correspondiente a...")
+        function incMonthsConceptFor(sel) {
+            const text = SisdelPago.concept(sel);
+            const amt = Math.round((parseFloat((document.getElementById('inc-amount') || {}).value) || 0) * 100);
+            return amt > 0 && amt < Math.round(sel.amount * 100) ? text.replace(/^Pago de /, 'Abono a ') : text;
+        }
+        // Tocar una casilla de un mes (o de un ano junto): la marca o la quita, sin tocar las demas
         function incMonthPick(upTo) {
-            const ups = incMonths.chips.filter(c => !c.cargo).map(c => c.upTo);
-            if (ups.indexOf(upTo) < 0) return;
-            if (incMonths.count === upTo) { const i = ups.indexOf(upTo); incMonths.count = i > 0 ? ups[i - 1] : 0; }
-            else incMonths.count = upTo;
+            const ch = incMonths.chips.find(c => !c.cargo && c.upTo === upTo);
+            if (!ch || !ch.ids || !ch.ids.length) return;
+            const on = ch.ids.every(id => incMonths.months.indexOf(id) >= 0);
+            incMonths.months = on ? incMonths.months.filter(id => ch.ids.indexOf(id) < 0) : incMonths.months.concat(ch.ids.filter(id => incMonths.months.indexOf(id) < 0));
+            incMonths.keepConcept = false;
             applyIncMonths();
         }
         // Tocar un cargo (marbete, multa...): lo marca o lo quita, sin tocar los meses
@@ -16636,10 +17036,11 @@
             if (!incMonths.chips.some(c => c.pick === key)) return;
             const at = incMonths.picked.indexOf(key);
             if (at >= 0) incMonths.picked.splice(at, 1); else incMonths.picked.push(key);
+            incMonths.keepConcept = false;
             applyIncMonths();
         }
         function incMonthsMora() { if (incMonthsAny()) applyIncMonths(); else paintIncMonths(); }
-        function incMonthsClear() { incMonthsReset(); applyIncMonths(); }
+        function incMonthsClear() { incMonths.months = []; incMonths.picked = []; applyIncMonths(); }
         // Elegir en el concepto un cargo que el residente debe (como "Pago de marbetes") lo marca: el pago se aplica a ese cargo
         // y no a la cuota mas antigua. Solo si no hay nada marcado y el monto esta vacio o es el de ese cargo.
         function incPickCargoForConcept() {
@@ -16655,58 +17056,41 @@
             incMonths.picked = [String(match.id)];
             applyIncMonths();
         }
-        // Lleva lo marcado al pago: monto, concepto y (en renderIncomeBalance -> syncIncMonths) el reparto
-        function applyIncMonths() {
+        // Lleva lo marcado al pago: el monto (si esta vacio o es el que se lleno solo; el del comprobante verificado se queda),
+        // el concepto (salvo que lo haya escrito quien cobra) y, en renderIncomeBalance, el reparto dirigido a lo marcado
+        function applyIncMonths(opts) {
             const r = incMonthsResident();
             if (!r) return;
             const amountEl = document.getElementById('inc-amount');
+            const typed = Math.round((parseFloat(amountEl.value) || 0) * 100);
             const sel = incMonthsAny() ? incMonthsSel() : null;
             if (!sel || !(sel.amount > 0)) {
-                // Sin nada marcado: el monto vuelve a estar vacio (o al del comprobante verificado) y se quita el concepto puesto
+                // Sin nada marcado: el monto que se lleno solo se quita (vuelve el del comprobante verificado) y tambien el concepto puesto
+                const wasAuto = incMonths.auto > 0 && typed === incMonths.auto;
                 incMonthsReset();
-                amountEl.value = incDocInfo ? incDocInfo.amount.toFixed(2) : '';
+                if (wasAuto) amountEl.value = incDocInfo ? incDocInfo.amount.toFixed(2) : '';
                 incMonthsDropConcept();
                 renderIncomeBalance();
                 return;
             }
-            // Se comprueba con el motor que un pago asi deja pagado exactamente lo marcado (ni mas ni otra cuota)
+            // Se comprueba con el motor que un pago por todo lo marcado deja pagado exactamente eso (ni mas ni otra cuota)
             const today = localDayKey(new Date());
-            const fake = { id: '__sisdel_meses__', type: 'income', resiId: r.id, amount: sel.amount, date: today, alloc: sel.alloc, allocTo: sel.ids };
-            const after = SisdelMora.stateOf(r.id, incAlloc.own.concat([fake]), Store.get('settings'), today);
-            if (!SisdelPago.covers(incMonths.before, after, sel, { withMora: incMonthsWithMora() })) {
+            const full = SisdelPago.direct(incMonths.items, incMonthsIds(), Math.round(sel.amount * 100), { withMora: incMonthsWithMora() });
+            const fake = full ? { id: '__sisdel_meses__', type: 'income', resiId: r.id, amount: sel.amount, date: today, alloc: full.alloc, allocTo: full.allocTo } : null;
+            const after = fake ? SisdelMora.stateOf(r.id, incAlloc.own.concat([fake]), Store.get('settings'), today) : null;
+            if (!after || !SisdelPago.covers(incMonths.before, after, sel, { withMora: incMonthsWithMora() })) {
                 incMonthsReset();
                 incMonthsDropConcept();
                 paintIncMonths();
                 showToast('No se pudo marcar por mes para este residente. Escriba el monto o use el Detalle por concepto.');
                 return;
             }
-            incMonths.cents = Math.round(sel.amount * 100);
-            amountEl.value = sel.amount.toFixed(2);
-            incMonthsSetConcept(SisdelPago.concept(sel));
+            const autoAmount = !(opts && opts.keepAmount) && !incDocInfo && (!typed || typed === incMonths.auto);
+            if (autoAmount) { amountEl.value = sel.amount.toFixed(2); incMonths.auto = Math.round(sel.amount * 100); }
+            else if (typed !== incMonths.auto) incMonths.auto = 0;
+            if (!incMonths.keepConcept) incMonthsSetConcept(incMonthsConceptFor(sel));
+            else incMonths.concept = '';
             renderIncomeBalance();
-        }
-        // Lo marcado como reparto del pago: si el reparto de siempre ya paga exactamente eso, el pago es uno normal; si no,
-        // queda dirigido a esos conceptos (las casillas del Detalle por concepto, como si se hubieran anotado a mano)
-        function incMonthsDirect(r) {
-            const sel = incMonthsSel();
-            const c = (v) => Math.round((parseFloat(v) || 0) * 100);
-            const pv = SisdelMora.previewPayment(r.id, incAlloc.own, Store.get('settings'), sel.amount, localDayKey(new Date()));
-            const keys = Object.keys(sel.alloc).filter(k => k !== 'mora');
-            const same = c(pv.credit) === 0 && c(pv.mora) === c(sel.alloc.mora) && keys.every(k => c(pv.parts[k]) === c(sel.alloc[k])) && Object.keys(pv.parts).every(k => c(pv.parts[k]) === c(sel.alloc[k]));
-            if (same) return;
-            incAlloc.rows.forEach(row => {
-                if (!row.pay) return;
-                const el = incAllocInputFor(row.key);
-                if (el) el.value = sel.alloc[row.key] > 0 ? sel.alloc[row.key].toFixed(2) : '';
-            });
-            incAlloc.manual = true;
-            const sum = Object.values(incAllocValues()).reduce((a, v) => a + Math.round(v * 100), 0);
-            if (sum !== incMonths.cents) {
-                // El Detalle por concepto no tiene donde anotar algo de lo marcado: se deja el reparto de siempre
-                incAlloc.manual = false; incMonthsReset();
-                incMonthsDropConcept();
-            }
-            syncIncAlloc(r);
         }
         // Pone al dia las casillas (lo llama renderIncomeBalance, despues del Detalle por concepto)
         function syncIncMonths(r) {
@@ -16720,10 +17104,11 @@
             if (String(r.id) !== incMonths.rid) buildIncMonths(r);
             box.classList.toggle('hidden', !incMonths.items.length);
             if (!incMonths.items.length) return;
-            // Lo marcado vale mientras el monto sea el suyo
-            const amtCents = Math.round((parseFloat(document.getElementById('inc-amount').value) || 0) * 100);
-            if (incMonthsAny() && amtCents !== incMonths.cents) { incMonthsReset(); incMonthsDropConcept(); }
-            if (incMonthsAny()) incMonthsDirect(r);
+            // Lo marcado se queda aunque cambie el monto; el concepto que se lleno solo dice si es un abono
+            if (incMonthsAny() && !incMonths.keepConcept && incMonths.concept && incConceptNow() === incMonths.concept) {
+                const next = incMonthsConceptFor(incMonthsSel());
+                if (next !== incMonths.concept) incMonthsSetConcept(next);
+            }
             paintIncMonths();
         }
         function paintIncMonths() {
@@ -16733,10 +17118,11 @@
             const hasMora = incMonths.items.some(x => x.mora > 0);
             document.getElementById('inc-months-mora-wrap').classList.toggle('hidden', !hasMora);
             const hasMonths = incMonths.chips.some(ch => !ch.cargo && (withMora || ch.capital > 0));
+            const marked = new Set(incMonths.months.concat(incMonths.picked).map(String));
             let cargoLabel = false;
             list.innerHTML = incMonths.chips.map(ch => {
                 if (!withMora && !(ch.capital > 0)) return '';   // sin la mora, una cuota que solo debe mora no tiene nada que pagar
-                const on = ch.cargo ? incMonths.picked.indexOf(ch.pick) >= 0 : ch.upTo <= incMonths.count;
+                const on = (ch.ids || []).length > 0 && ch.ids.every(id => marked.has(String(id)));
                 // SISDEL (2026-12-09): los cargos van aparte y se marcan uno por uno
                 let before = '';
                 if (ch.cargo && !cargoLabel) {
@@ -16763,17 +17149,21 @@
                 // Sin "Con su mora", quien solo debe mora no tiene casillas: se dice por que
                 const hasCargos = incMonths.chips.some(ch => ch.cargo);
                 note.textContent = !list.innerHTML.trim() ? 'Solo debe mora: marque "Con su mora" para cobrarla.'
-                    : hasMonths ? 'Toque el último mes que paga: se marcan ese y los anteriores (un pago cubre primero lo más antiguo) y se llenan el concepto y el monto.' + (hasCargos ? ' Un cargo (marbete, multa...) se marca solo y el pago se aplica a ese cargo.' : '')
+                    : hasMonths ? 'Toque los meses que paga (uno o varios): el pago se aplica a esos meses, aunque deba otros más antiguos, y se llenan el concepto y el monto.' + (hasCargos ? ' Un cargo (marbete, multa...) se marca solo y el pago se aplica a ese cargo.' : '')
                     : 'Toque el cargo que paga: el pago se aplica a ese cargo y se llenan el concepto y el monto.';
+                if (hint && !incAlloc.manual) hint.classList.add('hidden');
                 return;
             }
             const sel = incMonthsSel();
             const fees = sel.periods.length, extras = sel.extras.length;
             const what = [fees ? fees + (fees === 1 ? ' cuota' : ' cuotas') : '', extras ? extras + (extras === 1 ? ' cargo' : ' cargos') : ''].filter(Boolean).join(' y ') || 'mora';
-            const off = incDocInfo && Math.round(incDocInfo.amount * 100) !== incMonths.cents;
+            const amtCents = Math.round((parseFloat(document.getElementById('inc-amount').value) || 0) * 100);
+            const selCents = Math.round(sel.amount * 100);
+            const how = amtCents > 0 && amtCents < selCents ? `<span class="block mt-1 font-semibold text-amber-700 dark:text-amber-300">El pago (${formatMoney(amtCents / 100)}) no alcanza para todo lo marcado: es un abono a lo marcado, del más antiguo al más nuevo.</span>`
+                : amtCents > selCents ? `<span class="block mt-1 font-semibold text-slate-600 dark:text-slate-300">El pago (${formatMoney(amtCents / 100)}) cubre lo marcado y sobran ${formatMoney((amtCents - selCents) / 100)}: se aplican a lo más antiguo que debe o quedan a su favor.</span>` : '';
             note.innerHTML = `<strong class="text-slate-700 dark:text-slate-100">Marcado: ${what}</strong> · ${sel.capital > 0 ? formatMoney(sel.capital) : ''}${sel.mora > 0 ? (sel.capital > 0 ? ' + ' : '') + 'mora ' + formatMoney(sel.mora) : ''} = <strong class="text-slate-700 dark:text-slate-100">${formatMoney(sel.amount)}</strong>
-                <button type="button" onclick="incMonthsClear()" class="ml-1 underline font-semibold">Quitar marcas</button>${off ? `<span class="block mt-1 font-semibold text-amber-700 dark:text-amber-300">El comprobante verificado es por ${formatMoney(incDocInfo.amount)}: no coincide con lo marcado.</span>` : ''}`;
-            if (hint) { hint.textContent = 'Monto de lo marcado en Meses pendientes. Si lo cambia, se quitan las marcas.'; hint.classList.remove('hidden'); }
+                <button type="button" onclick="incMonthsClear()" class="ml-1 underline font-semibold">Quitar marcas</button>${how}`;
+            if (hint) { hint.textContent = 'El pago se aplica primero a lo marcado en Meses pendientes.'; hint.classList.remove('hidden'); }
         }
 
         function fillIncomeWithTotal() {
@@ -16806,6 +17196,8 @@
             document.getElementById('inc-concept-custom').classList.toggle('hidden', val !== 'custom');
             // SISDEL: con el comprobante verificado, el monto es el de la boleta: elegir el concepto no lo cambia
             if (incDocInfo) return;
+            // SISDEL (2026-12-11): con algo marcado en Meses pendientes, el monto es el de lo marcado
+            if (incMonthsAny()) return;
             if (val === 'custom') { document.getElementById('inc-amount').value = ''; return; }
             const s = Store.get('settings'); const residentId = document.getElementById('inc-resident').value;
             if (val === 'fee') {
@@ -18498,6 +18890,7 @@
                     ${isCharge && tx.breakdown ? `<p class="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5"><i class="fas fa-layer-group mr-1"></i>${esc(SisdelCuotas.listParts(tx.breakdown, (Store.get('settings') || {}).currency))}</p>` : ''}
                     ${tx.type === 'income' && tx.alloc && !tx.allocTo ? `<p class="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5"><i class="fas fa-layer-group mr-1"></i>Aplicado a: ${esc(allocLinesOf(tx.alloc).map(([label, value]) => label + ' ' + value).join(' · '))}</p>` : ''}
                     ${tx.type === 'income' && (!tx.alloc || tx.allocTo) && !tx.deleted && paymentAppliedLines(tx).length ? `<p class="tx-applied text-[11px] text-slate-500 dark:text-slate-400 mt-0.5"><i class="fas fa-layer-group mr-1"></i>Aplicado a: ${esc(paymentAppliedLines(tx).map(([label, value]) => label + ' ' + value).join(' · '))}</p>` : ''}
+                    ${tx.type === 'income' && Array.isArray(tx.allocFix) && tx.allocFix.length ? `<div class="tx-alloc-fix mt-1 space-y-0.5 text-[11px] text-amber-800 dark:text-amber-200">${tx.allocFix.map(f => `<p><i class="fas fa-arrows-turn-to-dots mr-1"></i>Aplicación corregida el ${esc(new Date(f.at).toLocaleString('es-MX'))} por ${esc(f.byName || f.by || '')}: ${esc(f.reason || '')}</p>`).join('')}</div>` : ''}
                     ${txDateChanged(tx) ? `<p class="text-[11px] font-semibold text-amber-700 dark:text-amber-300 mt-0.5"><i class="fas fa-calendar-day mr-1"></i>Fecha del pago cambiada al registrarlo: se registró el ${esc(new Date(tx.created_at).toLocaleString('es-MX'))}</p>` : ''}
                     ${isOpeningCredit(tx) ? `<p class="tx-opening-note text-[11px] font-semibold text-sky-700 dark:text-sky-300 mt-0.5"><i class="fas fa-circle-info mr-1"></i>Saldo a favor que traía de antes (carga de saldos${tx.importedFrom ? ': ' + esc(tx.importedFrom) : ''}). Cuenta como pago del residente, pero no es dinero que entró a la caja: no sale en Contabilidad, el tablero ni los reportes de ingresos.</p>` : ''}
                     ${tx.type === 'income' && parseFloat(tx.creditAfter) > 0.004 ? `<p class="tx-credit-note text-[11px] text-emerald-700 dark:text-emerald-400 mt-0.5"><i class="fas fa-piggy-bank mr-1"></i>Dejó un saldo a favor de ${esc(formatMoney(tx.creditAfter))}${tx.creditNote ? '. ' + esc(tx.creditNote) : ''}</p>` : ''}
@@ -18596,6 +18989,10 @@
             // Egreso (expense) — los Cargos no tienen comprobante imprimible.
             if ((isInc || isExp) && !tx.deleted) {
                 footerHtml += `<button onclick="closeModal('modal-tx-detail'); setTimeout(() => openVoucherOptions('${esc(tx.id)}'), 200)" class="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg font-bold transition shadow flex items-center"><i class="fas fa-print mr-2"></i>Imprimir / Descargar</button>`;
+            }
+            // SISDEL (2026-12-11): corregir a que se aplico un pago (privilegio de gerente finanzas.pagos_aplicar)
+            if (isInc && !tx.deleted && !isNonCashCredit(tx) && tx.resiId) {
+                footerHtml += `<button type="button" class="tx-apply-fix px-4 py-2 bg-amber-600 hover:bg-amber-700 text-white rounded-lg font-bold transition shadow flex items-center" data-id="${esc(tx.id)}" onclick="openApplyFix(this.dataset.id)" title="Cambiar los meses o cargos a los que se aplicó este pago"><i class="fas fa-arrows-turn-to-dots mr-2"></i>Corregir a qué se aplicó</button>`;
             }
             // Botón Anular: aplica a TODOS los tipos (Pago, Egreso, Cargo).
             // deleteTransaction pide el motivo y confirma en un solo paso.

@@ -232,26 +232,54 @@
     // Cuotas y cargos de UN residente repartidos con sus pagos, del mas antiguo al mas nuevo (el mismo reparto del reporte de
     // Morosos): Map(periodo 'AAAA-MM' -> { charged, owed }) en centavos. Una cuota cae en su mes (period) y un cargo suelto en
     // el mes de su fecha. `list` trae los movimientos vivos del residente (cargos y pagos).
+    // Un pago DIRIGIDO (alloc que suma el pago y allocTo: los meses o cargos que se marcaron en el Ingreso): lo que va a la
+    // cuota o al cargo (sin su mora), en centavos, o null si es un pago normal
+    function directedCapital(t) {
+        if (!t || !t.alloc || typeof t.alloc !== 'object' || !Array.isArray(t.allocTo) || !t.allocTo.length) return null;
+        let sum = 0;
+        Object.keys(t.alloc).forEach((k) => { const v = cents(t.alloc[k]); if (v > 0) sum += v; });
+        if (!sum || sum !== cents(t.amount)) return null;
+        return Math.max(0, sum - Math.max(0, cents(t.alloc.mora)));
+    }
+
     function periodsOf(list, feePeriodOf, dayKey) {
         let credit = 0;
         const charges = [];
+        const directed = [];
         (list || []).forEach((t) => {
-            if (t.type === 'income') { credit += cents(t.amount); return; }
+            if (t.type === 'income') {
+                const capital = directedCapital(t);
+                if (capital !== null) directed.push({ to: t.allocTo.map(String), capital, rest: cents(t.amount) - capital, sort: t.date ? dayKey(t.date) : '' });
+                else credit += cents(t.amount);
+                return;
+            }
             const fee = feePeriodOf(t);
             const day = t.date ? dayKey(t.date) : '';
             const period = fee || monthOf(day);
             if (!validMonth(period)) return;
-            charges.push({ period, sort: fee ? `${period}-00` : day, amount: cents(t.amount) });
+            charges.push({ id: String(t.id), period, sort: fee ? `${period}-00` : day, amount: cents(t.amount), left: cents(t.amount) });
         });
         // Del mas antiguo al mas nuevo (sort es estable: a igual fecha, en su orden)
         charges.sort((a, b) => (a.sort < b.sort ? -1 : a.sort > b.sort ? 1 : 0));
+        // SISDEL (2026-12-11): un pago dirigido paga primero lo que se marco (como el motor de pagos, sisdel-mora.js); lo que
+        // sobra va con los demas pagos, de lo mas antiguo a lo mas nuevo. Sin pagos dirigidos, todo como siempre.
+        directed.sort((a, b) => (a.sort < b.sort ? -1 : a.sort > b.sort ? 1 : 0)).forEach((d) => {
+            let capital = d.capital;
+            const marked = new Set(d.to);
+            charges.forEach((c) => {
+                if (capital <= 0 || !marked.has(c.id) || c.left <= 0) return;
+                const take = Math.min(capital, c.left);
+                c.left -= take; capital -= take;
+            });
+            credit += capital + d.rest;
+        });
         const periods = new Map();
         charges.forEach((c) => {
-            const paid = Math.min(Math.max(credit, 0), c.amount);
+            const paid = Math.min(Math.max(credit, 0), c.left);
             credit -= paid;
             const p = periods.get(c.period) || { charged: 0, owed: 0 };
             p.charged += c.amount;
-            p.owed += c.amount - paid;
+            p.owed += c.left - paid;
             periods.set(c.period, p);
         });
         return periods;

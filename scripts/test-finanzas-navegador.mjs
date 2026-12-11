@@ -3193,7 +3193,7 @@ async function run() {
             await idle();
         }
 
-        console.log('\nIngreso: meses pendientes (marcar hasta que mes paga llena el concepto, el monto y el reparto)');
+        console.log('\nIngreso: meses pendientes (cada mes se marca solo; el pago va a lo marcado aunque deba algo mas antiguo)');
         {
             // La regla de mora solo en la pantalla y tres cuotas viejas de Maria, de verdad (van a la nube)
             await oikos(`(() => {
@@ -3214,46 +3214,49 @@ async function run() {
             const mp = await oikos(`(() => {
                 navigate('accounting'); openModal('modal-income'); pickResident('inc-resident', 'u-maria');
                 const ids = window.__mp.ids;
+                const amt = () => Math.round((parseFloat(document.getElementById('inc-amount').value) || 0) * 100);
                 const snap = () => ({
                     shown: !document.getElementById('inc-months').classList.contains('hidden'), chips: document.querySelectorAll('.inc-month').length,
                     on: document.querySelectorAll('.inc-month[aria-pressed=true]').length, amount: document.getElementById('inc-amount').value,
                     type: document.getElementById('inc-concept-type').value, concept: document.getElementById('inc-concept-custom').value,
-                    manual: incAlloc.manual, count: incMonths.count, note: document.getElementById('inc-months-note').textContent.replace(/\\s+/g, ' ').trim()
+                    months: incMonths.months.slice(), to: (incPayDirect(amt()) || {}).allocTo || null, alloc: (incPayDirect(amt()) || {}).alloc || null,
+                    note: document.getElementById('inc-months-note').textContent.replace(/\\s+/g, ' ').trim(), choice: document.getElementById('inc-apply-choice').textContent
                 });
                 const out = { start: snap(), order: incMonths.items.map((x) => x.id), tag: document.getElementById('inc-concept-custom').tagName };
-                // Hasta la segunda cuota de prueba: se marcan ella y todo lo anterior
-                const upTo = incMonths.items.findIndex((x) => x.id === ids[1]) + 1;
-                out.upTo = upTo;
-                incMonthPick(upTo);
+                const st0 = SisdelMora.stateOf('u-maria', Store.get('transactions').filter((t) => t.resiId === 'u-maria'), Store.get('settings'), localDayKey(new Date()));
+                out.before = ids.map((id) => { const i = st0.items.find((x) => x.id === id) || {}; return [i.capital, i.mora]; });
+                // La segunda cuota de prueba SOLA (la primera, mas antigua, sigue sin marcar)
+                const chip = incMonths.chips.find((c) => c.ids && c.ids.length === 1 && c.ids[0] === ids[1]);
+                out.upTo = chip ? chip.upTo : null;
+                incMonthPick(out.upTo);
                 out.picked = snap();
-                // Lo que dice cada casilla (la primera puede deber solo mora: la cuota ya la cubrio un pago)
                 out.chipTexts = [...document.querySelectorAll('.inc-month')].map((el) => el.textContent.replace(/\\s+/g, ' ').trim());
-                out.sel = (() => { const s = SisdelPago.select(incMonths.items, upTo); return { amount: s.amount, mora: s.mora, alloc: s.alloc, periods: s.periods }; })();
-                out.allocShown = incAllocValues();
-                // Sin la mora: solo las cuotas (el reparto de siempre ya paga eso: el pago no queda dirigido)
+                out.sel = (() => { const s = SisdelPago.select(incMonths.items, 0, { months: [ids[1]] }); return { amount: s.amount, mora: s.mora, periods: s.periods }; })();
+                // Sin la mora: solo la cuota, igual dirigida a ese mes
                 document.getElementById('inc-months-mora').checked = false; incMonthsMora();
                 out.noMora = snap();
                 document.getElementById('inc-months-mora').checked = true; incMonthsMora();
                 out.back = snap();
-                // Escribir otro monto quita las marcas y el concepto que se lleno solo
+                // Otro monto: lo marcado se queda (es un abono a ese mes) y la descripcion lo dice
                 document.getElementById('inc-amount').value = '50'; renderIncomeBalance();
                 out.typed = snap();
-                // Tocar la ultima marcada la quita
-                incMonthPick(upTo); incMonthPick(upTo);
+                // Tocar la marcada la quita: el monto escrito se queda y la descripcion que se lleno sola se quita
+                incMonthPick(out.upTo);
                 out.untoggled = snap();
-                incMonthsClear();
+                document.getElementById('inc-amount').value = ''; renderIncomeBalance();
+                incMonthPick(out.upTo); incMonthsClear();
                 out.cleared = snap();
                 return out;
             })()`);
-            record('con residente elegido salen sus meses pendientes, sin nada marcado y con el aviso de como se usan', mp.start.shown && mp.start.chips >= 3 && mp.start.on === 0 && mp.start.amount === '' && /Toque el último mes que paga/.test(mp.start.note), JSON.stringify(mp.start));
+            record('con residente elegido salen sus meses pendientes, sin nada marcado y con el aviso de como se usan', mp.start.shown && mp.start.chips >= 3 && mp.start.on === 0 && mp.start.amount === '' && /Toque los meses que paga \(uno o varios\)/.test(mp.start.note), JSON.stringify(mp.start));
             record('las tres cuotas de prueba salen en orden, de la mas antigua a la mas nueva', mp.order.filter((x) => /^mp-\d/.test(x)).length === 3 && mp.order.filter((x) => /^mp-\d/.test(x)).join() === [...mp.order.filter((x) => /^mp-\d/.test(x))].sort().join(), JSON.stringify(mp.order));
-            record('marcar un mes marca ese y los anteriores y pone el monto de lo marcado (cuotas y su mora)', mp.picked.on === mp.upTo && mp.picked.count === mp.upTo && mp.picked.amount === mp.sel.amount.toFixed(2) && mp.sel.mora > 0, JSON.stringify([mp.picked, mp.sel]));
-            record('llena la descripcion con los meses y la mora, en el campo de dos renglones', mp.tag === 'TEXTAREA' && mp.picked.type === 'custom' && /^Pago de cuotas? de mantenimiento y servicio de agua (correspondientes? a|de) .+ de \d{4} y mora$/.test(mp.picked.concept) && mp.chipTexts.some((x) => /Q[\d,.]+ \+ mora Q[\d,.]+ = Q[\d,.]+$/.test(x)), mp.picked.concept);
-            record('el pago queda dirigido a esas cuotas y a su mora (el reparto de siempre pagaria la cuota siguiente antes que la mora)', mp.picked.manual === true && JSON.stringify(mp.allocShown) === JSON.stringify(mp.sel.alloc) && /^Marcado: \d+ cuotas?/.test(mp.picked.note), JSON.stringify([mp.allocShown, mp.sel.alloc, mp.picked.note]));
-            record('sin "Con su mora" el monto son solo las cuotas, la descripcion no nombra la mora y el pago es uno normal', Number(mp.noMora.amount) === Math.round((mp.sel.amount - mp.sel.mora) * 100) / 100 && !/mora/.test(mp.noMora.concept) && mp.noMora.manual === false && mp.back.amount === mp.picked.amount && mp.back.manual === true, JSON.stringify([mp.noMora, mp.back]));
-            record('escribir otro monto quita las marcas y el concepto que se lleno solo', mp.typed.on === 0 && mp.typed.count === 0 && mp.typed.concept === '' && mp.typed.type === '' && mp.typed.amount === '50' && mp.typed.manual === false, JSON.stringify(mp.typed));
-            record('tocar la ultima marcada la quita (queda marcado hasta la anterior) y "Quitar marcas" lo limpia todo', mp.untoggled.count === mp.upTo - 1 && mp.untoggled.on === mp.upTo - 1 && mp.cleared.on === 0 && mp.cleared.amount === '' && mp.cleared.concept === '', JSON.stringify([mp.untoggled, mp.cleared]));
-            // El pago de verdad: queda guardado con su reparto y el motor lo aplica exactamente a lo marcado
+            record('marcar un mes marca SOLO ese (no los anteriores) y pone su monto (cuota y su mora)', mp.picked.on === 1 && JSON.stringify(mp.picked.months) === JSON.stringify([mp.order.filter((x) => /^mp-\d/.test(x))[1]]) && mp.picked.amount === mp.sel.amount.toFixed(2) && mp.sel.mora > 0, JSON.stringify([mp.picked, mp.sel]));
+            record('llena la descripcion con ese mes y la mora, en el campo de dos renglones', mp.tag === 'TEXTAREA' && mp.picked.type === 'custom' && /^Pago de cuota de mantenimiento y servicio de agua correspondiente a .+ de \d{4} y mora$/.test(mp.picked.concept) && mp.chipTexts.some((x) => /Q[\d,.]+ \+ mora Q[\d,.]+ = Q[\d,.]+$/.test(x)), mp.picked.concept);
+            record('el pago queda dirigido a ese mes (allocTo), aunque deba uno mas antiguo, y no hay nada que elegir', JSON.stringify(mp.picked.to) === JSON.stringify(mp.picked.months) && mp.picked.alloc && mp.picked.alloc.mora > 0 && mp.picked.choice === '' && /^Marcado: 1 cuota/.test(mp.picked.note), JSON.stringify(mp.picked));
+            record('sin "Con su mora" el monto es solo la cuota, la descripcion no nombra la mora y sigue dirigido a ese mes', Number(mp.noMora.amount) === Math.round((mp.sel.amount - mp.sel.mora) * 100) / 100 && !/mora/.test(mp.noMora.concept) && JSON.stringify(mp.noMora.to) === JSON.stringify(mp.picked.months) && !(mp.noMora.alloc && mp.noMora.alloc.mora) && mp.back.amount === mp.picked.amount, JSON.stringify([mp.noMora, mp.back]));
+            record('escribir otro monto deja lo marcado: es un abono a ese mes y la descripcion dice "Abono a"', JSON.stringify(mp.typed.months) === JSON.stringify(mp.picked.months) && mp.typed.amount === '50' && /^Abono a cuota de mantenimiento/.test(mp.typed.concept) && JSON.stringify(mp.typed.to) === JSON.stringify(mp.picked.months) && /no alcanza para todo lo marcado/.test(mp.typed.note), JSON.stringify(mp.typed));
+            record('quitar la marca deja el monto escrito y quita la descripcion que se lleno sola; "Quitar marcas" limpia todo', mp.untoggled.on === 0 && mp.untoggled.amount === '50' && mp.untoggled.concept === '' && mp.cleared.on === 0 && mp.cleared.amount === '' && mp.cleared.concept === '', JSON.stringify([mp.untoggled, mp.cleared]));
+            // El pago de verdad: solo la segunda cuota de prueba; el motor la paga aunque la primera sea mas antigua
             await oikos(`(async () => {
                 incMonthPick(${mp.upTo});
                 document.getElementById('inc-receipt-num').value = '99118822'; checkIncomeDoc();
@@ -3265,14 +3268,143 @@ async function run() {
                 const tx = txs.find((t) => t.type === 'income' && t.docNum === '99118822');
                 const st = SisdelMora.stateOf('u-maria', txs.filter((t) => t.resiId === 'u-maria'), Store.get('settings'), localDayKey(new Date()));
                 const of = (id) => { const i = st.items.find((x) => x.id === id) || {}; return [i.capital, i.mora]; };
-                const out = { tx: tx && { amount: tx.amount, concept: tx.concept, alloc: tx.alloc }, items: window.__mp.ids.map(of) };
+                const out = { tx: tx && { amount: tx.amount, concept: tx.concept, alloc: tx.alloc, allocTo: tx.allocTo }, items: window.__mp.ids.map(of) };
                 try { closeModal('modal-voucher-options'); } catch (e) { /* sin comprobante abierto */ }
                 Store.get = window.__mp.get; window.alert = window.__mp.alert; window.confirm = window.__mp.confirm;
                 return out;
             })()`);
-            record('el pago se guarda con la descripcion y el reparto de lo marcado', !!paid.tx && paid.tx.amount === mp.sel.amount && paid.tx.concept === mp.picked.concept && JSON.stringify(paid.tx.alloc) === JSON.stringify(mp.sel.alloc), JSON.stringify(paid.tx));
-            record('las dos cuotas marcadas quedan pagadas con su mora y la tercera sigue completa', JSON.stringify(paid.items.slice(0, 2)) === '[[0,0],[0,0]]' && paid.items[2][0] === 380, JSON.stringify(paid.items));
+            record('el pago se guarda con la descripcion, el reparto y a que mes va (allocTo)', !!paid.tx && paid.tx.amount === mp.sel.amount && paid.tx.concept === mp.picked.concept && JSON.stringify(paid.tx.allocTo) === JSON.stringify(mp.picked.months) && Math.round(Object.values(paid.tx.alloc || {}).reduce((a, v) => a + v, 0) * 100) === Math.round(mp.sel.amount * 100), JSON.stringify(paid.tx));
+            record('la cuota marcada queda pagada con su mora; la mas antigua y la mas nueva quedan como estaban', JSON.stringify(paid.items[1]) === '[0,0]' && JSON.stringify(paid.items[0]) === JSON.stringify(mp.before[0]) && JSON.stringify(paid.items[2]) === JSON.stringify(mp.before[2]) && mp.before[2][0] === 380, JSON.stringify([mp.before, paid.items]));
             equal('el pago sube a la nube', await idle(), 'ok');
+        }
+
+        console.log('\nIngreso: el concepto dice un mes y el pago iria a otro (casa 25 de Delco II): no se registra hasta elegir');
+        {
+            // Sin regla de mora (como Delco II): Ana debe dos cuotas de prueba; un pago "Cuota de <la nueva>" iria a la vieja
+            await oikos(`(() => {
+                window.__md = { alert: window.alert, confirm: window.confirm, alerts: [] };
+                window.alert = (m) => { window.__md.alerts.push(String(m)); }; window.confirm = () => true;
+                const now = new Date();
+                const pk = (back) => { const d = new Date(now.getFullYear(), now.getMonth() - back, 1); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'); };
+                const txs = Store.get('transactions');
+                [8, 7].forEach((back) => txs.push({ id: 'md-' + pk(back), date: pk(back) + '-01T18:00:00.000Z', type: 'charge', kind: 'fee', period: pk(back), amount: 350, manual: true, concept: 'Cuota de prueba', resiId: 'u-ana' }));
+                // Las dos cuotas mas antiguas que debe quedan pendientes; todo lo demas se paga con un pago dirigido (allocTo)
+                const today = localDayKey(new Date());
+                const own = txs.filter((t) => t.resiId === 'u-ana');
+                const items = SisdelPago.pendingItems(SisdelMora.stateOf('u-ana', own, Store.get('settings'), today), own, SisdelMora);
+                const fees = items.filter((x) => x.kind === 'fee' && x.period && x.capital > 0);
+                const keep = fees.slice(0, 2).map((x) => x.id);
+                const rest = items.filter((x) => !keep.includes(x.id));
+                const restCents = rest.reduce((a, x) => a + x.capital + x.mora, 0);
+                if (restCents > 0) {
+                    const d = SisdelPago.direct(items, rest.map((x) => x.id), restCents, {});
+                    txs.push({ id: 'md-saldo', date: new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1, 12).toISOString(), created_at: new Date().toISOString(), type: 'income', amount: restCents / 100, alloc: d.alloc, allocTo: d.allocTo, concept: 'Pago de prueba', resiId: 'u-ana', docNum: 'MD-SALDO' });
+                }
+                Store.set('transactions', txs);
+                window.__md.ids = keep;
+                window.__md.newer = SisdelRecibo.monthsLabel([fees[1].period]);
+                const st = SisdelMora.stateOf('u-ana', Store.get('transactions').filter((t) => t.resiId === 'u-ana'), Store.get('settings'), today);
+                window.__md.before = keep.map((id) => Math.round(((st.items.find((x) => x.id === id) || {}).capital || 0) * 100));
+            })()`);
+            equal('las cuotas de prueba se guardan', await idle(), 'ok');
+            const md = await oikos(`(async () => {
+                navigate('accounting'); openModal('modal-income'); pickResident('inc-resident', 'u-ana');
+                document.getElementById('inc-concept-type').value = 'custom'; handleIncomeConceptChange();
+                document.getElementById('inc-concept-custom').value = 'Cuota de ' + window.__md.newer;
+                document.getElementById('inc-amount').value = (window.__md.before[1] / 100).toFixed(2); renderIncomeBalance();
+                const box = document.getElementById('inc-apply-choice');
+                const out = { choice: box.classList.contains('hidden') ? '' : box.textContent.replace(/\\s+/g, ' ').trim(), named: !!document.getElementById('inc-apply-named'), oldest: !!document.getElementById('inc-apply-oldest') };
+                // Registrar sin elegir: no se registra
+                const before = Store.get('transactions').length;
+                document.getElementById('inc-receipt-num').value = '99118844'; checkIncomeDoc();
+                handleTransactionSubmit({ preventDefault() {} }, 'income');
+                for (let i = 0; i < 400 && incDocCloudBusy; i++) await new Promise((r) => setTimeout(r, 25));
+                out.blocked = Store.get('transactions').length === before;
+                out.alert = window.__md.alerts.slice(-1)[0] || '';
+                // "Aplicar a <el mes nuevo>": se marca ese mes y el recuadro se va; el concepto sigue siendo el que se escribio
+                document.getElementById('inc-apply-named').click();
+                out.after = { months: incMonths.months.slice(), choice: document.getElementById('inc-apply-choice').classList.contains('hidden'), concept: document.getElementById('inc-concept-custom').value, amount: document.getElementById('inc-amount').value, applied: document.getElementById('inc-bal-applied').textContent };
+                handleTransactionSubmit({ preventDefault() {} }, 'income');
+                for (let i = 0; i < 400 && incDocCloudBusy; i++) await new Promise((r) => setTimeout(r, 25));
+                const txs = Store.get('transactions');
+                const tx = txs.find((t) => t.type === 'income' && t.docNum === '99118844');
+                const st = SisdelMora.stateOf('u-ana', txs.filter((t) => t.resiId === 'u-ana'), Store.get('settings'), localDayKey(new Date()));
+                out.tx = tx && { id: tx.id, concept: tx.concept, alloc: tx.alloc, allocTo: tx.allocTo };
+                out.items = window.__md.ids.map((id) => Math.round(((st.items.find((x) => x.id === id) || {}).capital || 0) * 100));
+                out.before = window.__md.before.slice();
+                try { closeModal('modal-voucher-options'); } catch (e) { /* sin comprobante */ }
+                return out;
+            })()`);
+            record('el recuadro ambar dice lo que nombra el concepto, a que se aplicaria y ofrece las dos opciones', /El concepto dice «Cuota de .+», pero el pago se aplicaría a: .+\.\s*¿A qué se aplica este pago\?/.test(md.choice) && md.named && md.oldest, JSON.stringify(md));
+            record('sin elegir, Registrar no guarda nada y lo explica', md.blocked && /Este pago todavía no se registró: el concepto dice/.test(md.alert), md.alert);
+            record('"Aplicar a <el mes>" marca ese mes, quita el recuadro y deja el concepto escrito', md.after.months.length === 1 && md.after.choice && md.after.concept.startsWith('Cuota de ') && Math.round(Number(md.after.amount) * 100) === md.before[1], JSON.stringify(md.after));
+            record('el pago se guarda dirigido a ese mes y la cuota mas antigua sigue debiendose', !!md.tx && JSON.stringify(md.tx.allocTo) === JSON.stringify(md.after.months) && md.items[0] === md.before[0] && md.items[0] > 0 && md.items[1] === 0, JSON.stringify([md.tx, md.before, md.items]));
+            equal('el pago sube a la nube', await idle(), 'ok');
+            // Corregir a que se aplico (privilegio de gerente): el pago de la cuota nueva pasa a la vieja, con motivo y rastro
+            const fx = await oikos(`(async () => {
+                const id = ${JSON.stringify(md.tx ? md.tx.id : '')};
+                openTxDetail(id);
+                const btn = document.querySelector('#tx-detail-footer .tx-apply-fix');
+                const out = { button: !!btn };
+                if (btn) btn.click();
+                out.open = !document.getElementById('modal-apply-fix').classList.contains('hidden-section');
+                out.now = document.getElementById('afx-head').textContent.replace(/\\s+/g, ' ');
+                out.marked = afx.marked.slice();
+                // Marcar la vieja y quitar la nueva
+                const idx = (pid) => afx.chips.findIndex((c) => c.ids && c.ids.length === 1 && c.ids[0] === pid);
+                afxPick(idx(window.__md.ids[1])); afxPick(idx(window.__md.ids[0]));
+                out.saveOff = document.getElementById('afx-save').disabled;
+                document.getElementById('afx-reason').value = 'Prueba: era la cuota anterior'; paintApplyFix();
+                out.preview = document.getElementById('afx-preview').textContent;
+                out.saveOn = !document.getElementById('afx-save').disabled;
+                afxConfirm();
+                const txs = Store.get('transactions');
+                const tx = txs.find((t) => String(t.id) === id);
+                const st = SisdelMora.stateOf('u-ana', txs.filter((t) => t.resiId === 'u-ana'), Store.get('settings'), localDayKey(new Date()));
+                out.tx = tx && { allocTo: tx.allocTo, fix: (tx.allocFix || []).map((f) => [f.byName, f.reason, f.before && f.before.allocTo]) };
+                out.items = window.__md.ids.map((pid) => Math.round(((st.items.find((x) => x.id === pid) || {}).capital || 0) * 100));
+                openTxDetail(id);
+                out.detail = (document.querySelector('.tx-alloc-fix') || {}).textContent || '';
+                closeModal('modal-tx-detail');
+                window.alert = window.__md.alert; window.confirm = window.__md.confirm;
+                return out;
+            })()`);
+            record('el detalle del pago trae "Corregir a que se aplico" y abre la ventana con lo que hoy cubre y lo marcado', fx.button && fx.open && /Hoy está aplicado a: Cuota de mantenimiento/.test(fx.now) && fx.marked.length === 1, JSON.stringify(fx));
+            record('sin motivo no se guarda; con motivo se ve como quedaria', fx.saveOff && fx.saveOn && /^Con la corrección se aplicará a: .+/.test(fx.preview), JSON.stringify(fx));
+            record('al guardar: el pago va a la cuota vieja, la nueva vuelve a deberse y queda el rastro con el motivo', !!fx.tx && fx.tx.allocTo.length === 1 && fx.tx.allocTo[0] !== (md.tx && md.tx.allocTo && md.tx.allocTo[0]) && fx.items[0] === Math.max(0, md.before[0] - md.before[1]) && fx.items[1] > 0 && fx.items[1] < md.before[1] && fx.tx.fix.length === 1 && fx.tx.fix[0][1] === 'Prueba: era la cuota anterior' && /Aplicación corregida el .+: Prueba: era la cuota anterior/.test(fx.detail), JSON.stringify(fx));
+            equal('la correccion sube a la nube', await idle(), 'ok');
+            const cloudFix = md.tx ? await waitFor('la correccion esta en la nube', async () => { const d = await txRef(md.tx.id).get(); return d.exists && Array.isArray(d.data().allocFix) ? d.data() : null; }, 20000) : null;
+            record('en la nube: el reparto se reemplazo entero (sin mezclar con el anterior) y el rastro dice quien', !!cloudFix && JSON.stringify(cloudFix.allocTo) === JSON.stringify(fx.tx && fx.tx.allocTo) && Math.round(Object.values(cloudFix.alloc || {}).reduce((a, v) => a + v, 0) * 100) === md.before[1] && cloudFix.allocFix.length === 1 && typeof cloudFix.allocFix[0].by === 'string' && cloudFix.allocFix[0].by.length > 0, JSON.stringify(cloudFix && { alloc: cloudFix.alloc, allocTo: cloudFix.allocTo }));
+            // El aviso del tablero: un pago "viejo" (registrado sin dirigir) cuyo concepto dice un mes que no cubrio
+            const al = await oikos(`(async () => {
+                window.alert = () => {}; window.confirm = () => true;
+                const txs = Store.get('transactions');
+                const now = new Date();
+                const old = new Date(now.getFullYear(), now.getMonth() - 10, 1);
+                const oldPeriod = old.getFullYear() + '-' + String(old.getMonth() + 1).padStart(2, '0');
+                txs.push({ id: 'md-cuota-vieja', date: oldPeriod + '-01T18:00:00.000Z', type: 'charge', kind: 'fee', period: oldPeriod, amount: 100, manual: true, concept: 'Cuota de prueba', resiId: 'u-ana' });
+                const fees = SisdelPago.pendingItems(SisdelMora.stateOf('u-ana', txs.filter((t) => t.resiId === 'u-ana'), Store.get('settings'), localDayKey(now)), txs.filter((t) => t.resiId === 'u-ana'), SisdelMora).filter((x) => x.kind === 'fee' && x.period && x.capital > 0);
+                const out = { fees: fees.length };
+                if (fees.length < 2) return out;
+                const id = 'md-viejo-' + Date.now();
+                txs.push({ id, date: new Date(now.getTime() - 3600000).toISOString(), created_at: new Date().toISOString(), type: 'income', amount: fees[0].capital / 100, concept: 'Cuota de ' + SisdelRecibo.monthsLabel([fees[1].period]), resiId: 'u-ana', docNum: 'MD-VIEJO', receiptNum: 'MV0001' });
+                Store.set('transactions', txs);
+                navigate('dashboard'); renderDashboard();
+                const box = document.getElementById('dash-aplicados');
+                out.shown = !box.classList.contains('hidden');
+                out.title = document.getElementById('dash-aplicados-title').textContent;
+                openAppliedAudit();
+                out.rows = [...document.querySelectorAll('#apl-rows tr')].map((tr) => tr.textContent.replace(/\\s+/g, ' ').trim()).filter((t) => t.includes('MV0001'));
+                out.fix = !!document.querySelector('#apl-rows button.apl-fix[data-id="' + id + '"]');
+                closeModal('modal-aplicados');
+                deleteTransaction(id, { reason: 'Prueba del aviso', quiet: true });
+                renderDashboard();
+                out.after = appliedAuditNow().some((x) => x.id === id);
+                window.alert = window.__md.alert; window.confirm = window.__md.confirm;
+                return out;
+            })()`);
+            record('el tablero avisa de un pago aplicado a otra cosa que su concepto y la lista lo trae con Corregir; anulado, deja de salir', al.fees >= 2 && al.shown && /se aplic(ó|aron) a otra cosa que la que dice su concepto/.test(al.title) && al.rows.length === 1 && al.fix && !al.after, JSON.stringify(al));
+            equal('el pago de prueba y su anulacion suben a la nube', await idle(), 'ok');
         }
 
         console.log('\nIngreso: un cargo (marbete) se marca solo y el pago se aplica a ese cargo, no a la cuota mas antigua');
@@ -3300,9 +3432,9 @@ async function run() {
                 navigate('accounting'); openModal('modal-income'); pickResident('inc-resident', 'u-ana');
                 const snap = () => ({
                     amount: document.getElementById('inc-amount').value, type: document.getElementById('inc-concept-type').value,
-                    picked: incMonths.picked.slice(), count: incMonths.count, manual: incAlloc.manual, alloc: incAllocValues(),
+                    picked: incMonths.picked.slice(), count: incMonths.months.length, to: (incPayDirect(Math.round((parseFloat(document.getElementById('inc-amount').value) || 0) * 100)) || {}).allocTo || null, alloc: incAllocValues(),
                     note: document.getElementById('inc-months-note').textContent.replace(/\s+/g, ' ').trim(),
-                    applied: document.getElementById('inc-bal-applied').textContent, warn: document.getElementById('inc-bal-mismatch').textContent
+                    applied: document.getElementById('inc-bal-applied').textContent, warn: document.getElementById('inc-apply-choice').textContent.replace(/\\s+/g, ' ').trim()
                 });
                 const out = {
                     cargoChips: [...document.querySelectorAll('.inc-month.inc-cargo')].map((el) => el.dataset.pick),
@@ -3332,8 +3464,8 @@ async function run() {
             record('elegir el concepto "Pago de marbetes" marca un marbete que debe, con su monto, y el concepto queda elegido', cg.auto.picked.length === 1 && cg.auto.count === 0 && cg.autoItem.concept === 'Pago de marbetes' && Math.round(Number(cg.auto.amount) * 100) === cg.autoItem.capital && cg.auto.type === 'Pago de marbetes' && /^Marcado: 1 cargo/.test(cg.auto.note), JSON.stringify([cg.auto, cg.autoItem]));
             record('y la vista previa dice que se aplica al marbete, sin aviso', /Pago de marbetes/.test(cg.auto.applied) && !/cuota/i.test(cg.auto.applied) && cg.auto.warn === '', JSON.stringify([cg.auto.applied, cg.auto.warn]));
             record('"Quitar marcas" deja el monto vacio y quita el concepto puesto', cg.cleared.picked.length === 0 && cg.cleared.amount === '' && cg.cleared.type !== 'Pago de marbetes', JSON.stringify(cg.cleared));
-            record('con el concepto "Pago de marbetes" y un monto escrito a mano, el Ingreso avisa que el pago no iria al marbete', /^ATENCIÓN: el concepto dice «Pago de marbetes», pero este pago se aplicará a .+ tóquelo en Meses pendientes/.test(cg.warned.warn), cg.warned.warn);
-            record('marcar el marbete de prueba: Q61 dirigidos al concepto extra, sin meses', cg.chipOn === 'true' && cg.marb.amount === '61.00' && JSON.stringify(cg.marb.picked) === '["cg-marb"]' && cg.marb.count === 0 && cg.marb.manual === true && cg.marb.alloc.extra === 61 && cg.marb.type === 'Pago de marbetes', JSON.stringify(cg.marb));
+            record('con el concepto "Pago de marbetes" y un monto escrito a mano, el Ingreso no lo registra sin elegir: ofrece aplicarlo a los marbetes', /^El concepto dice «Pago de marbetes», pero el pago se aplicaría a: .+Aplicar a .*marbetes/.test(cg.warned.warn), cg.warned.warn);
+            record('marcar el marbete de prueba: Q61 dirigidos al concepto extra, sin meses', cg.chipOn === 'true' && cg.marb.amount === '61.00' && JSON.stringify(cg.marb.picked) === '["cg-marb"]' && cg.marb.count === 0 && JSON.stringify(cg.marb.to) === '["cg-marb"]' && cg.marb.alloc.extra === 61 && cg.marb.type === 'Pago de marbetes', JSON.stringify(cg.marb));
             // El pago de verdad
             await oikos(`(async () => {
                 document.getElementById('inc-receipt-num').value = '99118833'; checkIncomeDoc();

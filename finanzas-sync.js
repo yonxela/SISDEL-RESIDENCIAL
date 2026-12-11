@@ -324,6 +324,8 @@ const SisdelFinanzas = (() => {
     const RESIDENT_DELETE_KEYS = ['deleted', 'deleted_at', 'restored_at'];
     // Quien anulo (deleted_by, deleted_by_name: la sesion, desde el 2026-12-04) viaja con la anulacion; las reglas exigen que sea el mismo usuario
     const MOVEMENT_ANNUL_KEYS = ['deleted', 'deleted_at', 'deleted_reason', 'deleted_by', 'deleted_by_name', 'restored_at', 'updated_at'];
+    // Lo que cambia al corregir a que se aplico un pago (finanzas.pagos_aplicar)
+    const MOVEMENT_FIX_KEYS = ['alloc', 'allocTo', 'allocFix', 'updated_at'];
     // "Deshacer" solo alcanza lo hecho hace poco (igual que firestore.rules): la pila de deshacer vive en la memoria de la pagina
     const UNDO_WINDOW_MS = 2 * 60 * 60 * 1000;
     // Un pago sin el privilegio de cambiar su fecha (finanzas.pagos_fecha) lleva la de su registro (created_at), con este
@@ -454,6 +456,9 @@ const SisdelFinanzas = (() => {
             }
             if (prev.deleted === true && next.deleted !== true) return recent(prev.updated_at) ? [['finanzas.deshacer']] : [[]];
         }
+        // Corregir a que se aplico un pago (2026-12-11): solo su reparto y el rastro allocFix, con el privilegio de gerente
+        if (prev.type === 'income' && prev.deleted !== true && prev.saldoAjuste !== true && prev.openingCredit !== true
+            && keys.includes('allocFix') && keys.every((k) => MOVEMENT_FIX_KEYS.includes(k))) return [['finanzas.pagos_aplicar']];
         return [[]];
     }
 
@@ -738,9 +743,11 @@ const SisdelFinanzas = (() => {
                 const data = prev ? changedData(item, prev) : plain(item);
                 // El sello del servidor nunca sale de aqui (una copia vieja podia traerlo pegado al movimiento)
                 delete data[SERVER_STAMP];
-                return { id, item, data };
+                return { id, item, data, prev };
             });
-            await commitInChunks(payloads.map(({ id, data }) => (b) => b.set(ref.transactions().doc(id), data, { merge: true })));
+            // Un reparto corregido (alloc) se REEMPLAZA entero: con merge, Firestore mezclaria el mapa nuevo con el viejo y el
+            // reparto dejaria de sumar el pago (mergeFields reemplaza cada campo que se sube y no toca los demas)
+            await commitInChunks(payloads.map(({ id, data, prev }) => (b) => b.set(ref.transactions().doc(id), data, prev && data.alloc !== undefined ? { mergeFields: Object.keys(data) } : { merge: true })));
             // El espejo queda como quedo la nube. Si es igual a lo que tiene OIKOS se guarda EL MISMO registro:
             // asi la comparacion siguiente lo reconoce sin recorrerlo.
             const mirrored = payloads.map(({ id, item, data }) => {

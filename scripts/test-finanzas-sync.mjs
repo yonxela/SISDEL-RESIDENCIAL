@@ -216,6 +216,17 @@ equal('una clave desconocida se trata como configuracion general', ok(F.settings
 equal('la primera configuracion de un condominio no pide nada', F.settingsNeeds(settingsNow, null), []);
 equal('claves cambiadas: ignora undefined frente a null', F.changedKeys({ a: undefined, b: 1 }, { a: null, b: 1 }), []);
 
+// Corregir a que se aplico un pago (2026-12-11): solo el reparto y el rastro, con el privilegio de gerente finanzas.pagos_aplicar
+{
+    const fixEntry = { at: T2, by: 'u-ana', byName: 'Ana', reason: 'El vecino pago noviembre', before: { alloc: null, allocTo: null }, after: { alloc: { fee: 350 }, allocTo: ['c1'] } };
+    const fixed = { ...income, alloc: { fee: income.amount }, allocTo: ['c1'], allocFix: [fixEntry], updated_at: T2 };
+    equal('corregir a que se aplico un pago pide "Corregir a que se aplico un pago" (ni anular pagos ni deshacer)', [ok(F.movementNeeds(fixed, income), 'finanzas.pagos_aplicar'), ok(F.movementNeeds(fixed, income), 'finanzas.pagos_anular', 'finanzas.deshacer', 'finanzas.pagos_registrar')], [true, false]);
+    equal('cambiar el reparto sin dejar el rastro (allocFix) o junto con el monto no se permite a nadie', [ok(F.movementNeeds({ ...income, alloc: { fee: income.amount }, allocTo: ['c1'], updated_at: T2 }, income), 'finanzas.pagos_aplicar'), ok(F.movementNeeds({ ...fixed, amount: income.amount + 1 }, income), 'finanzas.pagos_aplicar')], [false, false]);
+    equal('un pago anulado no se corrige', ok(F.movementNeeds({ ...fixed, deleted: true }, { ...income, deleted: true }), 'finanzas.pagos_aplicar'), false);
+    const sync = require('node:fs').readFileSync(new URL('../finanzas-sync.js', import.meta.url), 'utf8');
+    equal('el reparto corregido se sube REEMPLAZANDO el campo (mergeFields), no mezclado con el de antes', /prev && data\.alloc !== undefined \? \{ mergeFields: Object\.keys\(data\) \} : \{ merge: true \}/.test(sync), true);
+}
+
 console.log(`\nResultado: ${passed} correctas, ${failures.length} fallas`);
 if (failures.length) failures.forEach((f) => console.log(`  - ${f}`));
 process.exit(failures.length ? 1 : 0);

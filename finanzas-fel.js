@@ -8,7 +8,8 @@
    - escucha la configuracion publica del emisor (condominios/{c}/fel_config/emisor): si hay conexion, ambiente y tipos,
    - lee un documento ya emitido (condominios/{c}/facturas/{id}; reglas: facturas.ver) y los receptores de los documentos
      anteriores de un residente (para ofrecer el NIT o el DPI con que ya se le emitio),
-   - llama a felIssue y felLookupNit,
+   - llama a felIssue y felLookupNit, y a felCancel (anular ante la SAT, 2026-12-11: solo con "Anular facturas y recibos"; lo
+     vuelve a pedir el servidor),
    - arma el PDF con el formato propio (factura-pdf.js) y, si no se puede, usa el que devolvio Digifact.
    Que lineas lleva el recibo de cada pago lo calcula finanzas/sisdel-recibo.js.
    Requiere firebase-client.js y factura-pdf.js.
@@ -41,6 +42,8 @@ const SisdelFinanzasFel = (() => {
         // Ver y reimprimir un documento ya certificado pide "Ver facturas y recibos" (las reglas); emitir, ademas "Emitir" (lo
         // vuelve a pedir el servidor). Sin opts.canIssue, se emite como antes (el puente solo se abria con el privilegio de emitir)
         const canIssue = opts.canIssue !== false;
+        // Anular ante la SAT (2026-12-11: desde el pago, sin ir a Facturar) pide "Anular facturas y recibos"; el servidor lo exige
+        const canCancel = opts.canCancel === true;
         const condoRef = fb.db.collection('condominios').doc(condoId);
         const state = { config: null, ready: false, error: null };
         const listeners = new Set();
@@ -121,6 +124,9 @@ const SisdelFinanzasFel = (() => {
             get,
             docsOf,
             issue: (input) => call('felIssue', input),
+            canCancel: () => canCancel,
+            // Anula ante la SAT un documento certificado (id = su requestId). Responde { ok } o { ok: false, message }
+            cancel: (id, reason) => call('felCancel', { id: String(id), reason: String(reason || '') }),
             lookupNit: (nit) => call('felLookupNit', { nit }),
             pdfBlob,
             logo: loadLogo,   // el logo del emisor ({ data, width, height } o null), para la vista previa del documento

@@ -112,7 +112,7 @@
             .fin-actions { flex-shrink: 0; gap: 0.35rem; }
             .sync-pill[data-state="ok"] #syncText { display: none; }
             .sync-pill[data-state="ok"] { padding: 0.45rem; }
-            #btnBack { padding: 0.45rem 0.6rem; }
+            #btnBack, #btnFacturar { padding: 0.45rem 0.6rem; }
         }
     </style>
 </head>
@@ -135,6 +135,17 @@
             <span class="sync-pill" id="syncPill" data-state="loading" title="Estado de la copia en la nube">
                 <span class="sync-dot"></span><span id="syncText">Cargando</span>
             </span>
+            <!-- Acceso a Facturar (2026-12-11): quien entra directo a Finanzas no tenia como llegar a facturar.html. Solo con
+                 "Ver facturas y recibos" y con la conexion a Digifact cargada (se muestra desde el script de abajo) -->
+            <button class="btn btn-ghost btn-sm" id="btnFacturar" style="display:none;" title="Facturar: emitir, ver y anular documentos de la SAT" aria-label="Facturar">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+                    <polyline points="14 2 14 8 20 8" />
+                    <line x1="8" y1="13" x2="16" y2="13" />
+                    <line x1="8" y1="17" x2="13" y2="17" />
+                </svg>
+                <span class="label-wide">Facturar</span>
+            </button>
             <button class="btn btn-ghost btn-sm" id="btnBack" title="Volver al panel de administración">
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                     <line x1="19" y1="12" x2="5" y2="12" />
@@ -256,7 +267,7 @@
     <script src="finanzas-chats.js?v=20261210a"></script>
     <!-- El documento de la SAT (FEL con Digifact) desde un pago: el puente y el PDF propio (la misma version que en facturar.html) -->
     <script src="factura-pdf.js?v=20261204c"></script>
-    <script src="finanzas-fel.js?v=20261209a"></script>
+    <script src="finanzas-fel.js?v=20261211a"></script>
     <script src="avisos-push.js?v=20261130b"></script>
     <!-- SISDEL: las alertas de panico y su sirena tambien en OIKOS (pedido del usuario el 2026-11-24), como en Control Garita y el panel -->
     <script src="rondas-core.js?v=20261125a"></script>
@@ -642,10 +653,16 @@
             // de un pago ya registrado. Desde el 2026-12-09 (reimprimir el ultimo recibo SAT) se abre con "Ver facturas y recibos"
             // (o el Master): ver, descargar, imprimir y mandar un documento ya certificado; emitir pide ademas "Emitir facturas y
             // recibos" (canIssue; lo vuelve a pedir el servidor). Sin ninguno de los dos, OIKOS no muestra nada de esto.
+            // Desde el 2026-12-11 (La Perla anulo un pago y su recibo siguio vigente ante la SAT: "no encuentro la opcion de
+            // facturar") tambien anula el documento ante la SAT, al anular el pago o desde su detalle (canCancel).
             window.sisdelFel = null;
             if ((session.role === 'master' || SISDEL.can('facturas.ver')) && typeof SisdelFinanzasFel !== 'undefined') {
                 try {
-                    window.sisdelFel = SisdelFinanzasFel.start(condoId, { isMaster: session.role === 'master', canIssue: session.role === 'master' || SISDEL.can('facturas.emitir') });
+                    window.sisdelFel = SisdelFinanzasFel.start(condoId, {
+                        isMaster: session.role === 'master', canIssue: session.role === 'master' || SISDEL.can('facturas.emitir'),
+                        // Anular ante la SAT desde el pago (2026-12-11): "Anular facturas y recibos" (lo vuelve a pedir el servidor)
+                        canCancel: session.role === 'master' || SISDEL.can('facturas.anular')
+                    });
                 } catch (error) {
                     console.error('Sistema Financiero: no se pudo abrir la facturación electrónica', error);
                 }
@@ -1177,6 +1194,21 @@
             const backTo = SISDEL.homePage();
             if (backTo === 'finanzas.html') document.getElementById('btnBack').style.display = 'none'; // su unico panel: sale con "Cerrar sesion" de OIKOS
             document.getElementById('btnBack').addEventListener('click', () => leave(() => { window.location.href = backTo; }));
+
+            // Acceso a Facturar (2026-12-11; pedido tras una consulta de La Perla: "no encuentro la opcion de facturar"). El panel de
+            // administracion ya traia el boton; quien entra directo a Finanzas (un contador, un cajero) no tenia como llegar. Solo
+            // con "Ver facturas y recibos" (la pagina lo vuelve a pedir) y con la conexion a Digifact cargada. Sale como "Volver al
+            // panel": espera a que se guarde todo.
+            const btnFacturar = document.getElementById('btnFacturar');
+            if (window.sisdelFel && SISDEL.otherPanels('finanzas.html').some((p) => p.page === 'facturar.html')) {
+                const paintFacturar = () => {
+                    const config = window.sisdelFel.state.config;
+                    btnFacturar.style.display = config && config.configured ? '' : 'none';
+                };
+                window.sisdelFel.onChange(paintFacturar);
+                paintFacturar();
+                btnFacturar.addEventListener('click', () => leave(() => { window.location.href = 'facturar.html'; }));
+            }
 
             // "Cerrar sesión" dentro de OIKOS: OIKOS ya borro el sessionStorage (que comparte
             // con esta pagina, incluida la sesion de SISDEL), asi que se cierra la sesion completa.

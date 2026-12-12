@@ -3072,6 +3072,19 @@
                     <p class="text-xs font-bold uppercase text-slate-500 dark:text-slate-400 mb-2">Qué cambia al anularlo</p>
                     <ul id="annul-effects" class="space-y-2 text-sm text-slate-700 dark:text-slate-200"></ul>
                 </div>
+                <!-- SISDEL (2026-12-11, tras una consulta de La Perla: se anulo un pago y su recibo siguio vigente ante la SAT): si el
+                     pago tiene un documento certificado se ofrece anularlo ante la SAT en el mismo paso, con el mismo motivo
+                     (annulFelLoad). Solo a quien tiene "Anular facturas y recibos"; a los demas se les avisa que sigue vigente. -->
+                <div id="annul-fel" class="hidden rounded-xl border border-rose-200 dark:border-rose-800 bg-rose-50 dark:bg-rose-900/20 p-4">
+                    <p class="text-xs font-bold uppercase text-rose-700 dark:text-rose-300 mb-1.5"><i class="fas fa-file-invoice mr-1"></i>Documento de la SAT</p>
+                    <p id="annul-fel-text" class="text-sm text-slate-700 dark:text-slate-200"></p>
+                    <label id="annul-fel-opt" class="hidden mt-2.5 flex items-start gap-2.5 text-sm font-semibold text-slate-800 dark:text-slate-100 cursor-pointer">
+                        <input type="checkbox" id="annul-fel-check" onchange="annulFelToggle()" class="mt-0.5 w-4 h-4 shrink-0 accent-rose-600">
+                        <span id="annul-fel-label"></span>
+                    </label>
+                    <p id="annul-fel-hint" class="hidden text-xs text-slate-500 dark:text-slate-400 mt-1.5"></p>
+                    <p id="annul-fel-msg" class="hidden text-sm font-semibold text-rose-600 dark:text-rose-400 mt-2"></p>
+                </div>
                 <div>
                     <label class="block text-xs font-bold uppercase text-slate-500 dark:text-slate-400 mb-1" for="annul-reason">Motivo de la anulación <span class="text-rose-500">*</span></label>
                     <div id="annul-chips" class="flex flex-wrap gap-1.5 mb-2"></div>
@@ -3082,6 +3095,35 @@
                 <div class="flex flex-wrap justify-end gap-2 pt-1">
                     <button type="button" id="annul-back" onclick="annulBack()" class="px-4 py-2 rounded-lg text-sm font-semibold bg-slate-100 dark:bg-slate-700 text-slate-700 dark:text-white"><i class="fas fa-arrow-left mr-1"></i><span id="annul-back-label">Volver</span></button>
                     <button type="button" id="annul-confirm" onclick="annulConfirm()" disabled class="px-4 py-2 rounded-lg text-sm font-bold bg-rose-600 hover:bg-rose-700 text-white disabled:opacity-50 disabled:cursor-not-allowed"><i class="fas fa-ban mr-1.5"></i><span id="annul-confirm-label">Anular</span></button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- SISDEL (2026-12-11): anular ante la SAT el documento de un pago YA anulado, sin ir a Facturar (el aviso rojo del detalle del
+         pago y la ventana del documento traen el boton "Anular recibo SAT"). Anular lo hace el servidor (felCancel, privilegio
+         "Anular facturas y recibos") por el puente window.parent.sisdelFel. Sin <form>: closeModal reinicia los formularios. -->
+    <div id="modal-fel-cancel" class="fixed inset-0 z-[90] flex items-center justify-center glass-overlay hidden-section opacity-0 p-3" onclick="if(event.target===this){closeModal('modal-fel-cancel')}">
+        <div class="bg-white dark:bg-slate-800 rounded-2xl shadow-2xl w-full max-w-lg max-h-[92vh] overflow-y-auto border-t-4 border-rose-500">
+            <div class="px-6 py-4 border-b border-slate-200 dark:border-slate-700 flex items-start gap-3">
+                <div class="min-w-0">
+                    <h3 class="text-lg font-bold text-slate-800 dark:text-white"><i class="fas fa-ban text-rose-500 mr-2"></i><span id="fel-cancel-title">Anular recibo SAT</span></h3>
+                    <p id="fel-cancel-subtitle" class="text-xs text-slate-500 dark:text-slate-400 mt-0.5"></p>
+                </div>
+                <button type="button" onclick="closeModal('modal-fel-cancel')" class="ml-auto -mr-2 -mt-1 shrink-0 text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 p-2 rounded-lg transition" aria-label="Cerrar"><i class="fas fa-times sisdel-x-md"></i></button>
+            </div>
+            <div class="p-6 space-y-4">
+                <div id="fel-cancel-doc" class="rounded-xl border border-slate-200 dark:border-slate-700 p-4"></div>
+                <div>
+                    <label class="block text-xs font-bold uppercase text-slate-500 dark:text-slate-400 mb-1" for="fel-cancel-reason">Motivo de la anulación <span class="text-rose-500">*</span></label>
+                    <textarea id="fel-cancel-reason" rows="2" maxlength="200" oninput="felCancelInput()" placeholder="Explique por qué se anula el documento" class="w-full px-3 py-2 bg-slate-50 dark:bg-slate-700 dark:text-white border border-slate-200 dark:border-slate-600 rounded-lg outline-none text-sm focus:ring-2 focus:ring-rose-400"></textarea>
+                    <p id="fel-cancel-reason-msg" class="text-xs text-slate-500 dark:text-slate-400 mt-1">Al menos 5 letras. Se envía a la SAT con la anulación.</p>
+                </div>
+                <p class="text-xs text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-900/30 border border-amber-200 dark:border-amber-800 rounded-lg px-3 py-2"><i class="fas fa-triangle-exclamation mr-1"></i>Anular un documento ante la SAT no se deshace.</p>
+                <p id="fel-cancel-msg" class="hidden text-sm font-semibold text-rose-600 dark:text-rose-400"></p>
+                <div class="flex flex-wrap justify-end gap-2 pt-1">
+                    <button type="button" id="fel-cancel-back" onclick="closeModal('modal-fel-cancel')" class="px-4 py-2 rounded-lg text-sm font-semibold bg-slate-100 dark:bg-slate-700 text-slate-700 dark:text-white disabled:opacity-50">Cancelar</button>
+                    <button type="button" id="fel-cancel-confirm" onclick="felCancelConfirm()" disabled class="px-4 py-2 rounded-lg text-sm font-bold bg-rose-600 hover:bg-rose-700 text-white disabled:opacity-50 disabled:cursor-not-allowed"><i class="fas fa-ban mr-1.5"></i><span id="fel-cancel-confirm-label">Anular ante la SAT</span></button>
                 </div>
             </div>
         </div>
@@ -7198,6 +7240,7 @@
         }
         // Paso 2: la confirmacion de un movimiento (desde la busqueda, el detalle del movimiento o el estado de cuenta)
         function openAnnul(id) {
+            if (annulBusy) return;   // SISDEL: se esta anulando un documento ante la SAT
             const tx = (Store.getRaw('transactions') || []).find(t => t && String(t.id) === String(id));
             if (!tx || tx.deleted) return;
             const modal = document.getElementById('modal-annul');
@@ -7213,6 +7256,8 @@
             document.getElementById('annul-reason').value = '';
             document.getElementById('annul-back-label').textContent = annulFrom === 'search' ? 'Volver a la búsqueda' : 'Cancelar';
             document.getElementById('annul-confirm-label').textContent = kind.title.replace(/ \(.*\)$/, '');
+            document.getElementById('annul-confirm-label').dataset.base = kind.title.replace(/ \(.*\)$/, '');
+            annulFelLoad(tx);   // SISDEL: si el pago tiene un documento vigente ante la SAT, se ofrece anularlo en el mismo paso
             document.getElementById('annul-search-pane').classList.add('hidden');
             document.getElementById('annul-confirm-pane').classList.remove('hidden');
             annulReasonInput();
@@ -7220,6 +7265,7 @@
             document.getElementById('annul-card').scrollTop = 0;
         }
         function annulChip(btn) {
+            if (annulBusy) return;
             const el = document.getElementById('annul-reason');
             el.value = btn.textContent.trim();
             annulReasonInput();
@@ -7228,16 +7274,101 @@
         function annulReasonInput(strict) {
             const text = document.getElementById('annul-reason').value.trim();
             const ok = text.length >= 5;
-            document.getElementById('annul-confirm').disabled = !ok;
+            // SISDEL: tampoco mientras se revisa si el pago tiene documento de la SAT, ni mientras se anula ante la SAT
+            document.getElementById('annul-confirm').disabled = !ok || annulBusy || annulFelPending();
             const msg = document.getElementById('annul-reason-msg');
             msg.textContent = ok ? 'Queda guardado con el movimiento.' : 'Al menos 5 letras. Queda guardado con el movimiento.';
             msg.classList.toggle('text-rose-600', !ok && !!strict);
         }
         function annulBack() {
+            if (annulBusy) return;
             if (annulFrom === 'search') { annulShowSearch(); annulSearch(); return; }
             closeModal('modal-annul');
         }
-        function annulConfirm() {
+
+        // ── SISDEL (2026-12-11): el documento de la SAT del pago que se anula ────────────────────────────────────────────
+        // Pedido tras una consulta de La Perla: se anulo un pago y su recibo siguio vigente ante la SAT (para anularlo habia que ir
+        // a Facturar, a donde el cajero no tenia como llegar). Si el pago tiene un documento certificado, la ventana ofrece
+        // anularlo ante la SAT en el mismo paso y con el mismo motivo: PRIMERO el documento (felCancel, en el servidor) y despues
+        // el pago; si el documento no se anula, el pago tampoco se anula y se dice por que (se puede quitar la marca y anular solo el
+        // pago). Solo a quien tiene "Anular facturas y recibos" (felCanCancel); a los demas se les avisa que el documento sigue
+        // vigente. Un pago sin documento, o un condominio sin la conexion con Digifact, se anula como siempre (sin esperas).
+        var annulFel = null;      // { txId, pending, found, can, failed } del pago que se esta confirmando
+        var annulBusy = false;    // anulando ante la SAT: la ventana no se cierra ni se repite
+        var ANNUL_FEL_WAIT_MS = 8000;
+        function annulFelPending() { return !!(annulFel && annulFel.pending); }
+        function annulFelMessage(text) {
+            const el = document.getElementById('annul-fel-msg');
+            if (!el) return;
+            el.textContent = text || '';
+            el.classList.toggle('hidden', !text);
+        }
+        function annulFelLoad(tx) {
+            annulFel = null;
+            document.getElementById('annul-fel').classList.add('hidden');
+            annulFelMessage('');
+            if (!felReadable() || !felCash(tx)) return;
+            const mine = annulFel = { txId: String(tx.id), pending: true, found: null, can: felCanCancel(), failed: false };
+            const settle = (found, failed) => {
+                if (annulFel !== mine || !mine.pending) return;
+                mine.pending = false; mine.found = found; mine.failed = !!failed;
+                annulFelPaint();
+                annulReasonInput();
+            };
+            // Mientras llega la lectura el boton de anular espera (nadie anula sin ver la opcion); si no llega, se dice y se deja anular
+            setTimeout(() => settle(null, true), ANNUL_FEL_WAIT_MS);
+            felFind(tx.id).then((found) => settle(found, false)).catch((error) => { console.warn('fel: no se pudo revisar el documento del pago', error); settle(null, true); });
+        }
+        // Se anula tambien el documento: hay uno certificado, el usuario puede anularlo y dejo la marca
+        function annulFelWithDoc() {
+            const st = annulFel;
+            return !!(st && !st.pending && st.can && felCertified(st.found) && document.getElementById('annul-fel-check').checked);
+        }
+        function annulFelPaint() {
+            const st = annulFel;
+            const certified = !!st && felCertified(st.found);
+            const opt = document.getElementById('annul-fel-opt');
+            document.getElementById('annul-fel').classList.toggle('hidden', !(st && (certified || st.failed)));
+            opt.classList.add('hidden');
+            if (certified) {
+                document.getElementById('annul-fel-text').textContent = 'Este pago tiene un documento vigente ante la SAT: ' + felStatusText(st.found) + '.';
+                if (st.can) {
+                    opt.classList.remove('hidden');
+                    document.getElementById('annul-fel-check').checked = true;
+                    document.getElementById('annul-fel-label').textContent = 'Anular también este ' + felBtnDoc(st.found) + ' ante la SAT, con el mismo motivo.';
+                }
+            } else if (st && st.failed) {
+                document.getElementById('annul-fel-text').textContent = 'No se pudo revisar si este pago tiene un documento vigente ante la SAT. Si lo tiene, anúlelo después desde el detalle del pago.';
+            }
+            annulFelToggle();
+        }
+        // Lo que va a pasar con el documento, segun la marca: la nota de abajo y lo que dice el boton
+        function annulFelToggle() {
+            const st = annulFel;
+            const certified = !!st && felCertified(st.found);
+            const hint = document.getElementById('annul-fel-hint');
+            const withDoc = annulFelWithDoc();
+            let text = '';
+            if (certified && !st.can) text = 'Su usuario no puede anularlo ante la SAT: si anula el pago, el documento SIGUE VIGENTE. Avise a quien tenga «Anular facturas y recibos» para que lo anule desde el detalle del pago o en Facturar.';
+            else if (certified) text = withDoc
+                ? 'Primero se anula el documento ante la SAT y después el pago. Si el documento no se anula, el pago tampoco.'
+                : 'Sin la marca el documento SIGUE VIGENTE ante la SAT: después se anula desde el detalle del pago o en Facturar.';
+            hint.textContent = text;
+            hint.className = (text ? '' : 'hidden ') + 'text-xs mt-1.5 ' + (certified && !withDoc ? 'font-semibold text-rose-600 dark:text-rose-400' : 'text-slate-500 dark:text-slate-400');
+            const label = document.getElementById('annul-confirm-label');
+            if (label && label.dataset.base && !annulBusy) label.textContent = withDoc ? 'Anular pago y ' + felBtnDoc(st.found) : label.dataset.base;
+        }
+        function annulSetBusy(on) {
+            annulBusy = !!on;
+            ['annul-back', 'annul-fel-check', 'annul-reason'].forEach((id) => { const el = document.getElementById(id); if (el) el.disabled = annulBusy; });
+            if (annulBusy) {
+                document.getElementById('annul-confirm').disabled = true;
+                document.getElementById('annul-confirm-label').textContent = 'Anulando ante la SAT...';
+            } else { annulFelToggle(); annulReasonInput(); }
+        }
+        // Sin documento que anular no espera nada (corre de corrido, como siempre); con documento, espera a la SAT
+        async function annulConfirm() {
+            if (annulBusy || annulFelPending()) return;
             const id = document.getElementById('annul-id').value;
             const reason = document.getElementById('annul-reason').value.trim().replace(/\s+/g, ' ');
             if (reason.length < 5) { annulReasonInput(true); document.getElementById('annul-reason').focus(); return; }
@@ -7245,10 +7376,33 @@
             if (!tx || tx.deleted) { closeModal('modal-annul'); return; }
             const kind = annulKindOf(tx);
             const bank = annulBankPreview(tx);
-            if (!deleteTransaction(id, { reason, quiet: true })) return;   // sin el privilegio, finanzas-bloqueo.js ya aviso
+            // El documento de la SAT del pago: vigente (se queda asi) o anulado aqui mismo, antes que el pago
+            const fel = annulFel && annulFel.txId === String(id) && felCertified(annulFel.found) ? annulFel : null;
+            let sat = fel ? ` Su ${felStatusText(fel.found)} SIGUE VIGENTE ante la SAT.` : '';
+            if (fel && annulFelWithDoc()) {
+                annulFelMessage('');
+                annulSetBusy(true);
+                const result = await felCancelDoc(fel.found.doc, reason);
+                annulSetBusy(false);
+                felFind(id).catch(() => null);   // lo ultimo que se sabe del documento, para los avisos del detalle
+                if (!result.ok) {
+                    annulFelMessage('El documento NO se anuló ante la SAT, así que el pago tampoco se anuló. ' + result.message + ' Intente de nuevo o quite la marca para anular solo el pago.');
+                    return;
+                }
+                sat = ` Su ${felStatusText(fel.found)} también quedó anulado ante la SAT.`;
+                fel.found = null;   // ya no hay documento vigente
+            }
+            if (!deleteTransaction(id, { reason, quiet: true })) {   // sin el privilegio, finanzas-bloqueo.js ya aviso
+                const now = (Store.getRaw('transactions') || []).find(t => t && String(t.id) === String(id));
+                if (!(now && now.deleted)) {
+                    if (fel && !fel.found) { annulFelPaint(); showToast('El documento quedó anulado ante la SAT, pero el pago NO se pudo anular: revíselo.', 10000); }
+                    return;
+                }
+            }
             const done = `${kind.what.replace(/^./, c => c.toUpperCase())}${tx.receiptNum ? ' No. ' + tx.receiptNum : ''} por ${formatMoney(tx.amount)} quedó ${kind.fem ? 'anulada' : 'anulado'}.`
-                + (bank && bank.account ? ` ${tx.type === 'income' ? 'Se quitó de' : 'Se devolvió a'} la cuenta ${bank.account.bankName}${bank.account.accountNumber ? ' · ' + bank.account.accountNumber : ''}.` : '');
-            showToast(done);
+                + (bank && bank.account ? ` ${tx.type === 'income' ? 'Se quitó de' : 'Se devolvió a'} la cuenta ${bank.account.bankName}${bank.account.accountNumber ? ' · ' + bank.account.accountNumber : ''}.` : '')
+                + sat;
+            showToast(done, sat ? 8000 : 0);
             if (annulFrom === 'search') {
                 const box = document.getElementById('annul-done');
                 box.innerHTML = '<i class="fas fa-circle-check mr-1.5"></i>' + annulEsc(done);
@@ -15138,7 +15292,7 @@
         //   administrativos" (en los recibos no se nombra la mora) y lo que quedo a favor como anticipo. Se pueden corregir, pero el
         //   total del documento tiene que ser el del pago.
         // - Un pago, un documento: el identificador sale del pago (SisdelRecibo.requestId), asi que repetir no emite dos veces. Solo
-        //   si el documento se anulo (en Facturar) se emite otro.
+        //   si el documento se anulo (en Facturar, o desde el pago: felCancelDoc, 2026-12-11) se emite otro.
         // - Certificar lo hace el servidor (felIssue) por el puente window.parent.sisdelFel (finanzas-fel.js), que solo existe con el
         //   privilegio "Emitir facturas y recibos". Con var y function: openTxDetail y openVoucherOptions ya las usan.
         var felState = null;
@@ -15175,6 +15329,97 @@
             return { text, detail: '' };
         }
         function felCertified(found) { return !!(found && found.doc && found.doc.status === 'certified'); }
+        // ── SISDEL (2026-12-11): anular el documento ante la SAT sin ir a Facturar ──
+        // Pedido tras una consulta de La Perla (anularon un pago y su recibo siguio vigente ante la SAT: "no encuentro la opcion de
+        // facturar"). Anular lo hace el servidor (felCancel) por el puente; pide "Anular facturas y recibos" (canCancel), que el
+        // servidor vuelve a exigir. Se usa al anular un pago (annulConfirm) y en el aviso rojo de un pago ya anulado (openFelCancel).
+        function felCanCancel() { const api = felApi(); return !!(api && typeof api.canCancel === 'function' && api.canCancel() && typeof api.cancel === 'function'); }
+        function felNoCancelText() { return 'Su usuario no puede anularlo ante la SAT: lo anula quien tenga «Anular facturas y recibos».'; }
+        // { ok: true } | { ok: false, message } (el mensaje siempre termina en punto)
+        async function felCancelDoc(doc, reason) {
+            const api = felApi();
+            const dot = (text) => { const t = String(text || '').trim(); return /[.!?]$/.test(t) ? t : t + '.'; };
+            if (!api || !doc || !felCanCancel()) return { ok: false, message: felNoCancelText() };
+            try {
+                const result = await api.cancel(doc.id, reason);
+                if (result && result.ok) return { ok: true };
+                return { ok: false, message: dot((result && result.message) || 'Digifact no anuló el documento') };
+            } catch (error) {
+                console.warn('fel: no se pudo anular el documento', error);
+                // Sin respuesta (se corto la conexion) no se sabe si se anulo: se vuelve a leer el documento
+                try { const now = await api.get(doc.id); if (now && now.status === 'canceled') return { ok: true }; } catch (e) { /* queda el aviso */ }
+                return { ok: false, message: dot(felErrorText(error)) };
+            }
+        }
+        var felCancelState = null;   // { txId, tx, doc, busy } de la ventana #modal-fel-cancel
+        async function openFelCancel(txId) {
+            const tx = (Store.getRaw('transactions') || []).find(t => t && String(t.id) === String(txId));
+            if (!tx || !felReadable() || !felCash(tx) || (felCancelState && felCancelState.busy)) return;
+            if (!felCanCancel()) { showToast(felNoCancelText(), 6000); return; }
+            let found = null;
+            try { found = await felFind(tx.id); } catch (error) {
+                console.warn('fel: no se pudo leer el documento del pago', error);
+                showToast('No se pudo leer el documento de la SAT. Revise su conexión e intente de nuevo.', 6000);
+                return;
+            }
+            if (!felCertified(found)) { showToast('Este pago ya no tiene un documento vigente ante la SAT.', 5000); felRefreshEntries(tx.id); return; }
+            const doc = found.doc;
+            const r = tx.resiId ? (Store.get('residents') || []).find(x => String(x.id) === String(tx.resiId)) : null;
+            const buyer = doc.buyer || {};
+            const who = buyer.kind === 'CF' || !buyer.kind ? (buyer.name || 'Consumidor final') : (buyer.name || '') + ' · ' + (buyer.kind === 'CUI' ? 'DPI' : 'NIT') + ' ' + (buyer.taxId || '');
+            const cell = (label, value) => value ? `<div class="min-w-0"><p class="text-[11px] uppercase font-semibold text-slate-400">${label}</p><p class="text-sm font-semibold text-slate-800 dark:text-slate-100 break-words">${bankEsc(value)}</p></div>` : '';
+            felCancelState = { txId: tx.id, tx, doc, busy: false };
+            document.getElementById('fel-cancel-title').textContent = 'Anular ' + felBtnDoc(found);
+            document.getElementById('fel-cancel-subtitle').textContent = 'Pago No. ' + (tx.receiptNum || String(tx.id).slice(-6).toUpperCase()) + (r ? ' · ' + r.unit + ' - ' + r.name : '') + (tx.deleted ? ' · pago anulado' : '');
+            document.getElementById('fel-cancel-doc').innerHTML = `<div class="flex items-start justify-between gap-3 pb-3 mb-3 border-b border-slate-100 dark:border-slate-700">
+                    <div class="min-w-0"><p class="text-[11px] uppercase font-semibold text-slate-400">Vigente ante la SAT</p><p class="text-base font-bold text-slate-900 dark:text-white break-words">${bankEsc(felDocLabel(doc.docType) + (doc.number ? ' No. ' + doc.number : ''))}</p></div>
+                    <p class="shrink-0 text-xl font-black font-mono text-slate-800 dark:text-slate-100">${bankEsc(formatMoney(doc.total))}</p>
+                </div>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    ${cell('Receptor', who)}${cell('Emitido', felDocDate(doc).replace(/^ · /, ''))}${cell('Serie', doc.serial)}${cell('Autorización', doc.authNumber)}
+                </div>
+                ${doc.env && doc.env !== 'prod' ? '<p class="text-xs font-semibold text-amber-600 dark:text-amber-400 mt-3"><i class="fas fa-flask mr-1"></i>Documento de prueba: sin validez ante la SAT.</p>' : ''}`;
+            // El motivo con que se anulo el pago, si lo tiene: casi siempre es el mismo
+            const reason = tx.deleted && tx.deleted_reason && tx.deleted_reason !== 'Sin motivo' ? String(tx.deleted_reason) : '';
+            document.getElementById('fel-cancel-reason').value = reason;
+            felCancelMessage('');
+            felCancelBusy(false);
+            openModal('modal-fel-cancel');
+        }
+        function felCancelMessage(text) {
+            const el = document.getElementById('fel-cancel-msg');
+            el.textContent = text || '';
+            el.classList.toggle('hidden', !text);
+        }
+        function felCancelInput(strict) {
+            const st = felCancelState;
+            const ok = document.getElementById('fel-cancel-reason').value.trim().length >= 5;
+            document.getElementById('fel-cancel-confirm').disabled = !ok || !st || st.busy;
+            document.getElementById('fel-cancel-reason-msg').classList.toggle('text-rose-600', !ok && !!strict);
+        }
+        function felCancelBusy(on) {
+            const st = felCancelState;
+            if (st) st.busy = !!on;
+            ['fel-cancel-back', 'fel-cancel-reason'].forEach((id) => { document.getElementById(id).disabled = !!on; });
+            document.getElementById('fel-cancel-confirm-label').textContent = on ? 'Anulando ante la SAT...' : 'Anular ante la SAT';
+            felCancelInput();
+        }
+        async function felCancelConfirm() {
+            const st = felCancelState;
+            if (!st || st.busy) return;
+            const reason = document.getElementById('fel-cancel-reason').value.trim().replace(/\s+/g, ' ');
+            if (reason.length < 5) { felCancelInput(true); document.getElementById('fel-cancel-reason').focus(); return; }
+            felCancelMessage('');
+            felCancelBusy(true);
+            const result = await felCancelDoc(st.doc, reason);
+            if (felCancelState !== st) return;
+            felCancelBusy(false);
+            if (!result.ok) { felCancelMessage('El documento NO se anuló ante la SAT. ' + result.message); return; }
+            closeModal('modal-fel-cancel');
+            showToast(felDocLabel(st.doc.docType) + (st.doc.number ? ' No. ' + st.doc.number : '') + ' anulado ante la SAT.', 7000);
+            // La ventana del documento, si estaba abierta, ya no tiene que mostrar: al cerrarse repinta el detalle del pago
+            if (felState && String(felState.txId) === String(st.txId)) closeFel(); else felRefreshEntries(st.txId);
+        }
         // SISDEL (pedido del usuario el 2026-12-08: "el boton deberia decir Recibo SAT ... para identificar que es ese y no el recibo
         // interno"): los botones del documento de la SAT dicen "SAT" para no confundirlos con el comprobante de OIKOS
         function felBtnDoc(found) { return found && found.doc && found.doc.docType === 'FACT' ? 'factura SAT' : 'recibo SAT'; }
@@ -15184,10 +15429,11 @@
             const api = felApi();
             if (!api) return null;
             let found = { attempt: 1, doc: null, canceled: 0 };
+            let gone = null;   // SISDEL (2026-12-11): el ultimo documento anulado, para decir en un pago anulado que el suyo tambien lo esta
             for (let attempt = 1; attempt <= FEL_ATTEMPTS; attempt++) {
                 const doc = await api.get(SisdelRecibo.requestId(txId, attempt));
-                if (doc && doc.status === 'canceled') { found = { attempt: attempt + 1, doc: null, canceled: attempt }; continue; }
-                found = { attempt, doc, canceled: attempt - 1 };
+                if (doc && doc.status === 'canceled') { gone = doc; found = { attempt: attempt + 1, doc: null, canceled: attempt, canceledDoc: gone }; continue; }
+                found = { attempt, doc, canceled: attempt - 1, canceledDoc: gone };
                 break;
             }
             felFound[txId] = found;
@@ -15315,7 +15561,8 @@
             try { await felRunDocAction(target.doc, target.resident, act, felVoucherMessage, null); } finally { voucherFelBusy = false; }
         }
         function openVoucherFel() { if (currentVoucherTxId) openFel(currentVoucherTxId); }
-        // El bloque del detalle del movimiento. En un pago ANULADO solo avisa si su documento sigue vigente
+        // El bloque del detalle del movimiento. En un pago ANULADO solo avisa si su documento sigue vigente (con el boton "Anular
+        // recibo SAT" para quien puede anularlo, 2026-12-11) o dice que el suyo tambien quedo anulado
         function txFelBlock(tx) {
             if (!felReadable() || !felCash(tx)) return '';
             const id = bankEsc(tx.id);
@@ -15323,7 +15570,10 @@
                 <p class="text-xs uppercase text-slate-400 font-semibold mb-1.5"><i class="fas fa-file-invoice mr-1"></i> Documento de la SAT</p>
                 <div class="flex items-center justify-between gap-3 flex-wrap">
                     <p class="text-sm text-slate-700 dark:text-slate-200 flex-1 min-w-0" id="tx-fel-status">Buscando si ya tiene documento...</p>
-                    <button type="button" onclick="openFel('${id}')" class="px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 dark:bg-slate-800 dark:hover:bg-slate-700 dark:text-slate-100 dark:border-slate-600"><i class="fas fa-file-invoice"></i><span id="tx-fel-btn">Recibo SAT</span></button>
+                    <div class="flex items-center gap-2 flex-wrap">
+                        <button type="button" id="tx-fel-cancel" onclick="openFelCancel('${id}')" class="hidden px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition bg-rose-600 hover:bg-rose-700 text-white"><i class="fas fa-ban"></i><span id="tx-fel-cancel-text">Anular recibo SAT</span></button>
+                        <button type="button" id="tx-fel-open" onclick="openFel('${id}')" class="px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 dark:bg-slate-800 dark:hover:bg-slate-700 dark:text-slate-100 dark:border-slate-600"><i class="fas fa-file-invoice"></i><span id="tx-fel-btn">Recibo SAT</span></button>
+                    </div>
                 </div>
             </div>`;
         }
@@ -15336,11 +15586,24 @@
                 const certified = felCertified(found);
                 const status = document.getElementById('tx-fel-status');
                 const label = document.getElementById('tx-fel-btn');
+                const cancelBtn = document.getElementById('tx-fel-cancel');
+                const openBtn = document.getElementById('tx-fel-open');
+                if (cancelBtn) cancelBtn.classList.add('hidden');
+                if (openBtn) openBtn.classList.remove('hidden');
                 if (tx.deleted) {
-                    // Un pago anulado no lleva documento: solo se avisa si quedo uno vigente ante la SAT
-                    now.classList.toggle('hidden', !certified);
-                    if (status) { status.textContent = 'Este pago está anulado, pero su documento sigue vigente ante la SAT (' + felStatusText(found) + '): anúlelo en Facturar.'; status.className = 'text-sm font-semibold text-rose-600 dark:text-rose-400 flex-1 min-w-0'; }
-                    if (label) label.textContent = 'Ver ' + felBtnDoc(found);
+                    // Un pago anulado no lleva documento: se avisa en rojo si quedo uno vigente ante la SAT, con el boton para anularlo
+                    // ahi mismo (2026-12-11; antes mandaba a Facturar), y se dice si el suyo tambien quedo anulado
+                    const gone = !certified && found && found.canceledDoc ? found.canceledDoc : null;
+                    now.classList.toggle('hidden', !certified && !gone);
+                    if (certified) {
+                        const can = felCanCancel();
+                        if (status) { status.textContent = 'Este pago está anulado, pero su documento sigue vigente ante la SAT (' + felStatusText(found) + '): ' + (can ? 'anúlelo aquí.' : 'lo anula quien tenga «Anular facturas y recibos».'); status.className = 'text-sm font-semibold text-rose-600 dark:text-rose-400 flex-1 min-w-0 basis-full'; }   // el aviso a todo el ancho y los botones debajo
+                        if (cancelBtn) { cancelBtn.classList.toggle('hidden', !can); document.getElementById('tx-fel-cancel-text').textContent = 'Anular ' + felBtnDoc(found); }
+                        if (label) label.textContent = 'Ver ' + felBtnDoc(found);
+                    } else if (gone) {
+                        if (status) { status.textContent = felDocLabel(gone.docType) + (gone.number ? ' No. ' + gone.number : '') + ': también está anulado ante la SAT.'; status.className = 'text-sm text-slate-700 dark:text-slate-200 flex-1 min-w-0'; }
+                        if (openBtn) openBtn.classList.add('hidden');
+                    }
                     return;
                 }
                 // Sin el privilegio de emitir, un pago sin recibo no ofrece nada (2026-12-09: ver y reimprimir no piden emitir)
@@ -15947,14 +16210,16 @@
                     ${row('Número', doc.number)}${row('Serie', doc.serial)}${row('Autorización', doc.authNumber)}
                 </dl>
                 ${doc.env && doc.env !== 'prod' ? '<p class="text-xs font-semibold text-amber-600 dark:text-amber-400 mt-3"><i class="fas fa-flask mr-1"></i>Documento de prueba: sin validez ante la SAT.</p>' : ''}
-                ${st.tx.deleted ? '<p class="text-sm font-semibold text-rose-600 dark:text-rose-400 mt-3">El pago de este documento está anulado: anule también el documento en Facturar.</p>' : ''}
+                ${st.tx.deleted ? (felCanCancel()
+                    ? `<div class="flex items-center justify-between gap-3 flex-wrap mt-3" id="fel-done-annulled"><p class="text-sm font-semibold text-rose-600 dark:text-rose-400 flex-1 min-w-0">El pago de este documento está anulado, pero el documento sigue vigente ante la SAT.</p><button type="button" onclick="openFelCancel('${bankEsc(st.txId)}')" class="px-3 py-2 rounded-lg text-xs font-bold flex items-center gap-1.5 transition bg-rose-600 hover:bg-rose-700 text-white"><i class="fas fa-ban"></i>Anular ${bankEsc(felBtnDoc(st.found))}</button></div>`
+                    : '<p class="text-sm font-semibold text-rose-600 dark:text-rose-400 mt-3" id="fel-done-annulled">El pago de este documento está anulado, pero el documento sigue vigente ante la SAT: lo anula quien tenga «Anular facturas y recibos».</p>') : ''}
                 <div class="grid grid-cols-1 ${st.resident ? 'sm:grid-cols-3' : 'sm:grid-cols-2'} gap-2 mt-5">
                     <button type="button" onclick="felDocAction('download')" class="${action}bg-slate-900 hover:bg-slate-700 text-white dark:bg-slate-100 dark:hover:bg-white dark:text-slate-900"><i class="fas fa-download"></i>Descargar PDF</button>
                     <button type="button" onclick="felDocAction('print')" class="${action}bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 dark:bg-slate-800 dark:hover:bg-slate-700 dark:text-slate-100 dark:border-slate-600"><i class="fas fa-print"></i>Imprimir</button>
                     ${st.resident ? `<button type="button" onclick="felDocAction('whatsapp')" class="${action}bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 dark:bg-slate-800 dark:hover:bg-slate-700 dark:text-slate-100 dark:border-slate-600"><i class="fab fa-whatsapp text-base text-[#25D366]"></i>WhatsApp</button>` : ''}
                 </div>
                 <p class="hidden text-xs mt-3 text-center" id="fel-done-msg"></p>
-                <p class="text-[11px] text-slate-400 dark:text-slate-500 mt-4 text-center">Un pago lleva un solo documento. Para anularlo ante la SAT vaya a Facturar.</p>
+                <p class="text-[11px] text-slate-400 dark:text-slate-500 mt-4 text-center">Un pago lleva un solo documento. Para anularlo ante la SAT vaya a Facturar (el botón de arriba a la derecha).</p>
                 <button type="button" onclick="closeFel()" class="w-full mt-2 px-4 py-2.5 text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 text-sm font-medium transition">Cerrar</button>`;
         }
         function felDoneMessage(text, bad) {
@@ -17414,6 +17679,9 @@
             if (id === 'modal-budget-edit') { if (!budCanClose()) return; budEdit = null; }
             if (id === 'modal-inc-doc') { paintIncDocSummary(); incDocCrop = null; paintIncDocCrop(); }   // SISDEL: verificado, o el aviso de que falta verificar; un recorte a medias se descarta
             if (id === 'modal-fel' && !felClosing()) return;   // SISDEL: el documento de la SAT no se cierra a medio certificar
+            // SISDEL (2026-12-11): tampoco a media anulacion ante la SAT (desde Anular un pago o desde "Anular recibo SAT")
+            if (id === 'modal-annul' && annulBusy) return;
+            if (id === 'modal-fel-cancel') { if (felCancelState && felCancelState.busy) return; felCancelState = null; }
             if (id === 'modal-saving') { sisdelSavingClose(); return; }   // SISDEL: el movimiento sigue subiendo; se avisa cuando la nube lo confirma
             // SISDEL (2026-12-09): subir la boleta NO registra el pago. Si el Ingreso se cierra con una boleta subida y sin
             // pulsar Registrar, se dice claro (en Delco II una boleta subida se dio por registrada y el pago nunca existio)

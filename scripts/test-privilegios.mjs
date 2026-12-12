@@ -1006,7 +1006,7 @@ yes('admin.html carga la pantalla de privilegios', /privilegios-ui\.js/.test(rea
             && /const map = SisdelBancos\.automaticByAccount\(d\.accounts, d\.favorites, \[tx\]\);/.test(oikos) && /Su saldo pasa de \$\{annulEsc\(bankMoney\(bank\.before, a\.currency\)\)\} a/.test(oikos)
             && /queda ANULADO: si el residente lo tiene impreso, ya no vale/.test(oikos));
         yes('el motivo es obligatorio (5 letras o mas) y la busqueda solo trae pagos y gastos de dinero vivos, con la busqueda inteligente',
-            /const ok = text\.length >= 5;\s*document\.getElementById\('annul-confirm'\)\.disabled = !ok;/.test(oikos)
+            /const ok = text\.length >= 5;[\s\S]{0,200}?document\.getElementById\('annul-confirm'\)\.disabled = !ok \|\| annulBusy \|\| annulFelPending\(\);/.test(oikos)
             && /\(Store\.get\('transactions'\) \|\| \[\]\)\.filter\(t => t && t\.type === annulType && isCashTx\(t\)/.test(oikos) && /SisdelBusqueda\.filter\(list, text, annulSearchFields\)/.test(oikos)
             && /data-type="\$\{annulEsc\(t\.type\)\}" data-id="\$\{annulEsc\(t\.id\)\}" onclick="deleteTransaction\(this\.dataset\.id\)"/.test(oikos));
         yes('el detalle del movimiento y el estado de cuenta dicen quien lo anulo',
@@ -1764,7 +1764,35 @@ console.log('\nRecordatorios por WhatsApp a todos (servidor)');
             && /voucherReprint = reprint;/.test(oikos) && /async function felLastDocOf\(residentId\)/.test(oikos) && /const ok = \(docs \|\| \[\]\)\.filter\(d => d && d\.status === 'certified'\);/.test(oikos)
             && /function felTxOfDoc\(docId, residentId\)/.test(oikos) && /async function felRunDocAction\(doc, resident, act, say, base64\)/.test(oikos)
             && /try \{ await felRunDocAction\(doc, st\.resident, act, felDoneMessage, st\.pdfBase64\); \}/.test(oikos)
-            && /docType: d\.docType \|\| '', number: d\.number \|\| ''/.test(bridge) && /finanzas-fel\.js\?v=20261209a/.test(finHtml));
+            && /docType: d\.docType \|\| '', number: d\.number \|\| ''/.test(bridge) && /finanzas-fel\.js\?v=\d{8}[a-z]/.test(finHtml));
+        // Anular el documento ante la SAT sin ir a Facturar (2026-12-11, tras una consulta de La Perla: anularon un pago y su recibo
+        // siguio vigente ante la SAT; "no encuentro la opcion de facturar")
+        const annulSrc = oikos.slice(oikos.indexOf('async function annulConfirm()'), oikos.indexOf('function nextResidentRef()'));
+        yes('Anular el recibo SAT desde el pago: el puente anula con el servidor (felCancel) y solo con "Anular facturas y recibos" (canCancel), que finanzas.html le pasa',
+            /const canCancel = opts\.canCancel === true;/.test(bridge) && /canCancel: \(\) => canCancel,/.test(bridge) && /cancel: \(id, reason\) => call\('felCancel', \{ id: String\(id\), reason: String\(reason \|\| ''\) \}\)/.test(bridge)
+            && /canCancel: session\.role === 'master' \|\| SISDEL\.can\('facturas\.anular'\)/.test(finHtml)
+            && /function felCanCancel\(\) \{ const api = felApi\(\); return !!\(api && typeof api\.canCancel === 'function' && api\.canCancel\(\) && typeof api\.cancel === 'function'\); \}/.test(oikos)
+            && /if \(!api \|\| !doc \|\| !felCanCancel\(\)\) return \{ ok: false, message: felNoCancelText\(\) \};/.test(oikos));
+        yes('Anular el recibo SAT desde el pago: al anular un pago con documento vigente se ofrece anularlo en el mismo paso (marcado, solo a quien puede) y a los demas se les avisa que sigue vigente',
+            ['annul-fel', 'annul-fel-text', 'annul-fel-opt', 'annul-fel-check', 'annul-fel-label', 'annul-fel-hint', 'annul-fel-msg'].every((id) => oikos.includes(`id="${id}"`))
+            && /annulFelLoad\(tx\);/.test(oikos) && /if \(!felReadable\(\) \|\| !felCash\(tx\)\) return;\s*const mine = annulFel = \{ txId: String\(tx\.id\), pending: true, found: null, can: felCanCancel\(\), failed: false \};/.test(oikos)
+            && /return !!\(st && !st\.pending && st\.can && felCertified\(st\.found\) && document\.getElementById\('annul-fel-check'\)\.checked\);/.test(oikos)
+            && /Su usuario no puede anularlo ante la SAT: si anula el pago, el documento SIGUE VIGENTE/.test(oikos));
+        yes('Anular el recibo SAT desde el pago: primero la SAT y despues el pago; si la SAT no anula, el pago tampoco, y la ventana no se cierra a medias',
+            annulSrc.indexOf('await felCancelDoc(fel.found.doc, reason)') > 0 && annulSrc.indexOf('await felCancelDoc(fel.found.doc, reason)') < annulSrc.indexOf('deleteTransaction(id, { reason, quiet: true })')
+            && /if \(!result\.ok\) \{\s*annulFelMessage\('El documento NO se anuló ante la SAT, así que el pago tampoco se anuló\. ' \+ result\.message \+ ' Intente de nuevo o quite la marca para anular solo el pago\.'\);\s*return;\s*\}/.test(annulSrc)
+            && /if \(annulBusy \|\| annulFelPending\(\)\) return;/.test(annulSrc) && /if \(id === 'modal-annul' && annulBusy\) return;/.test(oikos)
+            && /if \(id === 'modal-fel-cancel'\) \{ if \(felCancelState && felCancelState\.busy\) return; felCancelState = null; \}/.test(oikos));
+        yes('Anular el recibo SAT desde el pago: el aviso rojo de un pago anulado trae el boton "Anular recibo SAT" (ya no manda a Facturar) y su ventana pide el motivo',
+            /id="tx-fel-cancel" onclick="openFelCancel\('\$\{id\}'\)"/.test(oikos) && !/anúlelo en Facturar/.test(oikos) && /\(can \? 'anúlelo aquí\.' : 'lo anula quien tenga «Anular facturas y recibos»\.'\)/.test(oikos)
+            && ['modal-fel-cancel', 'fel-cancel-doc', 'fel-cancel-reason', 'fel-cancel-msg', 'fel-cancel-confirm'].every((id) => oikos.includes(`id="${id}"`)) && /onclick="felCancelConfirm\(\)"/.test(oikos)
+            && /if \(!felCanCancel\(\)\) \{ showToast\(felNoCancelText\(\), 6000\); return; \}/.test(oikos) && /if \(reason\.length < 5\) \{ felCancelInput\(true\);/.test(oikos)
+            && /canceledDoc: gone/.test(oikos) && /': también está anulado ante la SAT\.'/.test(oikos));
+        yes('Acceso a Facturar desde Finanzas: el boton de la barra solo con "Ver facturas y recibos" y la conexion a Digifact, y sale esperando a que se guarde todo',
+            /<button class="btn btn-ghost btn-sm" id="btnFacturar" style="display:none;"/.test(finHtml)
+            && /if \(window\.sisdelFel && SISDEL\.otherPanels\('finanzas\.html'\)\.some\(\(p\) => p\.page === 'facturar\.html'\)\)/.test(finHtml)
+            && /btnFacturar\.style\.display = config && config\.configured \? '' : 'none';/.test(finHtml)
+            && /btnFacturar\.addEventListener\('click', \(\) => leave\(\(\) => \{ window\.location\.href = 'facturar\.html'; \}\)\);/.test(finHtml));
         yes('Reimprimir el ultimo recibo SAT: ver y reimprimir solo piden el puente (Ver facturas); sin "Emitir" no se ofrece emitir y la ventana no muestra el formulario',
             /function felReadable\(\) \{ const api = felApi\(\); return !!\(api && typeof SisdelRecibo !== 'undefined' && api\.state && api\.state\.config && api\.state\.config\.configured\); \}/.test(oikos) && /const show = felReadable\(\) && felEligible\(tx\);/.test(oikos)
             && /emitBtn\.classList\.toggle\('hidden', !felUsable\(\)\);/.test(oikos) && /if \(!felReadable\(\) \|\| !felCash\(tx\)\) return;/.test(oikos)

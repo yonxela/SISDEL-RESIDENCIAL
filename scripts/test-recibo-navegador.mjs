@@ -3,6 +3,8 @@
 // de 2500, si no que muestre el mensaje que la SAT no deja"). El emisor es el "simulado" (solo existe en el emulador: nada sale a
 // Digifact ni a la SAT). Comprueba que sin el privilegio de emitir no aparece nada, las lineas que se arman del pago, el receptor de la
 // ficha, el limite de Q2,500, un pago = un documento, el rechazo, el documento anulado, el "sin confirmar" y el PDF y WhatsApp.
+// Desde el 2026-12-11 tambien anular el documento ante la SAT sin ir a Facturar: al anular el pago (en el mismo paso, primero la SAT)
+// y desde el aviso rojo de un pago ya anulado; y el boton Facturar en la barra de Finanzas.
 //   cd scripts && npm run seed && node test-recibo-navegador.mjs     (con los emuladores levantados; tambien en `npm run test:navegador`)
 import { createRequire } from 'node:module';
 import { connect, parseArgs } from './admin.mjs';
@@ -63,7 +65,7 @@ async function cleanup() {
     await db.recursiveDelete(condo.collection('fel_config'));
     await db.recursiveDelete(condo.collection('fel_uso'));
     await db.doc(`_privado/fel/emisores/${CONDO}`).delete();
-    for (const bucket of ['fel_emitir', 'fel_nit']) await db.recursiveDelete(db.collection(`_privado/rate/${bucket}`));
+    for (const bucket of ['fel_emitir', 'fel_nit', 'fel_anular']) await db.recursiveDelete(db.collection(`_privado/rate/${bucket}`));
     for (const id of fees.map((f) => f.id).concat(Object.values(PAYS).map((p) => p.id), ['rb-pago-7', 'rb-pago-8'])) await txRef.doc(id).delete();
     for (const id of [WITH_NIT, NO_ID]) { await usersRef.doc(id).delete(); await condo.collection('finanzas_residentes').doc(id).delete(); }
     // Si una corrida anterior se corto, quita lo que haya dejado en el administrador de prueba
@@ -137,6 +139,7 @@ async function run() {
         await page.login(BASE, CODE);
         await openFinance();
         equal('la pagina no arranca el puente con Digifact', await page.evaluate(`window.sisdelFel`), null);
+        equal('ni muestra el boton Facturar en su barra', await page.evaluate(`document.getElementById('btnFacturar').style.display`), 'none');
         const hiddenAll = await oikos(`(() => { openVoucherOptions('rb-pago-1'); const a = document.getElementById('voucher-fel').classList.contains('hidden'); closeModal('modal-voucher-options'); openTxDetail('rb-pago-1'); const b = !document.getElementById('tx-fel'); closeModal('modal-tx-detail'); openFel('rb-pago-1'); return [a, b, felState, document.getElementById('modal-fel').classList.contains('hidden-section')]; })()`);
         equal('ni el comprobante ni el detalle del pago ofrecen el documento, y la ventana no abre', hiddenAll, [true, true, null, true]);
         await sleep(500);
@@ -165,6 +168,7 @@ async function run() {
         await openFinance();
         await page.waitFor(`!!window.sisdelFel && window.sisdelFel.state.ready`, 'el puente con Digifact');
         equal('el puente esta listo: conexion cargada, ambiente simulado y los tipos activos', await page.evaluate(`[window.sisdelFel.usable(), window.sisdelFel.live(), window.sisdelFel.envLabel(), window.sisdelFel.enabledDocs()]`), [true, false, 'Simulado', ['RECI', 'RDON']]);
+        equal('la barra de Finanzas trae el boton Facturar (2026-12-11) y el puente deja anular al administrador', await page.evaluate(`[document.getElementById('btnFacturar').style.display, document.getElementById('btnFacturar').textContent.trim(), window.sisdelFel.canCancel()]`), ['', 'Facturar', true]);
         await oikos(`openVoucherOptions('rb-pago-1')`);
         await waitOikos(`/todavía no tiene/.test(document.getElementById('voucher-fel-status').textContent)`, 'el estado del documento en el comprobante');
         equal('el comprobante del pago ofrece emitir el recibo', await oikos(`[document.getElementById('voucher-fel').classList.contains('hidden'), document.getElementById('voucher-fel-status').textContent, document.getElementById('btn-voucher-fel-text').textContent]`), [false, 'Este pago todavía no tiene documento.', 'Emitir recibo SAT de este pago']);
@@ -409,7 +413,7 @@ async function run() {
         await waitOikos(`['rb-pago-4', 'rb-pago-6'].every((id) => (Store.getRaw('transactions').find((t) => t.id === id) || {}).deleted)`, 'que lleguen las anulaciones', 30000);
         await oikos(`openTxDetail('rb-pago-4')`);
         await waitOikos(`/sigue vigente ante la SAT/.test((document.getElementById('tx-fel-status') || {}).textContent || '')`, 'el aviso del pago anulado con documento vigente');
-        equal('un pago anulado con su documento vigente lo avisa en su detalle', await oikos(`[document.getElementById('tx-fel').classList.contains('hidden'), /anúlelo en Facturar/.test(document.getElementById('tx-fel-status').textContent)]`), [false, true]);
+        equal('un pago anulado con su documento vigente lo avisa en su detalle, con el boton para anularlo ahi mismo', await oikos(`[document.getElementById('tx-fel').classList.contains('hidden'), /anúlelo aquí\\.$/.test(document.getElementById('tx-fel-status').textContent), document.getElementById('tx-fel-cancel').classList.contains('hidden'), document.getElementById('tx-fel-cancel').textContent.trim(), document.getElementById('tx-fel-btn').textContent]`), [false, true, false, 'Anular recibo SAT', 'Ver recibo SAT']);
         await oikos(`closeModal('modal-tx-detail')`);
         await sleep(400);
         await oikos(`openTxDetail('rb-pago-6')`);
@@ -492,10 +496,108 @@ async function run() {
         await page.evaluate(`(() => { window.sisdelFel.canIssue = window.__realCanIssue; })()`);
         await txRef.doc('rb-pago-7').delete();
 
-        const usage = (await condo.collection('fel_uso').get()).docs.map((d) => d.data().pruebas);
-        equal('en total se certificaron cinco documentos de prueba (ninguno repetido) y cuatro siguen vigentes', [usage, (await invoices.where('status', '==', 'certified').get()).size, (await invoices.get()).size], [[5], 4, 5]);
+        // ───────── Anular el documento ante la SAT sin ir a Facturar (2026-12-11) ─────────
+        // Pedido tras una consulta de La Perla: anularon un pago y su recibo siguio vigente ante la SAT ("no encuentro la opcion de facturar")
+        console.log('\nAnular el recibo SAT desde el pago, sin ir a Facturar');
+        const invoice = async (id) => (await invoices.doc(id).get()).data() || {};
+        const txCloud = async (id) => (await txRef.doc(id).get()).data() || {};
+        const until = async (check, what, ms = 30000) => { const end = Date.now() + ms; for (;;) { if (await check()) return; if (Date.now() > end) throw new Error('No llego: ' + what); await sleep(250); } };
+        const ANNUL = `(() => { const d = document, shown = (id) => !d.getElementById(id).classList.contains('hidden'), text = (id) => d.getElementById(id).textContent.replace(/\\s+/g, ' ').trim();
+            return { box: shown('annul-fel'), text: text('annul-fel-text'), opt: shown('annul-fel-opt'), checked: d.getElementById('annul-fel-check').checked, label: text('annul-fel-label'), hint: shown('annul-fel-hint') ? text('annul-fel-hint') : '',
+                msg: shown('annul-fel-msg') ? text('annul-fel-msg') : '', confirm: text('annul-confirm-label'), disabled: d.getElementById('annul-confirm').disabled, open: !d.getElementById('modal-annul').classList.contains('hidden-section') }; })()`;
+        const openAnnul = async (id) => { await oikos(`deleteTransaction(${JSON.stringify(id)})`); await waitOikos(`!!annulFel && !annulFel.pending || !felCash(Store.getRaw('transactions').find((t) => t.id === ${JSON.stringify(id)}))`, 'la ventana de anular con lo del documento'); await sleep(150); return oikos(ANNUL); };
+        const writeReason = (text) => oikos(`(() => { const el = document.getElementById('annul-reason'); el.value = ${JSON.stringify(text)}; el.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+        const big2 = await invoice('recibo_rb-pago-2');
+        const third = await invoice('recibo_rb-pago-3_2');
+        const fourth = await invoice('recibo_rb-pago-4');
+
+        // Sin "Anular facturas y recibos": se avisa, pero no se ofrece anular ante la SAT
+        await page.evaluate(`(() => { window.__realCanCancel = window.sisdelFel.canCancel; window.sisdelFel.canCancel = () => false; })()`);
+        await oikos(`openTxDetail('rb-pago-4')`);
+        await waitOikos(`/sigue vigente ante la SAT/.test((document.getElementById('tx-fel-status') || {}).textContent || '')`, 'el aviso sin el privilegio de anular');
+        equal('sin el privilegio de anular: el aviso dice quien lo anula y no trae el boton', await oikos(`[/lo anula quien tenga «Anular facturas y recibos»\\.$/.test(document.getElementById('tx-fel-status').textContent), document.getElementById('tx-fel-cancel').classList.contains('hidden')]`), [true, true]);
+        await oikos(`openFelCancel('rb-pago-4')`);
+        await sleep(300);
+        equal('y la ventana de anular el recibo no abre', await oikos(`document.getElementById('modal-fel-cancel').classList.contains('hidden-section')`), true);
+        await oikos(`closeModal('modal-tx-detail')`);
+        await sleep(400);
+        let annul = await openAnnul('rb-pago-2');
+        record('sin el privilegio, al anular un pago con recibo: avisa que el recibo SIGUE VIGENTE y no ofrece la marca', annul.open && annul.box && annul.text === `Este pago tiene un documento vigente ante la SAT: Recibo por donación No. ${big2.number} · ${money(2600)} · de prueba.` && !annul.opt && /^Su usuario no puede anularlo ante la SAT: si anula el pago, el documento SIGUE VIGENTE/.test(annul.hint) && annul.confirm === 'Anular pago', JSON.stringify(annul));
+        await oikos(`annulBack()`);
+        await sleep(450);
+        await page.evaluate(`(() => { window.sisdelFel.canCancel = window.__realCanCancel; })()`);
+
+        // Un pago ya anulado con su recibo vigente (el caso de La Perla): el boton del aviso rojo lo anula ante la SAT
+        await oikos(`openTxDetail('rb-pago-4')`);
+        await waitOikos(`!document.getElementById('tx-fel-cancel').classList.contains('hidden')`, 'el boton Anular recibo SAT');
+        await oikos(`document.getElementById('tx-fel-cancel').click()`);
+        await waitOikos(`!document.getElementById('modal-fel-cancel').classList.contains('hidden-section')`, 'la ventana Anular recibo SAT');
+        await sleep(350);
+        const cancelWin = await oikos(`({ title: document.getElementById('fel-cancel-title').textContent, subtitle: document.getElementById('fel-cancel-subtitle').textContent, doc: document.getElementById('fel-cancel-doc').textContent.replace(/\\s+/g, ' ').trim(), reason: document.getElementById('fel-cancel-reason').value, disabled: document.getElementById('fel-cancel-confirm').disabled })`);
+        record('la ventana dice que documento es, de que pago, y trae el motivo con que se anulo el pago', cancelWin.title === 'Anular recibo SAT' && /^Pago No\. RB-PAGO-4 · RB-2 - Vecino Sin Datos · pago anulado$/.test(cancelWin.subtitle) && cancelWin.doc.includes(`Recibo No. ${fourth.number}`) && cancelWin.doc.includes(money(150)) && cancelWin.doc.includes(fourth.authNumber) && cancelWin.reason === 'Prueba' && cancelWin.disabled === false, JSON.stringify(cancelWin));
+        await oikos(`(() => { const el = document.getElementById('fel-cancel-reason'); el.value = 'abc'; el.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+        equal('sin un motivo de 5 letras no deja anular', await oikos(`document.getElementById('fel-cancel-confirm').disabled`), true);
+        await oikos(`(() => { const el = document.getElementById('fel-cancel-reason'); el.value = 'Se registró al residente equivocado'; el.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+        await oikos(`felCancelConfirm()`);
+        const canceled4 = await invoice('recibo_rb-pago-4');
+        equal('queda anulado ante la SAT (en el servidor), con el motivo y quien lo anulo', [canceled4.status, canceled4.cancelReason, canceled4.canceledBy], ['canceled', 'Se registró al residente equivocado', ADMIN_ID]);
+        await waitOikos(`/también está anulado ante la SAT/.test((document.getElementById('tx-fel-status') || {}).textContent || '')`, 'el detalle del pago con su recibo ya anulado');
+        equal('la ventana se cierra, lo avisa, y el detalle del pago dice que su recibo tambien esta anulado (sin botones)', await oikos(`[document.getElementById('modal-fel-cancel').classList.contains('opacity-0'), document.getElementById('toast-msg').innerText, document.getElementById('tx-fel-status').textContent, document.getElementById('tx-fel-cancel').classList.contains('hidden'), document.getElementById('tx-fel-open').classList.contains('hidden')]`), [true, `Recibo No. ${fourth.number} anulado ante la SAT.`, `Recibo No. ${fourth.number}: también está anulado ante la SAT.`, true, true]);
+        await oikos(`closeModal('modal-tx-detail')`);
+        await sleep(400);
+
+        // Anular un pago con recibo: se ofrece anular tambien el recibo, con el mismo motivo. Primero la SAT: si no anula, el pago tampoco
+        annul = await openAnnul('rb-pago-3');
+        record('al anular un pago con recibo, la ventana lo dice y ofrece anularlo tambien (marcado), y el boton dice las dos cosas', annul.box && annul.text === `Este pago tiene un documento vigente ante la SAT: Recibo No. ${third.number} · ${money(100)} · de prueba.` && annul.opt && annul.checked && annul.label === 'Anular también este recibo SAT ante la SAT, con el mismo motivo.' && /^Primero se anula el documento ante la SAT y después el pago/.test(annul.hint) && annul.confirm === 'Anular pago y recibo SAT' && annul.disabled === true, JSON.stringify(annul));
+        await writeReason('Monto equivocado');
+        await page.evaluate(`(() => { window.__realCancel = window.sisdelFel.cancel; window.sisdelFel.cancel = async () => ({ ok: false, message: 'El documento ya no se puede anular (prueba)' }); })()`);
+        await oikos(`annulConfirm()`);
+        annul = await oikos(ANNUL);
+        record('si la SAT no anula el recibo, el pago TAMPOCO se anula y la ventana dice por que', annul.open && annul.msg === 'El documento NO se anuló ante la SAT, así que el pago tampoco se anuló. El documento ya no se puede anular (prueba). Intente de nuevo o quite la marca para anular solo el pago.' && annul.disabled === false && annul.confirm === 'Anular pago y recibo SAT', JSON.stringify(annul));
+        equal('ni en este equipo ni en la nube', [await oikos(`!!(Store.getRaw('transactions').find((t) => t.id === 'rb-pago-3') || {}).deleted`), !!(await txCloud('rb-pago-3')).deleted, (await invoice('recibo_rb-pago-3_2')).status], [false, false, 'certified']);
+        await page.evaluate(`(() => { window.sisdelFel.cancel = window.__realCancel; })()`);
+        // Sin la marca se anula solo el pago, y se dice que el recibo sigue vigente
+        await oikos(`(() => { const c = document.getElementById('annul-fel-check'); c.checked = false; c.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+        annul = await oikos(ANNUL);
+        record('sin la marca: el boton vuelve a decir solo el pago y avisa que el recibo sigue vigente', annul.confirm === 'Anular pago' && /^Sin la marca el documento SIGUE VIGENTE ante la SAT/.test(annul.hint), JSON.stringify(annul));
+        await oikos(`annulConfirm()`);
+        await until(async () => !!(await txCloud('rb-pago-3')).deleted, 'la anulacion del pago en la nube');
+        equal('se anula solo el pago (con su motivo) y el recibo sigue vigente; el aviso lo recuerda', [(await txCloud('rb-pago-3')).deleted_reason, (await invoice('recibo_rb-pago-3_2')).status, /quedó anulado\..* Su Recibo No\. \d+ · Q100\.00 · de prueba SIGUE VIGENTE ante la SAT\.$/.test(await oikos(`document.getElementById('toast-msg').innerText`))], ['Monto equivocado', 'certified', true]);
+        await sleep(450);
+
+        // Con la marca: un solo paso anula el recibo ante la SAT y despues el pago, con el mismo motivo
+        annul = await openAnnul('rb-pago-2');
+        record('otro pago con recibo (por donacion): la marca viene puesta', annul.box && annul.checked && annul.confirm === 'Anular pago y recibo SAT' && annul.msg === '', JSON.stringify(annul));
+        await writeReason('Pago duplicado');
+        await oikos(`annulConfirm()`);
+        const canceled2 = await invoice('recibo_rb-pago-2');
+        equal('el recibo queda anulado ante la SAT con el motivo del pago', [canceled2.status, canceled2.cancelReason, canceled2.canceledBy], ['canceled', 'Pago duplicado', ADMIN_ID]);
+        await until(async () => !!(await txCloud('rb-pago-2')).deleted, 'la anulacion del pago en la nube');
+        const gone2 = await txCloud('rb-pago-2');
+        equal('y el pago tambien, con el mismo motivo y quien lo anulo', [gone2.deleted, gone2.deleted_reason, gone2.deleted_by], [true, 'Pago duplicado', ADMIN_ID]);
+        record('la ventana se cierra y el aviso dice las dos cosas', await oikos(`document.getElementById('modal-annul').classList.contains('opacity-0')`) && new RegExp(`^El pago No\\. RB-PAGO-2 por Q2,600\\.00 quedó anulado\\..* Su Recibo por donación No\\. ${big2.number} · Q2,600\\.00 · de prueba también quedó anulado ante la SAT\\.$`).test(await oikos(`document.getElementById('toast-msg').innerText`)), await oikos(`document.getElementById('toast-msg').innerText`));
+        await sleep(450);
+        await oikos(`openTxDetail('rb-pago-2')`);
+        await waitOikos(`/también está anulado ante la SAT/.test((document.getElementById('tx-fel-status') || {}).textContent || '')`, 'el detalle del pago anulado con su recibo anulado');
+        equal('el detalle del pago anulado dice que su recibo tambien lo esta', await oikos(`document.getElementById('tx-fel-status').textContent`), `Recibo por donación No. ${big2.number}: también está anulado ante la SAT.`);
+        await oikos(`closeModal('modal-tx-detail')`);
+        await sleep(400);
+        // Un pago sin recibo se anula como siempre: sin el bloque de la SAT
+        annul = await openAnnul('rb-pago-5');
+        record('un pago sin recibo se anula como siempre (sin el bloque de la SAT)', annul.open && !annul.box && annul.confirm === 'Anular pago', JSON.stringify(annul));
+        await oikos(`annulBack()`);
+        await sleep(450);
+
+        const usageDocs = (await condo.collection('fel_uso').get()).docs.map((d) => d.data());
+        equal('en total se certificaron cinco documentos de prueba (ninguno repetido); dos se anularon desde el pago y dos siguen vigentes', [usageDocs.map((d) => d.pruebas), usageDocs.map((d) => d.pruebas_anuladas), (await invoices.where('status', '==', 'certified').get()).size, (await invoices.get()).size], [[5], [2], 2, 5]);
         const unexpected = page.errors.filter((e) => !/no admite consumidor final|No se supo si el intento anterior|failed-precondition|invalid-argument|400 \(Bad Request\)/i.test(e));
         record('sin errores de JavaScript en la pagina (salvo los rechazos esperados del servidor)', unexpected.length === 0, JSON.stringify([...new Set(unexpected)].slice(0, 5)));
+        // El boton Facturar de la barra lleva a facturar.html (espera a que se guarde todo, como "Volver al panel")
+        await page.settle();
+        await page.evaluate(`document.getElementById('btnFacturar').click()`);
+        await page.waitFor(`location.pathname.endsWith('/facturar.html') && document.readyState === 'complete'`, 'la pagina Facturar', 30000);
+        record('el boton Facturar de la barra de Finanzas abre Facturar', true);
+        await page.settle();
     } finally {
         await close();
         await cleanup();

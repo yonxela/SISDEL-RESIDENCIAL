@@ -588,6 +588,21 @@ async function run() {
         await oikos(`annulBack()`);
         await sleep(450);
 
+        // Ultimos movimientos de Contabilidad: un icono pequeno en el pago con recibo SAT certificado (pedido del usuario el 2026-12-12)
+        const firstDoc = await invoice('recibo_rb-pago-1');
+        await oikos(`navigate('accounting')`);
+        await waitOikos(`(() => { const icon = document.querySelector('#acc-last-list .acc-last-row[data-id="rb-pago-1"] .acc-fel'); return !!icon && !icon.classList.contains('hidden'); })()`, 'el icono del recibo SAT en Ultimos movimientos');
+        await sleep(600);
+        const icons = await oikos(`(() => { const out = { rows: {}, expenses: true }; const byId = new Map(lastCashMovements().map((t) => [String(t.id), t]));
+            document.querySelectorAll('#acc-last-list .acc-last-row').forEach((row) => { const icon = row.querySelector('.acc-fel'); out.rows[row.dataset.id] = icon ? (icon.classList.contains('hidden') ? 'sin' : icon.title) : 'nada';
+                if ((byId.get(row.dataset.id) || {}).type !== 'income' && icon) out.expenses = false; });
+            return out; })()`);
+        equal('Ultimos movimientos: el pago con recibo certificado lleva el icono con su numero; el pago sin recibo y los gastos, no', [firstDoc.status, icons.rows['rb-pago-1'], icons.rows['rb-pago-5'], icons.expenses], ['certified', `Recibo SAT No. ${firstDoc.number}`, 'sin', true]);
+        const follows = await oikos(`(async () => { const icon = () => document.querySelector('#acc-last-list .acc-last-row[data-id="rb-pago-1"] .acc-fel');
+            felFound['rb-pago-1'] = { attempt: 2, doc: null, canceled: 1 }; accFelPaint('rb-pago-1'); const off = icon().classList.contains('hidden') && icon().title === '';
+            await felFind('rb-pago-1'); return [off, !icon().classList.contains('hidden')]; })()`);
+        equal('el icono sigue a lo ultimo que se supo del documento: se quita si se anula y vuelve al leerlo certificado', follows, [true, true]);
+
         const usageDocs = (await condo.collection('fel_uso').get()).docs.map((d) => d.data());
         equal('en total se certificaron cinco documentos de prueba (ninguno repetido); dos se anularon desde el pago y dos siguen vigentes', [usageDocs.map((d) => d.pruebas), usageDocs.map((d) => d.pruebas_anuladas), (await invoices.where('status', '==', 'certified').get()).size, (await invoices.get()).size], [[5], [2], 2, 5]);
         const unexpected = page.errors.filter((e) => !/no admite consumidor final|No se supo si el intento anterior|failed-precondition|invalid-argument|400 \(Bad Request\)/i.test(e));

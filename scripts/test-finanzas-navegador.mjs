@@ -2973,6 +2973,38 @@ async function run() {
         equal('Chats en el celular: o la lista o la conversacion, a toda la pantalla y con la caja de escribir a la vista', [chatPhone.listOnly, chatPhone.chatOnly, chatPhone.fits, chatPhone.shortHint], [true, true, true, true]);
         equal('la flecha del chat y el "atras" del telefono vuelven a la lista (sin salir de Finanzas)', [chatPhone.phoneBack, chatPhone.arrow, await page.evaluate('location.pathname')], [true, true, '/finanzas.html']);
         equal('la barra de SISDEL va en una sola linea', await page.evaluate(`(() => { const bar = document.querySelector('.fin-bar'); return bar.getBoundingClientRect().height < 60; })()`), true);
+        // El telefono acostado (pedido del usuario el 2026-12-12, con una captura a 844 px de ancho: el menu seguia fijo). El menu
+        // abatible vale hasta 1023 px solo en una pantalla tactil: una computadora con la ventana angosta lo conserva fijo
+        const FIXED = `(async () => { const side = () => document.getElementById('oikos-sidebar').getBoundingClientRect(); const end = Date.now() + 2000;
+            while (side().left < 0 && Date.now() < end) await new Promise((r) => setTimeout(r, 50));   // vuelve deslizandose
+            return [side().left >= 0, getComputedStyle(document.getElementById('oikos-menu-btn')).display]; })()`;
+        await page.send('Emulation.setDeviceMetricsOverride', { width: 844, height: 390, deviceScaleFactor: 1, mobile: true });
+        await page.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
+        await sleep(400);
+        const landscape = await oikos(`(async () => {
+            const side = () => document.getElementById('oikos-sidebar').getBoundingClientRect();
+            const until = async (check) => { const end = Date.now() + 2000; while (!check() && Date.now() < end) await new Promise((r) => setTimeout(r, 50)); return check(); };
+            const before = currentView;
+            oikosMenu(false); navigate('accounting');
+            const out = { touch: matchMedia('(pointer: coarse)').matches, hidden: await until(() => side().right <= 0), btn: getComputedStyle(document.getElementById('oikos-menu-btn')).display !== 'none', date: getComputedStyle(document.getElementById('current-date')).display !== 'none',
+                wide: document.querySelector('#main-app > main').getBoundingClientRect().width === window.innerWidth };
+            document.getElementById('oikos-menu-btn').click();
+            out.opened = await until(() => side().left >= 0) && document.body.classList.contains('oikos-menu-open');   // entra deslizandose
+            out.scrolls = getComputedStyle(document.getElementById('oikos-sidebar')).overflowY === 'auto';
+            document.getElementById('nav-dashboard').click();
+            out.closed = !document.body.classList.contains('oikos-menu-open') && currentView === 'dashboard';
+            navigate(before);
+            return out;
+        })()`);
+        equal('con el telefono acostado (pantalla tactil) el menu tampoco se ve hasta tocar su boton, la pantalla usa todo el ancho y la fecha si cabe', [landscape.touch, landscape.hidden, landscape.btn, landscape.wide, landscape.date], [true, true, true, true, true]);
+        equal('acostado: el boton abre el menu (se desplaza si no cabe a lo alto) y elegir una opcion lo cierra', [landscape.opened, landscape.scrolls, landscape.closed], [true, true, true]);
+        await page.send('Emulation.setDeviceMetricsOverride', { width: 1024, height: 768, deviceScaleFactor: 1, mobile: true });
+        await sleep(400);
+        equal('desde 1024 px de ancho (la tableta acostada) el menu se ve siempre', await oikos(FIXED), [true, 'none']);
+        await page.send('Emulation.setTouchEmulationEnabled', { enabled: false });
+        await page.send('Emulation.setDeviceMetricsOverride', { width: 844, height: 600, deviceScaleFactor: 1, mobile: false });
+        await sleep(400);
+        equal('en una computadora con la ventana angosta (844 px, con raton) el menu sigue fijo, como antes', [await oikos(`matchMedia('(pointer: coarse)').matches`), ...(await oikos(FIXED))], [false, true, 'none']);
         await page.send('Emulation.clearDeviceMetricsOverride');
         await sleep(400);
         equal('en una pantalla ancha el menu se ve siempre y el boton no', await oikos(`[document.getElementById('oikos-sidebar').getBoundingClientRect().left >= 0, getComputedStyle(document.getElementById('oikos-menu-btn')).display]`), [true, 'none']);

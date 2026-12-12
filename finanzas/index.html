@@ -314,15 +314,22 @@
         .dark ::placeholder { color: #64748b; }
         .dark ::-webkit-scrollbar-thumb { background: #334155; }
         .dark ::-webkit-scrollbar-thumb:hover { background: #475569; }
-        /* SISDEL: en el celular (menos de 768 px) el menu de la izquierda se esconde para que cada pantalla use todo el ancho
-           (pedido del usuario el 2026-11-20: el menu ocupaba media pantalla). Se abre con el boton de las tres rayas del
-           encabezado, encima de la pantalla, y se cierra al elegir una opcion, al tocar fuera o con Escape (oikosMenu) */
+        /* SISDEL: en el celular el menu de la izquierda se esconde para que cada pantalla use todo el ancho (pedido del usuario
+           el 2026-11-20: el menu ocupaba media pantalla). Se abre con el boton de las tres rayas del encabezado, encima de la
+           pantalla, y se cierra al elegir una opcion, al tocar fuera o con Escape (oikosMenu). Desde el 2026-12-12 (pedido del
+           usuario con una captura del telefono ACOSTADO, 844 px de ancho, donde el menu seguia fijo y ocupaba un tercio) vale
+           tambien hasta 1023 px en una pantalla TACTIL (pointer: coarse): el telefono acostado y la tableta de pie. En una
+           computadora con la ventana angosta (768 a 1023 px, con raton) el menu sigue fijo, como siempre. Lo demas del celular
+           sigue en menos de 768 px */
         #oikos-menu-btn, #oikos-menu-backdrop { display: none; }
-        @media (max-width: 767px) {
+        @media (max-width: 767px), (max-width: 1023px) and (pointer: coarse) {
             #oikos-sidebar { position: fixed; top: 0; bottom: 0; left: 0; z-index: 45; width: min(16rem, 82vw); overflow-y: auto; transform: translateX(-100%); transition: transform 0.2s ease; }
             body.oikos-menu-open #oikos-sidebar { transform: none; box-shadow: 0 0 40px rgba(0, 0, 0, 0.5); }
             body.oikos-menu-open #oikos-menu-backdrop { display: block; position: fixed; inset: 0; z-index: 44; background: rgba(15, 23, 42, 0.6); }
             #oikos-menu-btn { display: inline-flex; }
+            #oikos-header { padding-left: 1rem; padding-right: 1rem; }
+        }
+        @media (max-width: 767px) {
             #oikos-header { padding-left: 0.75rem; padding-right: 0.75rem; height: 3.25rem; }
             #current-date { display: none; }
             /* La lista de Residentes cabe en el ancho: sin las columnas DPI, Telefono y Lote (estan en la ficha de cada
@@ -585,7 +592,7 @@
         <main class="flex-1 flex flex-col h-full relative overflow-hidden min-w-0">
             <header id="oikos-header" class="h-16 bg-white/80 dark:bg-slate-800/80 backdrop-blur-md border-b border-slate-200 dark:border-slate-700 flex items-center justify-between px-8 z-10 sticky top-0">
                 <div class="flex items-center gap-3 min-w-0">
-                    <!-- SISDEL: el boton del menu (solo en el celular) -->
+                    <!-- SISDEL: el boton del menu (en el celular, de pie o acostado, y en la tableta de pie) -->
                     <button type="button" id="oikos-menu-btn" onclick="oikosMenu(true)" aria-label="Abrir el menú" aria-expanded="false" class="items-center justify-center w-10 h-10 -ml-1 rounded-lg text-slate-600 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 transition"><i class="fas fa-bars text-lg"></i></button>
                     <h2 id="page-title" class="text-xl font-semibold text-slate-800 dark:text-white tracking-tight truncate">Dashboard General</h2>
                 </div>
@@ -4041,7 +4048,7 @@
             if (v === 'settings') { renderSettings(); renderVisitLimits(); }
             oikosMenu(false);   // SISDEL: en el celular, al elegir una opcion se ve solo esa pantalla
         }
-        // SISDEL: abre o cierra el menu en el celular (en pantallas anchas siempre se ve y esto no cambia nada)
+        // SISDEL: abre o cierra el menu en el celular, de pie o acostado (en pantallas anchas siempre se ve y esto no cambia nada)
         function oikosMenu(open) {
             document.body.classList.toggle('oikos-menu-open', !!open);
             const btn = document.getElementById('oikos-menu-btn');
@@ -6744,6 +6751,51 @@
             const day = String(d.getDate()).padStart(2, '0') + ' ' + months[d.getMonth()];
             return d.getFullYear() === new Date().getFullYear() ? day : day + ' ' + d.getFullYear();
         }
+        // SISDEL (pedido del usuario el 2026-12-12: "los ultimos movimientos ahi deben de tener un icono pequeño cuando se les
+        // emitio recibo SAT, asi muy minimalista"): el pago con documento CERTIFICADO ante la SAT lleva un icono pequeno antes del
+        // monto (el de los botones "recibo SAT"; al pasar el cursor dice el numero). Solo donde se ve lo de la SAT (felReadable).
+        // El documento no viaja en el pago: se pregunta por cada pago de la lista (felFind, una lectura por pago y como mucho
+        // cada medio minuto) y el icono sigue a lo ultimo que se supo (felFound): emitirlo o anularlo lo cambia al momento
+        var ACC_FEL_FRESH_MS = 30 * 1000;
+        var accFelAt = {};          // por pago: cuando se pregunto por ultima vez
+        var accFelWaiting = false;  // se espera a que llegue la conexion con Digifact para volver a pintar
+        function accFelKnown(txId) { return typeof felFound === 'object' && felFound ? felFound[txId] : null; }
+        function accFelTitle(found) { const doc = found && found.doc; return felCertified(found) ? felDocLabel(doc.docType) + ' SAT' + (doc.number ? ' No. ' + doc.number : '') : ''; }
+        function accFelIcon(tx, esc) {
+            if (!felReadable() || !felCash(tx)) return '';
+            const title = accFelTitle(accFelKnown(tx.id));
+            return `<span class="acc-fel shrink-0 text-[11px] leading-none text-sky-500 dark:text-sky-400${title ? '' : ' hidden'}" title="${esc(title)}" aria-label="${esc(title)}"><i class="fas fa-file-invoice"></i></span>`;
+        }
+        // Pone o quita el icono de un pago segun lo ultimo que se supo de su documento (lo llama felFind)
+        function accFelPaint(txId) {
+            const box = document.getElementById('acc-last-list');
+            const row = box ? Array.from(box.querySelectorAll('.acc-last-row')).find((el) => el.dataset.id === String(txId)) : null;
+            const icon = row ? row.querySelector('.acc-fel') : null;
+            if (!icon) return;
+            const title = accFelTitle(accFelKnown(txId));
+            icon.classList.toggle('hidden', !title);
+            icon.title = title;
+            icon.setAttribute('aria-label', title);
+        }
+        function accFelRefresh(list) {
+            const api = felApi();
+            if (!api) return;
+            // La conexion con Digifact llega un momento despues de abrir: cuando llega, se vuelve a pintar
+            if (api.state && !api.state.ready) {
+                if (!accFelWaiting && typeof api.onChange === 'function') {
+                    accFelWaiting = true;
+                    const off = api.onChange(() => { off(); accFelWaiting = false; renderAccounting(); });
+                }
+                return;
+            }
+            if (!felReadable()) return;
+            const now = Date.now();
+            list.filter(felCash).forEach((tx) => {
+                if (now - (accFelAt[tx.id] || 0) < ACC_FEL_FRESH_MS) return;
+                accFelAt[tx.id] = now;   // se anota antes de preguntar: otra pintada no repite la lectura
+                felFind(tx.id).catch((error) => { accFelAt[tx.id] = 0; console.warn('fel: no se pudo buscar el documento del pago', error); });
+            });
+        }
         function renderAccounting() {
             const box = document.getElementById('acc-last-list');
             // Solo se pinta con Contabilidad a la vista: muchos lugares llaman a esta funcion despues de cada cambio
@@ -6761,9 +6813,11 @@
                     return `<button type="button" data-id="${esc(t.id)}" onclick="openTxDetail(this.dataset.id)" title="Ver el detalle del movimiento" class="acc-last-row w-full flex items-center gap-3 px-5 py-3 text-left hover:bg-slate-50 dark:hover:bg-slate-700/40 transition">
                         <span class="w-14 shrink-0 text-xs text-slate-400 dark:text-slate-500 tabular-nums">${esc(accShortDate(t.date))}</span>
                         <span class="min-w-0 flex-1 truncate text-sm"><span class="font-medium text-slate-800 dark:text-slate-100">${esc(main)}</span>${sub ? `<span class="text-slate-400 dark:text-slate-500"> · ${esc(sub)}</span>` : ''}</span>
+                        ${accFelIcon(t, esc)}
                         <span class="shrink-0 text-sm font-semibold tabular-nums ${isInc ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-700 dark:text-slate-200'}">${isInc ? '+' : '&minus;'}&nbsp;${formatMoney(t.amount)}</span>
                     </button>`;
                 }).join('') : '<p class="px-5 py-6 text-sm text-slate-500 dark:text-slate-400">Aún no hay pagos ni gastos registrados.</p>';
+                accFelRefresh(list);
             }
             renderCharges();
         }
@@ -15437,6 +15491,8 @@
                 break;
             }
             felFound[txId] = found;
+            accFelAt[txId] = Date.now();
+            accFelPaint(txId);   // el icono de "Ultimos movimientos" sigue a lo ultimo que se supo del documento
             return found;
         }
         function felStatusText(found) {
@@ -16188,6 +16244,7 @@
                         const known = felFound[st.txId];
                         try { st.found = await felFind(st.txId); } catch (e) { st.found = known; felFound[st.txId] = known; }
                         if (!felCertified(st.found)) { st.found = known; felFound[st.txId] = known; }
+                        accFelPaint(st.txId);   // el icono de "Ultimos movimientos" aparece en cuanto se certifica
                         st.view = 'done';
                         felPaint();
                     } else { const text = st.message; felPaint(); st.message = text; felPaintTotals(); }

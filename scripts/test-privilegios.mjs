@@ -922,8 +922,12 @@ yes('admin.html carga la pantalla de privilegios', /privilegios-ui\.js/.test(rea
     yes('pagar antes de: el dia antes del proximo cargo de mora, el vencimiento de la cuota en su plazo o "De inmediato"', /if \(next\) payBy = ecDayText\(lastDay\);\s*else if \(late\.length\) payBy = 'De inmediato';/.test(oikos) && /no se le carga más mora; el \$\{ecLongDay\(next\.date\)\} se cargarían/.test(oikos));
     yes('WhatsApp junta las cuotas por ano cuando son muchas (como mucho 12 lineas)', /if \(forText && list\.rows\.length > 12\) \{\s*const groups = SisdelReportesOikos\.pendingByYear\(list, \{ max: 11 \}\);/.test(oikos));
     // OIKOS en el celular y Contabilidad sin la lista (pedido del usuario el 2026-11-20)
-    yes('en el celular el menu de OIKOS se esconde, se abre con su boton y se cierra al elegir una opcion', /@media \(max-width: 767px\) \{\s*#oikos-sidebar \{ position: fixed;[^}]*transform: translateX\(-100%\)/.test(oikos) && /body\.oikos-menu-open #oikos-sidebar \{ transform: none;/.test(oikos)
+    yes('en el celular el menu de OIKOS se esconde, se abre con su boton y se cierra al elegir una opcion', /@media \(max-width: 767px\), \(max-width: 1023px\) and \(pointer: coarse\) \{\s*#oikos-sidebar \{ position: fixed;[^}]*transform: translateX\(-100%\)/.test(oikos) && /body\.oikos-menu-open #oikos-sidebar \{ transform: none;/.test(oikos)
         && /<aside id="oikos-sidebar"/.test(oikos) && /id="oikos-menu-btn" onclick="oikosMenu\(true\)"/.test(oikos) && /<div id="oikos-menu-backdrop" onclick="oikosMenu\(false\)"><\/div>/.test(oikos) && /oikosMenu\(false\);\s*\/\/ SISDEL: en el celular, al elegir una opcion/.test(oikos));
+    // Pedido del usuario el 2026-12-12 (captura del telefono acostado, 844 px): el menu abatible vale tambien hasta 1023 px en una
+    // pantalla tactil; lo demas del celular (encabezado mas bajo, sin fecha, columnas de Residentes) sigue en menos de 768 px
+    yes('el menu abatible vale tambien con el telefono acostado (hasta 1023 px, pantalla tactil) y lo demas del celular sigue en menos de 768 px', /@media \(max-width: 767px\), \(max-width: 1023px\) and \(pointer: coarse\) \{[^@]*#oikos-menu-btn \{ display: inline-flex; \}[^@]*\}\s*@media \(max-width: 767px\) \{\s*#oikos-header \{[^}]*height: 3\.25rem; \}\s*#current-date \{ display: none; \}/.test(oikos)
+        && !/pointer: coarse\) \{[^@]*#current-date/.test(oikos));
     yes('en el celular la lista de Residentes cabe (sin DPI, telefono ni lote) y la barra de SISDEL va en una linea', /#view-residents table tr > th:nth-child\(3\)/.test(oikos) && /\.fin-bar \{ flex-wrap: nowrap;/.test(read('finanzas.html')) && /\.sync-pill\[data-state="ok"\] #syncText \{ display: none; \}/.test(read('finanzas.html')));
     yes('Contabilidad ya no trae la lista completa de movimientos ni sus filtros, y lleva al Estado de cuenta general', !oikos.includes('id="accounting-table-body"') && !/onclick="setTxFilter\(/.test(oikos) && /id="acc-moves-note"/.test(oikos) && /function openMovementsReport\(\) \{\s*navigate\('reports'\);\s*selectReport\('account-statement'\);/.test(oikos));
     // Ingreso y Gasto son los botones principales de Contabilidad: mas grandes y de color lleno (2026-12-04)
@@ -932,6 +936,13 @@ yes('admin.html carga la pantalla de privilegios', /privilegios-ui\.js/.test(rea
     // Contabilidad: solo los ultimos 8 movimientos de dinero y el boton "Ver todos los movimientos" (2026-12-04)
     const accCard = (oikos.match(/<div id="acc-moves-note"[\s\S]*?\n {20}<\/div>/) || [''])[0];
     const accJs = oikos.slice(oikos.indexOf('function lastCashMovements()'), oikos.indexOf('function renderCharges()'));
+    // Pedido del usuario el 2026-12-12: un icono pequeno en el pago con recibo SAT certificado
+    yes('Ultimos movimientos: el pago con documento certificado ante la SAT lleva un icono pequeno, solo donde se ve lo de la SAT', /function accFelIcon\(tx, esc\) \{\s*if \(!felReadable\(\) \|\| !felCash\(tx\)\) return '';/.test(accJs)
+        && /class="acc-fel shrink-0 text-\[11px\][^"]*\$\{title \? '' : ' hidden'\}"[^>]*><i class="fas fa-file-invoice"><\/i><\/span>/.test(accJs) && /\$\{accFelIcon\(t, esc\)\}/.test(accJs)
+        && /function accFelTitle\(found\) \{[^\n]*felCertified\(found\) \?/.test(accJs));
+    yes('el icono pregunta por cada pago de la lista como mucho cada medio minuto y sigue a lo ultimo que se supo del documento', /var ACC_FEL_FRESH_MS = 30 \* 1000;/.test(accJs)
+        && /if \(now - \(accFelAt\[tx\.id\] \|\| 0\) < ACC_FEL_FRESH_MS\) return;\s*accFelAt\[tx\.id\] = now;/.test(accJs) && /accFelRefresh\(list\);/.test(accJs)
+        && /felFound\[txId\] = found;\s*accFelAt\[txId\] = Date\.now\(\);\s*accFelPaint\(txId\);/.test(oikos) && /accFelPaint\(st\.txId\);/.test(oikos));
     yes('Contabilidad muestra "Ultimos movimientos" y el boton dice "Ver todos los movimientos"', /Últimos movimientos/.test(accCard) && /<div id="acc-last-list"/.test(accCard)
         && /<button type="button" onclick="openMovementsReport\(\)"[^>]*>Ver todos los movimientos</.test(accCard) && !/Dónde están los movimientos/.test(oikos));
     yes('son los ultimos 8 pagos y gastos vivos (sin cuotas, cargos ni saldos de apertura), del mas reciente al mas antiguo', /const LAST = 8;/.test(accJs)

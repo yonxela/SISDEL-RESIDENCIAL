@@ -6764,18 +6764,63 @@
         function accFelIcon(tx, esc) {
             if (!felReadable() || !felCash(tx)) return '';
             const title = accFelTitle(accFelKnown(tx.id));
-            return `<span class="acc-fel shrink-0 text-[11px] leading-none text-sky-500 dark:text-sky-400${title ? '' : ' hidden'}" title="${esc(title)}" aria-label="${esc(title)}"><i class="fas fa-file-invoice"></i></span>`;
+            return `<span class="acc-fel shrink-0 text-[11px] leading-none text-sky-500 dark:text-sky-400${title ? '' : ' hidden'}" data-fel-tx="${esc(tx.id)}" title="${esc(title)}" aria-label="${esc(title)}"><i class="fas fa-file-invoice"></i></span>`;
         }
-        // Pone o quita el icono de un pago segun lo ultimo que se supo de su documento (lo llama felFind)
+        // Pone o quita el icono de un pago segun lo ultimo que se supo de su documento (lo llama felFind): en "Ultimos
+        // movimientos" y en el Estado de cuenta general (2026-12-13), donde este ese pago
         function accFelPaint(txId) {
-            const box = document.getElementById('acc-last-list');
-            const row = box ? Array.from(box.querySelectorAll('.acc-last-row')).find((el) => el.dataset.id === String(txId)) : null;
-            const icon = row ? row.querySelector('.acc-fel') : null;
-            if (!icon) return;
             const title = accFelTitle(accFelKnown(txId));
-            icon.classList.toggle('hidden', !title);
-            icon.title = title;
-            icon.setAttribute('aria-label', title);
+            const id = String(txId);
+            const sel = '.acc-fel[data-fel-tx="' + (window.CSS && CSS.escape ? CSS.escape(id) : id.replace(/["\\]/g, '\\$&')) + '"]';
+            document.querySelectorAll(sel).forEach((icon) => {
+                if (icon.dataset.felTx !== id) return;
+                icon.classList.toggle('hidden', !title);
+                icon.title = title;
+                icon.setAttribute('aria-label', title);
+            });
+        }
+        // SISDEL (pedido del usuario el 2026-12-13, con el Estado de cuenta general a la vista: "aqui hay que agregar el icono de
+        // recibos sat"): el mismo icono junto al No. de Documento de cada pago con recibo certificado. El reporte puede traer miles
+        // de pagos: se pregunta SOLO por los que se ven en pantalla al bajar por la tabla (IntersectionObserver), con la misma
+        // espera de medio minuto por pago; lo que ya se sabe (felFound) sale pintado de una vez. La impresion, el PDF, el Excel y
+        // WhatsApp no cambian (el icono no tiene texto)
+        var repFelObserver = null;
+        var repFelWaiting = false;
+        function repFelStop() {
+            if (repFelObserver) { repFelObserver.disconnect(); repFelObserver = null; }
+        }
+        function repFelAsk(txId) {
+            if (!txId || Date.now() - (accFelAt[txId] || 0) < ACC_FEL_FRESH_MS) return;
+            accFelAt[txId] = Date.now();
+            felFind(txId).catch((error) => { accFelAt[txId] = 0; console.warn('fel: no se pudo buscar el documento del pago', error); });
+        }
+        function repFelWatch(d, tbody) {
+            repFelStop();
+            if (!d || !d.felIcons || !tbody) return;
+            const api = felApi();
+            if (!api) return;
+            // La conexion con Digifact llega un momento despues de abrir: cuando llega, se vuelve a pintar el reporte con los iconos
+            if (api.state && !api.state.ready) {
+                if (!repFelWaiting && typeof api.onChange === 'function') {
+                    repFelWaiting = true;
+                    const off = api.onChange(() => { off(); repFelWaiting = false; if (currentReportData && currentReportData.felIcons) renderCurrentReport(); });
+                }
+                return;
+            }
+            if (!felReadable() || typeof IntersectionObserver === 'undefined') return;
+            const icons = tbody.querySelectorAll('.acc-fel');
+            if (!icons.length) return;
+            // Se vigila la FILA y no el icono: el icono oculto (display none) nunca cuenta como visible
+            const rows = new Map();
+            repFelObserver = new IntersectionObserver((entries) => {
+                entries.forEach((entry) => { if (entry.isIntersecting) repFelAsk(rows.get(entry.target)); });
+            }, { rootMargin: '200px 0px' });
+            icons.forEach((icon) => {
+                const row = icon.closest('tr') || icon.parentElement;
+                if (!row) return;
+                rows.set(row, icon.dataset.felTx);
+                repFelObserver.observe(row);
+            });
         }
         function accFelRefresh(list) {
             const api = felApi();
@@ -11175,6 +11220,7 @@
             const tbody = document.getElementById('rep-tbody');
             const tfoot = document.getElementById('rep-tfoot');
             const emptyEl = document.getElementById('rep-empty');
+            repFelStop();   // SISDEL: la vigilancia de los iconos SAT es de la tabla que se va a reemplazar
             if (!d || !thead || !tbody || !tfoot) return;
             titleEl.textContent = d.title;
             // SISDEL: la indicacion de uso (hint) solo va en pantalla; el resumen tambien va al PDF, Excel y WhatsApp.
@@ -11277,6 +11323,7 @@
             } else {
                 tfoot.innerHTML = '';
             }
+            repFelWatch(d, tbody);
         }
 
         function toggleReportChart() {
@@ -11954,9 +12001,12 @@
             const refCell = function (tx) {
                 const code = tx.receiptNum || (tx.id || '').slice(-6).toUpperCase();
                 const escId = String(tx.id || '').replace(/'/g, "\\'");
-                return '<button type="button" onclick="openTxDetail(\'' + escId + '\')"' +
+                const button = '<button type="button" onclick="openTxDetail(\'' + escId + '\')"' +
                     ' class="font-mono font-semibold text-indigo-600 dark:text-indigo-400 hover:text-indigo-800 dark:hover:text-indigo-300 hover:underline transition"' +
                     ' title="Ver detalle del movimiento">' + code + '</button>';
+                // SISDEL (2026-12-13): el pago con recibo SAT lleva el icono celeste antes del numero (ver repFelWatch)
+                const icon = accFelIcon(tx, bankEsc);
+                return icon ? '<span class="inline-flex items-center justify-end gap-1.5 whitespace-nowrap">' + icon + button + '</span>' : button;
             };
             // Fila de saldo inicial — solo si hay 'from' y el saldo != 0.
             // No tiene tx asociada, así que la columna Ref. queda en '—'.
@@ -12004,6 +12054,7 @@
                 highlights: sisdelDebtHighlights(sisdelOwedTotals()),
                 highlightsNote: 'Lo que deben hoy los residentes (al ' + localDayKey(new Date()) + '), aparte de la caja de este reporte',
                 hint: 'Toque el No. de Documento para ver el detalle',
+                felIcons: true,   // SISDEL: los pagos con recibo SAT llevan su icono (repFelWatch)
                 notice: txs.length ? '' : sisdelNoCashNotice('pagos ni gastos', from, to),
                 emptyText: 'No hay pagos ni gastos registrados en este período.',
                 headers: ['Fecha', 'Hora', 'No. Documento', 'Lote / Casa', 'Concepto', 'Ingresos', 'Egresos', 'Saldo'],

@@ -943,6 +943,17 @@ yes('admin.html carga la pantalla de privilegios', /privilegios-ui\.js/.test(rea
     yes('el icono pregunta por cada pago de la lista como mucho cada medio minuto y sigue a lo ultimo que se supo del documento', /var ACC_FEL_FRESH_MS = 30 \* 1000;/.test(accJs)
         && /if \(now - \(accFelAt\[tx\.id\] \|\| 0\) < ACC_FEL_FRESH_MS\) return;\s*accFelAt\[tx\.id\] = now;/.test(accJs) && /accFelRefresh\(list\);/.test(accJs)
         && /felFound\[txId\] = found;\s*accFelAt\[txId\] = Date\.now\(\);\s*accFelPaint\(txId\);/.test(oikos) && /accFelPaint\(st\.txId\);/.test(oikos));
+    // Pedido del usuario el 2026-12-13: el mismo icono en el Estado de cuenta general, junto al No. de Documento
+    const ledgerJs = oikos.slice(oikos.indexOf('function buildAccountStatementReport()'), oikos.indexOf('function buildAccountStatementReport()') + 9000);
+    const paintJs = oikos.slice(oikos.indexOf('function paintReportTable()'), oikos.indexOf('function stripCellHtml('));
+    yes('Estado de cuenta general: el pago con recibo SAT lleva el icono antes del No. de Documento y el icono se pinta en cualquier lista donde este el pago', /const icon = accFelIcon\(tx, bankEsc\);\s*return icon \? '<span class="inline-flex items-center justify-end gap-1\.5 whitespace-nowrap">' \+ icon \+ button \+ '<\/span>' : button;/.test(ledgerJs)
+        && /felIcons: true,/.test(ledgerJs) && /class="acc-fel [^"]*" data-fel-tx="\$\{esc\(tx\.id\)\}"/.test(accJs)
+        && /function accFelPaint\(txId\) \{[\s\S]{0,400}'\.acc-fel\[data-fel-tx="' \+[\s\S]{0,200}document\.querySelectorAll\(sel\)/.test(accJs));
+    yes('en el reporte se pregunta solo por los pagos que se ven en pantalla (IntersectionObserver), con la misma espera de medio minuto, y la vigilancia se renueva con cada tabla', /function repFelWatch\(d, tbody\) \{\s*repFelStop\(\);\s*if \(!d \|\| !d\.felIcons \|\| !tbody\) return;/.test(accJs)
+        && /new IntersectionObserver\(\(entries\) => \{\s*entries\.forEach\(\(entry\) => \{ if \(entry\.isIntersecting\) repFelAsk\(rows\.get\(entry\.target\)\); \}\);/.test(accJs)
+        && /const row = icon\.closest\('tr'\) \|\| icon\.parentElement;[\s\S]{0,120}repFelObserver\.observe\(row\);/.test(accJs)
+        && /function repFelAsk\(txId\) \{\s*if \(!txId \|\| Date\.now\(\) - \(accFelAt\[txId\] \|\| 0\) < ACC_FEL_FRESH_MS\) return;/.test(accJs)
+        && /const emptyEl = document\.getElementById\('rep-empty'\);\s*repFelStop\(\);/.test(paintJs) && /repFelWatch\(d, tbody\);\s*\}\n/.test(paintJs));
     yes('Contabilidad muestra "Ultimos movimientos" y el boton dice "Ver todos los movimientos"', /Últimos movimientos/.test(accCard) && /<div id="acc-last-list"/.test(accCard)
         && /<button type="button" onclick="openMovementsReport\(\)"[^>]*>Ver todos los movimientos</.test(accCard) && !/Dónde están los movimientos/.test(oikos));
     yes('son los ultimos 8 pagos y gastos vivos (sin cuotas, cargos ni saldos de apertura), del mas reciente al mas antiguo', /const LAST = 8;/.test(accJs)

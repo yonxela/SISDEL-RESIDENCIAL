@@ -603,6 +603,27 @@ async function run() {
             await felFind('rb-pago-1'); return [off, !icon().classList.contains('hidden')]; })()`);
         equal('el icono sigue a lo ultimo que se supo del documento: se quita si se anula y vuelve al leerlo certificado', follows, [true, true]);
 
+        // Estado de cuenta general: el mismo icono junto al No. de Documento (pedido del usuario el 2026-12-13). Se olvida lo que se
+        // sabia del pago para comprobar que se pregunta al verse la fila en pantalla
+        await oikos(`(() => { delete felFound['rb-pago-1']; accFelAt['rb-pago-1'] = 0; navigate('reports'); selectReport('account-statement'); })()`);
+        await waitOikos(`!!document.querySelector('#rep-tbody .acc-fel[data-fel-tx="rb-pago-1"]')`, 'la fila del pago en el Estado de cuenta general');
+        const unknownAtFirst = await oikos(`(() => { const icon = document.querySelector('#rep-tbody .acc-fel[data-fel-tx="rb-pago-1"]'); const hidden = icon.classList.contains('hidden'); icon.scrollIntoView({ block: 'center' }); return hidden; })()`);
+        await waitOikos(`(() => { const icon = document.querySelector('#rep-tbody .acc-fel[data-fel-tx="rb-pago-1"]'); return !!icon && !icon.classList.contains('hidden'); })()`, 'el icono del recibo SAT en el Estado de cuenta general');
+        await sleep(600);
+        const ledger = await oikos(`(() => { const out = { rows: {}, expenses: true, code: '', exported: '' };
+            const byId = new Map((Store.get('transactions') || []).map((t) => [String(t.id), t]));
+            document.querySelectorAll('#rep-tbody tr').forEach((tr) => { const btn = tr.querySelector('button[onclick^="openTxDetail"]'); if (!btn) return;
+                const id = (btn.getAttribute('onclick').match(/openTxDetail\\('([^']+)'\\)/) || [])[1]; const icon = tr.querySelector('.acc-fel');
+                out.rows[id] = icon ? (icon.classList.contains('hidden') ? 'sin' : icon.title) : 'nada';
+                if ((byId.get(id) || {}).type !== 'income' && icon) out.expenses = false;
+                if (id === 'rb-pago-1') out.code = btn.textContent.trim(); });
+            const model = currentReportModel(false); const table = model && model.tables && model.tables[0];
+            const row = table ? table.rows.find((r) => r.indexOf(out.code) >= 0) : null; out.exported = row ? row[2] : '';
+            return out; })()`);
+        equal('Estado de cuenta general: el pago con recibo lleva el icono con su numero (preguntado al verse en pantalla); el pago sin recibo y los gastos, no',
+            [unknownAtFirst, ledger.rows['rb-pago-1'], ledger.rows['rb-pago-5'], ledger.expenses], [true, `Recibo SAT No. ${firstDoc.number}`, 'sin', true]);
+        equal('la impresion, el PDF y el Excel del reporte no cambian: el No. de Documento sale solo con su numero', [ledger.code, ledger.exported], ['RB-PAGO-1', 'RB-PAGO-1']);
+
         const usageDocs = (await condo.collection('fel_uso').get()).docs.map((d) => d.data());
         equal('en total se certificaron cinco documentos de prueba (ninguno repetido); dos se anularon desde el pago y dos siguen vigentes', [usageDocs.map((d) => d.pruebas), usageDocs.map((d) => d.pruebas_anuladas), (await invoices.where('status', '==', 'certified').get()).size, (await invoices.get()).size], [[5], [2], 2, 5]);
         const unexpected = page.errors.filter((e) => !/no admite consumidor final|No se supo si el intento anterior|failed-precondition|invalid-argument|400 \(Bad Request\)/i.test(e));

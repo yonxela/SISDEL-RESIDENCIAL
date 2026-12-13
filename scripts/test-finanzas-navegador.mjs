@@ -1454,7 +1454,7 @@ async function run() {
         record('el concepto pagado baja exactamente lo anotado (y el motor lo aplica a ese concepto)', regs.tx && Math.abs((regs.beforeVal - (regs.afterVal || 0)) - regs.amount) < 0.011, JSON.stringify(regs));
         await oikos(`(() => { closeModal('modal-voucher-options'); })()`);
         // El pago dirigido en el detalle del movimiento y en el comprobante
-        const txShows = await oikos(`(() => { openTxDetail(window.__allocTx); return document.getElementById('tx-detail-body').textContent.includes('Aplicado a:'); })()`);
+        const txShows = await oikos(`(() => { openTxDetail(window.__allocTx); return document.getElementById('tx-detail-body').textContent.includes('Aplicado a'); })()`);
         equal('el detalle del movimiento dice a que conceptos se aplico', txShows, true);
         await oikos(`closeModal('modal-tx-detail')`);
         const pdfHeights = await oikos(`(() => {

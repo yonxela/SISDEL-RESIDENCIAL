@@ -2938,10 +2938,13 @@
          botones para Imprimir o Descargar el comprobante. Tiene un botón
          "← Volver" prominente que cierra este modal y deja visible el
          estado de cuenta de fondo. -->
-    <div id="modal-tx-detail" class="fixed inset-0 z-[70] flex items-center justify-center glass-overlay hidden-section opacity-0" onclick="if(event.target===this){closeModal('modal-tx-detail')}">
-        <div class="bg-white dark:bg-slate-800 rounded-2xl shadow-2xl w-full max-w-lg max-h-[90vh] overflow-y-auto" id="tx-detail-card">
+    <!-- SISDEL (pedido del usuario el 2026-12-13: "que se vea mas ordenado y facil de entender ... un poco mas grande el
+         container y quiza un color gris o claro"): mas ancha (max-w-2xl), el monto en grande arriba y los datos en una lista de
+         dos columnas; en el tema oscuro, gris (slate-700) en vez del azul oscuro de las demas ventanas -->
+    <div id="modal-tx-detail" class="fixed inset-0 z-[70] flex items-center justify-center p-4 glass-overlay hidden-section opacity-0" onclick="if(event.target===this){closeModal('modal-tx-detail')}">
+        <div class="bg-white dark:bg-slate-700 rounded-2xl shadow-2xl w-full max-w-2xl max-h-[92vh] overflow-y-auto" id="tx-detail-card">
             <!-- Header con back button -->
-            <div class="sticky top-0 z-10 bg-white dark:bg-slate-800 border-b border-slate-200 dark:border-slate-700 px-6 py-4 flex items-center justify-between rounded-t-2xl">
+            <div class="sticky top-0 z-10 bg-white dark:bg-slate-700 border-b border-slate-200 dark:border-slate-600 px-6 py-4 flex items-center justify-between rounded-t-2xl">
                 <button onclick="closeModal('modal-tx-detail')" class="flex items-center text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white text-sm font-semibold transition group">
                     <i class="fas fa-arrow-left mr-2 group-hover:-translate-x-0.5 transition-transform"></i>
                     <span>Volver</span>
@@ -2952,11 +2955,11 @@
                 </button>
             </div>
             <!-- Body -->
-            <div class="p-6 space-y-4" id="tx-detail-body">
+            <div class="px-6 py-7 sm:px-8 space-y-6" id="tx-detail-body">
                 <!-- Inyectado dinámicamente por openTxDetail() -->
             </div>
             <!-- Footer con acciones -->
-            <div class="sticky bottom-0 z-10 bg-slate-50 dark:bg-slate-900 border-t border-slate-200 dark:border-slate-700 px-6 py-4 rounded-b-2xl flex flex-wrap gap-2 justify-end" id="tx-detail-footer">
+            <div class="sticky bottom-0 z-10 bg-white/95 dark:bg-slate-700/95 backdrop-blur border-t border-slate-200 dark:border-slate-600 px-4 py-3 sm:px-8 sm:py-4 rounded-b-2xl flex flex-wrap gap-2 justify-end" id="tx-detail-footer">
                 <!-- Botones inyectados según tipo de tx -->
             </div>
         </div>
@@ -15673,16 +15676,17 @@
         function txFelBlock(tx) {
             if (!felReadable() || !felCash(tx)) return '';
             const id = bankEsc(tx.id);
-            return `<div class="pt-3 border-t border-slate-100 dark:border-slate-700${tx.deleted ? ' hidden' : ''}" id="tx-fel" data-tx="${id}">
-                <p class="text-xs uppercase text-slate-400 font-semibold mb-1.5"><i class="fas fa-file-invoice mr-1"></i> Documento de la SAT</p>
-                <div class="flex items-center justify-between gap-3 flex-wrap">
+            // SISDEL (2026-12-13): en su propio recuadro, como la lista del detalle del movimiento
+            return `<section class="${tx.deleted ? 'hidden' : ''}" id="tx-fel" data-tx="${id}">
+                <h4 class="mb-2 px-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-300">Documento de la SAT</h4>
+                <div class="flex items-center justify-between gap-3 flex-wrap rounded-xl border border-slate-200 dark:border-slate-600 bg-slate-50/70 dark:bg-slate-800/40 px-4 py-3">
                     <p class="text-sm text-slate-700 dark:text-slate-200 flex-1 min-w-0" id="tx-fel-status">Buscando si ya tiene documento...</p>
                     <div class="flex items-center gap-2 flex-wrap">
                         <button type="button" id="tx-fel-cancel" onclick="openFelCancel('${id}')" class="hidden px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition bg-rose-600 hover:bg-rose-700 text-white"><i class="fas fa-ban"></i><span id="tx-fel-cancel-text">Anular recibo SAT</span></button>
                         <button type="button" id="tx-fel-open" onclick="openFel('${id}')" class="px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 dark:bg-slate-800 dark:hover:bg-slate-700 dark:text-slate-100 dark:border-slate-600"><i class="fas fa-file-invoice"></i><span id="tx-fel-btn">Recibo SAT</span></button>
                     </div>
                 </div>
-            </div>`;
+            </section>`;
         }
         function paintTxFel(tx) {
             const box = document.getElementById('tx-fel');
@@ -19375,132 +19379,129 @@
             const body = document.getElementById('tx-detail-body');
             let html = '';
 
+            // SISDEL (pedido del usuario el 2026-12-13: "que se vea mas ordenado y facil de entender, siento que se percibe un poco
+            // saturado"): arriba el tipo, el monto en grande y la fecha; despues una lista de dos columnas (el dato a la izquierda y su
+            // valor a la derecha) y, aparte, el documento de la SAT y la imagen. Son los mismos datos y notas de antes
+            const note = 'font-normal text-xs text-slate-500 dark:text-slate-300 mt-1';
+            const row = (label, value, cls) => `<div class="${cls ? cls + ' ' : ''}grid gap-x-6 gap-y-0.5 px-4 py-3 sm:grid-cols-[11rem_minmax(0,1fr)]">
+                    <p class="text-sm text-slate-500 dark:text-slate-300">${label}</p>
+                    <div class="text-sm font-medium text-slate-800 dark:text-white break-words min-w-0">${value}</div>
+                </div>`;
+            const group = (title, rows) => rows ? `<section>
+                    ${title ? `<h4 class="mb-2 px-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-300">${title}</h4>` : ''}
+                    <div class="rounded-xl border border-slate-200 dark:border-slate-600 bg-slate-50/70 dark:bg-slate-800/40 divide-y divide-slate-200 dark:divide-slate-600">${rows}</div>
+                </section>` : '';
+
             // Anulado: banda de aviso con motivo y fecha.
             if (tx.deleted) {
-                html += `<div class="p-3 rounded-lg bg-slate-100 dark:bg-slate-700/60 border border-slate-300 dark:border-slate-600 text-sm">
-                    <p class="font-bold text-slate-700 dark:text-slate-200"><i class="fas fa-ban mr-1"></i> Movimiento ANULADO${tx.deleted_at ? ' el ' + new Date(tx.deleted_at).toLocaleString('es-MX') : ''}${tx.deleted_by_name ? ' por ' + esc(tx.deleted_by_name) : ''}</p>
-                    <p class="text-xs text-slate-500 dark:text-slate-400 mt-1">Motivo: ${esc(tx.deleted_reason || 'Sin motivo')}. No afecta saldos ni reportes.</p>
+                html += `<div class="px-4 py-3 rounded-xl bg-slate-100 dark:bg-slate-800/60 border border-slate-300 dark:border-slate-500 text-sm">
+                    <p class="font-bold text-slate-700 dark:text-slate-100"><i class="fas fa-ban mr-1"></i> Movimiento ANULADO${tx.deleted_at ? ' el ' + new Date(tx.deleted_at).toLocaleString('es-MX') : ''}${tx.deleted_by_name ? ' por ' + esc(tx.deleted_by_name) : ''}</p>
+                    <p class="text-xs text-slate-500 dark:text-slate-300 mt-1">Motivo: ${esc(tx.deleted_reason || 'Sin motivo')}. No afecta saldos ni reportes.</p>
                 </div>`;
             }
 
-            // Resumen
-            html += `<div class="flex items-start justify-between gap-4 pb-3 border-b border-slate-100 dark:border-slate-700">
-                <div class="min-w-0 flex-1">
-                    <p class="text-xs uppercase text-slate-400 font-semibold mb-1">Concepto</p>
-                    <p class="text-base font-bold text-slate-800 dark:text-white break-words ${tx.deleted ? 'line-through opacity-60' : ''}">${esc(tx.concept)}</p>
-                    ${isCharge && txFeePeriod(tx) ? `<p class="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5"><i class="fas fa-calendar-alt mr-1"></i>Cuota del período ${esc(feePeriodLongLabel(txFeePeriod(tx)))}${tx.manual ? ' · aplicada manualmente' : tx.auto ? ' · automática' : ''}</p>` : ''}
-                    ${isCharge && tx.breakdown ? `<p class="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5"><i class="fas fa-layer-group mr-1"></i>${esc(SisdelCuotas.listParts(tx.breakdown, (Store.get('settings') || {}).currency))}</p>` : ''}
-                    ${tx.type === 'income' && tx.alloc && !tx.allocTo ? `<p class="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5"><i class="fas fa-layer-group mr-1"></i>Aplicado a: ${esc(allocLinesOf(tx.alloc).map(([label, value]) => label + ' ' + value).join(' · '))}</p>` : ''}
-                    ${tx.type === 'income' && (!tx.alloc || tx.allocTo) && !tx.deleted && paymentAppliedLines(tx).length ? `<p class="tx-applied text-[11px] text-slate-500 dark:text-slate-400 mt-0.5"><i class="fas fa-layer-group mr-1"></i>Aplicado a: ${esc(paymentAppliedLines(tx).map(([label, value]) => label + ' ' + value).join(' · '))}</p>` : ''}
-                    ${tx.type === 'income' && Array.isArray(tx.allocFix) && tx.allocFix.length ? `<div class="tx-alloc-fix mt-1 space-y-0.5 text-[11px] text-amber-800 dark:text-amber-200">${tx.allocFix.map(f => `<p><i class="fas fa-arrows-turn-to-dots mr-1"></i>Aplicación corregida el ${esc(new Date(f.at).toLocaleString('es-MX'))} por ${esc(f.byName || f.by || '')}: ${esc(f.reason || '')}</p>`).join('')}</div>` : ''}
-                    ${txDateChanged(tx) ? `<p class="text-[11px] font-semibold text-amber-700 dark:text-amber-300 mt-0.5"><i class="fas fa-calendar-day mr-1"></i>Fecha del pago cambiada al registrarlo: se registró el ${esc(new Date(tx.created_at).toLocaleString('es-MX'))}</p>` : ''}
-                    ${isOpeningCredit(tx) ? `<p class="tx-opening-note text-[11px] font-semibold text-sky-700 dark:text-sky-300 mt-0.5"><i class="fas fa-circle-info mr-1"></i>Saldo a favor que traía de antes (carga de saldos${tx.importedFrom ? ': ' + esc(tx.importedFrom) : ''}). Cuenta como pago del residente, pero no es dinero que entró a la caja: no sale en Contabilidad, el tablero ni los reportes de ingresos.</p>` : ''}
-                    ${tx.type === 'income' && parseFloat(tx.creditAfter) > 0.004 ? `<p class="tx-credit-note text-[11px] text-emerald-700 dark:text-emerald-400 mt-0.5"><i class="fas fa-piggy-bank mr-1"></i>Dejó un saldo a favor de ${esc(formatMoney(tx.creditAfter))}${tx.creditNote ? '. ' + esc(tx.creditNote) : ''}</p>` : ''}
-                    ${tx.type === 'mora_discount' ? `<div class="tx-disc-detail mt-1 space-y-0.5 text-[11px] text-slate-600 dark:text-slate-300">
+            // El tipo, el monto y cuando
+            const when = new Date(tx.date);
+            html += `<div class="text-center">
+                <span class="inline-block px-3 py-1 rounded-full text-xs font-semibold ${tipoBadge}">${tipoLabel}</span>
+                <p class="mt-3 text-4xl font-bold tracking-tight tabular-nums ${isInc ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'}${tx.deleted ? ' line-through opacity-60' : ''}">${isInc ? '+' : '-'}${formatMoney(tx.amount)}</p>
+                <p class="mt-1.5 text-sm text-slate-500 dark:text-slate-300">${esc(when.toLocaleDateString('es-MX', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' }))} · ${esc(when.toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit', hour12: true }))}</p>
+            </div>`;
+
+            let rows = '';
+            // SISDEL (pedido del usuario el 2026-12-08: "no dice el nombre registrado de ese lote aqui"): de que residente es el
+            // movimiento, con su lote o casa y su nombre, para revisar que el pago quedo a quien corresponde. Los gastos no llevan residente
+            if (tx.resiId && !isExp) {
+                const owner = (Store.get('residents') || []).find(r => String(r.id) === String(tx.resiId));
+                const ownerText = owner
+                    ? `<span class="font-bold">${esc(owner.unit || 'Sin lote')}</span> · ${esc(owner.name || '')}${owner.fase ? ` <span class="font-normal text-slate-400 dark:text-slate-300">(${esc(faseLabel(owner.fase))})</span>` : ''}`
+                    : '<span class="font-normal italic text-slate-500">Residente que ya no está en la lista</span>';
+                rows += row('Residente', `${ownerText}${owner && !isResidentActive(owner) ? ' <span class="font-normal text-xs text-rose-500">(relación finiquitada)</span>' : ''}`, 'tx-resident');
+            }
+
+            // El concepto, con las notas que lo explican (periodo de la cuota, fecha cambiada, saldo a favor...)
+            rows += row('Concepto', `<p class="${tx.deleted ? 'line-through opacity-60' : ''}">${esc(tx.concept)}</p>
+                    ${isCharge && txFeePeriod(tx) ? `<p class="${note}"><i class="fas fa-calendar-alt mr-1"></i>Cuota del período ${esc(feePeriodLongLabel(txFeePeriod(tx)))}${tx.manual ? ' · aplicada manualmente' : tx.auto ? ' · automática' : ''}</p>` : ''}
+                    ${isCharge && tx.breakdown ? `<p class="${note}"><i class="fas fa-layer-group mr-1"></i>${esc(SisdelCuotas.listParts(tx.breakdown, (Store.get('settings') || {}).currency))}</p>` : ''}
+                    ${tx.type === 'income' && Array.isArray(tx.allocFix) && tx.allocFix.length ? `<div class="tx-alloc-fix mt-1 space-y-0.5 font-normal text-xs text-amber-800 dark:text-amber-200">${tx.allocFix.map(f => `<p><i class="fas fa-arrows-turn-to-dots mr-1"></i>Aplicación corregida el ${esc(new Date(f.at).toLocaleString('es-MX'))} por ${esc(f.byName || f.by || '')}: ${esc(f.reason || '')}</p>`).join('')}</div>` : ''}
+                    ${txDateChanged(tx) ? `<p class="text-xs font-semibold text-amber-700 dark:text-amber-300 mt-1"><i class="fas fa-calendar-day mr-1"></i>Fecha del pago cambiada al registrarlo: se registró el ${esc(new Date(tx.created_at).toLocaleString('es-MX'))}</p>` : ''}
+                    ${isOpeningCredit(tx) ? `<p class="tx-opening-note text-xs font-semibold text-sky-700 dark:text-sky-300 mt-1"><i class="fas fa-circle-info mr-1"></i>Saldo a favor que traía de antes (carga de saldos${tx.importedFrom ? ': ' + esc(tx.importedFrom) : ''}). Cuenta como pago del residente, pero no es dinero que entró a la caja: no sale en Contabilidad, el tablero ni los reportes de ingresos.</p>` : ''}
+                    ${tx.type === 'income' && parseFloat(tx.creditAfter) > 0.004 ? `<p class="tx-credit-note font-normal text-xs text-emerald-700 dark:text-emerald-400 mt-1"><i class="fas fa-piggy-bank mr-1"></i>Dejó un saldo a favor de ${esc(formatMoney(tx.creditAfter))}${tx.creditNote ? '. ' + esc(tx.creditNote) : ''}</p>` : ''}
+                    ${tx.type === 'mora_discount' ? `<div class="tx-disc-detail mt-1 space-y-0.5 font-normal text-xs text-slate-600 dark:text-slate-200">
                         <p><i class="fas fa-calendar-alt mr-1"></i>Meses: ${esc(discMonthsText(tx, true))}</p>
                         <p><i class="fas fa-comment mr-1"></i>Motivo: ${esc(tx.reason || '')}</p>
                         <p><i class="fas fa-user mr-1"></i>Lo hizo: ${esc(tx.byName || tx.byId || '')}</p>
                         ${tx.before && tx.type === 'mora_discount' ? `<p><i class="fas fa-scale-balanced mr-1"></i>Debía ${esc(formatMoney(tx.before.total))} (mora ${esc(formatMoney(tx.before.mora))}) y quedó debiendo ${esc(formatMoney(tx.after ? tx.after.total : 0))}. No se registró dinero.</p>` : ''}
                     </div>` : ''}
-                    ${isBalanceAdjust(tx) ? `<div class="tx-adjust-detail mt-1 space-y-0.5 text-[11px] text-slate-600 dark:text-slate-300">
+                    ${isBalanceAdjust(tx) ? `<div class="tx-adjust-detail mt-1 space-y-0.5 font-normal text-xs text-slate-600 dark:text-slate-200">
                         <p class="font-semibold text-violet-700 dark:text-violet-300"><i class="fas fa-scale-balanced mr-1"></i>Actualización de saldo: no es dinero (no entra en caja ni en Contabilidad).</p>
                         <p><i class="fas fa-comment mr-1"></i>Motivo: ${esc(tx.reason || '')}</p>
                         <p><i class="fas fa-user mr-1"></i>Lo hizo: ${esc(tx.byName || tx.byId || '')}</p>
                         ${tx.before && tx.after ? `<p><i class="fas fa-arrow-right-arrow-left mr-1"></i>Antes ${esc(sajNetText(Math.round((parseFloat(tx.before.net) || 0) * 100), true))}; después ${esc(sajNetText(Math.round((parseFloat(tx.after.net) || 0) * 100)))}.</p>` : ''}
                         <p class="pt-1 font-semibold"><i class="fas fa-image mr-1"></i>Respaldo:</p>
                         <div id="tx-adjust-imgs" class="flex flex-wrap gap-2"></div>
-                    </div>` : ''}
-                </div>
-                <span class="px-2.5 py-1 rounded-md text-xs font-bold whitespace-nowrap ${tipoBadge}">${tipoLabel}</span>
-            </div>`;
+                    </div>` : ''}`);
 
-            // SISDEL (pedido del usuario el 2026-12-08: "no dice el nombre registrado de ese lote aqui"): de que residente es el
-            // movimiento, con su lote o casa y su nombre, para revisar que el pago quedo a quien corresponde. Los gastos no llevan residente
-            if (tx.resiId && !isExp) {
-                const owner = (Store.get('residents') || []).find(r => String(r.id) === String(tx.resiId));
-                const ownerText = owner
-                    ? `<span class="font-bold">${esc(owner.unit || 'Sin lote')}</span> · ${esc(owner.name || '')}${owner.fase ? ` <span class="text-xs text-slate-400">(${esc(faseLabel(owner.fase))})</span>` : ''}`
-                    : '<span class="italic text-slate-500">Residente que ya no está en la lista</span>';
-                html += `<div class="tx-resident pt-1">
-                    <p class="text-xs uppercase text-slate-400 font-semibold mb-0.5"><i class="fas fa-user mr-1"></i>Residente</p>
-                    <p class="text-sm text-slate-700 dark:text-slate-200 break-words">${ownerText}${owner && !isResidentActive(owner) ? ' <span class="text-xs text-rose-500">(relación finiquitada)</span>' : ''}</p>
-                </div>`;
+            // A que se aplico el pago: una linea por cuota o concepto, con su monto a la derecha
+            const appliedRows = (lines) => lines.map(([label, value]) => `<p class="flex items-baseline justify-between gap-4"><span>${esc(label)}</span><span class="tabular-nums whitespace-nowrap text-slate-500 dark:text-slate-300">${esc(value)}</span></p>`).join('');
+            if (tx.type === 'income' && tx.alloc && !tx.allocTo) {
+                rows += row('Aplicado a', `<div class="space-y-0.5">${appliedRows(allocLinesOf(tx.alloc))}</div>`);
+            } else if (tx.type === 'income' && !tx.deleted && paymentAppliedLines(tx).length) {
+                rows += row('Aplicado a', `<div class="tx-applied space-y-0.5">${appliedRows(paymentAppliedLines(tx))}</div>`);
             }
 
-            // Metadatos en grid 2×2: fecha + hora + monto + no. de documento.
-            html += `<div class="grid grid-cols-2 gap-4 pt-1">
-                <div>
-                    <p class="text-xs uppercase text-slate-400 font-semibold mb-0.5"><i class="fas fa-calendar mr-1"></i>Fecha</p>
-                    <p class="text-sm font-semibold text-slate-700 dark:text-slate-200">${new Date(tx.date).toLocaleDateString('es-MX', { weekday: 'short', year: 'numeric', month: 'long', day: 'numeric' })}</p>
-                </div>
-                <div>
-                    <p class="text-xs uppercase text-slate-400 font-semibold mb-0.5"><i class="fas fa-clock mr-1"></i>Hora</p>
-                    <p class="text-sm font-semibold text-slate-700 dark:text-slate-200">${new Date(tx.date).toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit', hour12: true })}</p>
-                </div>
-                <div>
-                    <p class="text-xs uppercase text-slate-400 font-semibold mb-0.5"><i class="fas fa-hashtag mr-1"></i>No. de Documento</p>
-                    <p class="text-sm font-mono font-semibold text-slate-700 dark:text-slate-200">${esc(code)}</p>
-                </div>
-                <div>
-                    <p class="text-xs uppercase text-slate-400 font-semibold mb-0.5"><i class="fas fa-dollar-sign mr-1"></i>Monto</p>
-                    <p class="text-lg font-bold ${isInc ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'}">${isInc ? '+' : '-'}${formatMoney(tx.amount)}</p>
-                </div>
-            </div>`;
-
-            // Observaciones (si las hay)
-            if (tx.notes) {
-                html += `<div class="pt-3 border-t border-slate-100 dark:border-slate-700">
-                    <p class="text-xs uppercase text-slate-400 font-semibold mb-1.5"><i class="fas fa-sticky-note mr-1"></i> Observaciones</p>
-                    <p class="text-sm text-slate-700 dark:text-slate-200 whitespace-pre-wrap leading-relaxed">${esc(tx.notes)}</p>
-                </div>`;
-            }
+            rows += row('No. de documento', `<span class="font-mono">${esc(code)}</span>`);
 
             // SISDEL: banco y fecha del comprobante (se confirman al verificar la boleta en el Ingreso)
-            if (tx.bank || tx.docDate) {
-                html += `<div class="pt-3 border-t border-slate-100 dark:border-slate-700">
-                    <p class="text-xs uppercase text-slate-400 font-semibold mb-1.5"><i class="fas fa-university mr-1"></i> Comprobante${tx.docChecked ? ' verificado' : ''}</p>
-                    <p class="text-sm text-slate-700 dark:text-slate-200">${[tx.bank ? 'Cuenta destino: ' + esc(tx.bank) : '', tx.docDate ? 'Fecha del comprobante: ' + esc(idvDayText(tx.docDate)) : ''].filter(Boolean).join(' · ')}</p>
-                </div>`;
-            }
+            if (tx.bank) rows += row('Cuenta destino', esc(tx.bank));
+            if (tx.docDate) rows += row('Fecha del comprobante', `${esc(idvDayText(tx.docDate))}${tx.docChecked ? ' <span class="ml-1 font-normal text-xs text-emerald-600 dark:text-emerald-400"><i class="fas fa-circle-check mr-0.5"></i>verificado</span>' : ''}`);
+
+            // Observaciones (si las hay)
+            if (tx.notes) rows += row('Observaciones', `<p class="font-normal whitespace-pre-wrap leading-relaxed">${esc(tx.notes)}</p>`);
+
+            html += group('', rows);
 
             // SISDEL: el documento de la SAT de este pago (FEL con Digifact): emitirlo o verlo (txFelBlock)
             html += txFelBlock(tx);
 
             // Imagen del recibo (si la hay)
             if (tx.receiptImg) {
-                html += `<div class="pt-3 border-t border-slate-100 dark:border-slate-700">
-                    <p class="text-xs uppercase text-slate-400 font-semibold mb-2"><i class="fas fa-image mr-1"></i> Imagen del documento</p>
-                    <div class="rounded-lg overflow-hidden border border-slate-200 dark:border-slate-600 bg-slate-100 dark:bg-slate-900">
-                        <img src="${tx.receiptImg}" alt="Documento de pago" class="w-full max-h-[300px] object-contain cursor-zoom-in" onclick="viewReceiptImage('${esc(tx.id)}')">
+                html += `<section>
+                    <h4 class="mb-2 px-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-300">Imagen del documento</h4>
+                    <div class="rounded-xl overflow-hidden border border-slate-200 dark:border-slate-600 bg-slate-100 dark:bg-slate-800/60">
+                        <img src="${tx.receiptImg}" alt="Documento de pago" title="Ver la imagen completa" class="w-full max-h-[280px] object-contain cursor-zoom-in" onclick="viewReceiptImage('${esc(tx.id)}')">
                     </div>
-                </div>`;
+                </section>`;
             } else {
-                html += `<div class="pt-3 border-t border-slate-100 dark:border-slate-700">
-                    <p class="text-xs text-slate-400 italic"><i class="fas fa-image mr-1"></i> Sin imagen del documento adjunta</p>
-                </div>`;
+                html += `<p class="px-1 text-xs text-slate-400 dark:text-slate-300 italic"><i class="fas fa-image mr-1"></i> Sin imagen del documento adjunta</p>`;
             }
 
             body.innerHTML = html;
             if (isBalanceAdjust(tx)) sajLoadDetailImages(tx);
             paintTxFel(tx);
 
-            // Footer: botones contextuales
+            // Footer: botones contextuales. SISDEL (2026-12-13): un solo boton lleno (Imprimir / Descargar), los demas con borde y
+            // Anular a la izquierda, aparte; "Volver" ya esta arriba (antes tambien aqui)
             const footer = document.getElementById('tx-detail-footer');
-            let footerHtml = '<button onclick="closeModal(\'modal-tx-detail\')" class="px-4 py-2 text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white font-semibold transition"><i class="fas fa-arrow-left mr-1"></i> Volver</button>';
-            // Imprimir/Descargar comprobante: sólo aplica a Pago (income) o
-            // Egreso (expense) — los Cargos no tienen comprobante imprimible.
-            if ((isInc || isExp) && !tx.deleted) {
-                footerHtml += `<button onclick="closeModal('modal-tx-detail'); setTimeout(() => openVoucherOptions('${esc(tx.id)}'), 200)" class="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg font-bold transition shadow flex items-center"><i class="fas fa-print mr-2"></i>Imprimir / Descargar</button>`;
-            }
-            // SISDEL (2026-12-11): corregir a que se aplico un pago (privilegio de gerente finanzas.pagos_aplicar)
-            if (isInc && !tx.deleted && !isNonCashCredit(tx) && tx.resiId) {
-                footerHtml += `<button type="button" class="tx-apply-fix px-4 py-2 bg-amber-600 hover:bg-amber-700 text-white rounded-lg font-bold transition shadow flex items-center" data-id="${esc(tx.id)}" onclick="openApplyFix(this.dataset.id)" title="Cambiar los meses o cargos a los que se aplicó este pago"><i class="fas fa-arrows-turn-to-dots mr-2"></i>Corregir a qué se aplicó</button>`;
-            }
+            // En el celular los tres caben en una fila (textos cortos: Corregir, Imprimir) y se reparten el ancho; en pantallas anchas, cada
+            // uno a su medida y con su texto completo
+            const outline = 'px-3 sm:px-4 py-2 rounded-lg text-sm font-semibold transition flex items-center justify-center whitespace-nowrap flex-1 sm:flex-none border';
+            let footerHtml = '';
             // Botón Anular: aplica a TODOS los tipos (Pago, Egreso, Cargo).
             // deleteTransaction pide el motivo y confirma en un solo paso.
             if (!tx.deleted) {
-                footerHtml += `<button onclick="closeModal('modal-tx-detail'); setTimeout(() => deleteTransaction('${esc(tx.id)}'), 150)" class="px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-lg font-bold transition shadow flex items-center" title="Anular este movimiento (queda marcado, se puede deshacer)"><i class="fas fa-ban mr-2"></i>Anular</button>`;
+                footerHtml += `<button onclick="closeModal('modal-tx-detail'); setTimeout(() => deleteTransaction('${esc(tx.id)}'), 150)" class="${outline} sm:mr-auto border-rose-200 text-rose-600 hover:bg-rose-50 dark:border-rose-400/40 dark:text-rose-300 dark:hover:bg-rose-500/10" title="Anular este movimiento (queda marcado, se puede deshacer)"><i class="fas fa-ban mr-2"></i>Anular</button>`;
             }
+            // SISDEL (2026-12-11): corregir a que se aplico un pago (privilegio de gerente finanzas.pagos_aplicar)
+            if (isInc && !tx.deleted && !isNonCashCredit(tx) && tx.resiId) {
+                footerHtml += `<button type="button" class="tx-apply-fix ${outline} border-slate-300 text-slate-700 hover:bg-slate-50 dark:border-slate-500 dark:text-slate-100 dark:hover:bg-slate-600" data-id="${esc(tx.id)}" onclick="openApplyFix(this.dataset.id)" title="Cambiar los meses o cargos a los que se aplicó este pago"><i class="fas fa-arrows-turn-to-dots mr-2"></i><span class="sm:hidden">Corregir</span><span class="hidden sm:inline">Corregir a qué se aplicó</span></button>`;
+            }
+            // Imprimir/Descargar comprobante: sólo aplica a Pago (income) o
+            // Egreso (expense) — los Cargos no tienen comprobante imprimible.
+            if ((isInc || isExp) && !tx.deleted) {
+                footerHtml += `<button onclick="closeModal('modal-tx-detail'); setTimeout(() => openVoucherOptions('${esc(tx.id)}'), 200)" class="px-3 sm:px-5 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-sm font-semibold transition shadow-sm flex items-center justify-center whitespace-nowrap flex-1 sm:flex-none"><i class="fas fa-print mr-2"></i><span class="sm:hidden">Imprimir</span><span class="hidden sm:inline">Imprimir / Descargar</span></button>`;
+            }
+            footer.classList.toggle('hidden', !footerHtml);   // un movimiento anulado no tiene acciones
             footer.innerHTML = footerHtml;
 
             openModal('modal-tx-detail');

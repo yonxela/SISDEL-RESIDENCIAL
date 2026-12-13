@@ -108,3 +108,15 @@ export function planCorrections(txs, settings, opts = {}) {
     });
     return out.sort((a, b) => String(a.resiId).localeCompare(String(b.resiId), 'es', { numeric: true }) || a.date.localeCompare(b.date));
 }
+
+
+// ═══ LA REGLA DE LA ADMINISTRACION (2026-12-13) ═══════════════════════════════════════════════════════════════════════════
+// "Si se selecciono pago de marbetes, aplicar a pago de marbetes; de lo contrario, aplicar a las cuotas de los meses mas
+// antiguos". El calculo vive en finanzas/sisdel-aplicacion.js (UMD), que tambien usa el boton "Corregir todos con la regla"
+// de la ventana "Pagos aplicados a otra cosa que su concepto" de OIKOS: el programa y la pantalla deciden igual.
+const A = require('../finanzas/sisdel-aplicacion.js');
+export const sameCoverage = A.sameCoverage;
+export const sameDirection = A.sameDirection;
+export function planByRule(txs, settings, opts = {}) {
+    return A.planByRule(txs, settings, { M, R, P, known: KNOWN_CARGOS, ...opts });
+}

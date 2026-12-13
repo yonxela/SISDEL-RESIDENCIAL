@@ -318,6 +318,7 @@ equal('corregir a que se aplico un pago y el aviso de pagos aplicados a otra cos
     blocked('openApplyFix(this.dataset.id)', only('pagos_aplicar')), blocked('afxConfirm()', only('pagos_aplicar')), blocked('afxKeep()', only('pagos_aplicar')),
     B.cssFor(only('pagos_anular')).includes('#tx-detail-footer .tx-apply-fix'), B.cssFor(only('pagos_anular')).includes('#dash-aplicados'), B.cssFor(only('pagos_aplicar')).includes('#dash-aplicados')
 ], [true, true, true, false, false, false, true, true, false]);
+equal('"Corregir todos con la regla" (2026-12-13) pide el mismo privilegio de gerente', [blocked('aplFixAll()', only('pagos_anular')), blocked('aplFixAll()', only('pagos_registrar')), blocked('aplFixAll()', only('pagos_aplicar'))], [true, true, false]);
 
 console.log('\nEditar residentes: la edicion total y la limitada (solo NIT, telefono, lote o casa y Airbnb)');
 equal('abrir un residente para editarlo se puede con la edicion total o con la limitada', [blocked("editResident('u1')", only('residentes_editar')), blocked("editResident('u1')", only('residentes_editar_limitado')), blocked("editResident('u1')", only('residentes_ver'))], [false, false, true]);

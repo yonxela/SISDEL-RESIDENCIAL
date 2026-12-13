@@ -104,7 +104,7 @@
         [/^(openAnnulSearch|annulSetType|annulSearch)\(/, ['pagos_anular', 'egresos_anular']],
         [/^annulConfirm\(/, ANNUL_KEYS],
         // Corregir a que se aplico un pago (2026-12-11): privilegio de gerente
-        [/^(openApplyFix|afxPick|afxMora|afxKeep|afxConfirm|openAppliedAudit)\(/, ['pagos_aplicar']],
+        [/^(openApplyFix|afxPick|afxMora|afxKeep|afxConfirm|openAppliedAudit|aplFixAll)\(/, ['pagos_aplicar']],
         [/^openTxDetail\(/, ['contabilidad_ver', 'residentes_estado', 'reportes_libro', 'reportes_ingresos']],
         [/^(openVoucherOptions|printVoucher|downloadVoucher|viewReceiptImage|downloadReceiptImage)\(/, ['comprobantes']],
         // Reimprimir el ultimo pago de un residente y mandar su comprobante por WhatsApp (2026-12-04): el privilegio de los comprobantes

@@ -3471,6 +3471,51 @@ async function run() {
             })()`);
             record('el tablero avisa de un pago aplicado a otra cosa que su concepto y la lista lo trae con Corregir; anulado, deja de salir', al.fees >= 2 && al.shown && /se aplic(ó|aron) a otra cosa que la que dice su concepto/.test(al.title) && al.rows.length === 1 && al.fix && !al.after, JSON.stringify(al));
             equal('el pago de prueba y su anulacion suben a la nube', await idle(), 'ok');
+
+            // SISDEL (2026-12-13): "Corregir todos con la regla" (marbete al marbete; lo demas a las cuotas mas antiguas). Un "Pago de
+            // marbetes" sin dirigir que cayo en la cuota mas antigua (como los de Delco II) se corrige con el boton, con el rastro
+            const ra = await oikos(`(async () => {
+                window.__ra = { alert: window.alert, confirm: window.confirm, asked: [] };
+                window.alert = () => {}; window.confirm = (m) => { window.__ra.asked.push(String(m)); return true; };
+                const txs = Store.get('transactions');
+                const now = Date.now();
+                const marb = 'ra-marb-' + now, pid = 'ra-pago-' + now;
+                txs.push({ id: marb, date: new Date(now - 7200000).toISOString(), created_at: new Date(now - 7200000).toISOString(), type: 'charge', kind: 'extra', amount: 20, manual: true, concept: 'Pago de marbetes', resiId: 'u-ana' });
+                txs.push({ id: pid, date: new Date(now - 3600000).toISOString(), created_at: new Date(now - 3600000).toISOString(), type: 'income', amount: 20, concept: 'Pago de marbetes', resiId: 'u-ana', docNum: 'RA-' + now, receiptNum: 'RA0001' });
+                Store.set('transactions', txs);
+                navigate('dashboard'); renderDashboard();
+                const out = { marb, pid, flagged: appliedAuditNow().some((x) => x.id === pid) };
+                openAppliedAudit();
+                const rule = document.getElementById('apl-rule');
+                out.ruleShown = !rule.classList.contains('hidden');
+                out.counts = document.getElementById('apl-rule-counts').textContent;
+                out.label = document.getElementById('apl-fix-all-label').textContent;
+                const tr = [...document.querySelectorAll('#apl-rows tr')].find((r) => r.textContent.includes('RA0001'));
+                out.row = tr ? tr.textContent.replace(/\\s+/g, ' ').trim() : '';
+                out.before = Object.fromEntries(SisdelMora.stateOf('u-ana', Store.get('transactions').filter((t) => t.resiId === 'u-ana'), Store.get('settings'), localDayKey(new Date())).items.map((x) => [x.id, x.capital]));
+                aplFixAll();
+                const t = Store.get('transactions').find((x) => x.id === pid);
+                out.tx = t && { alloc: t.alloc, allocTo: t.allocTo, fix: (t.allocFix || []).map((f) => ({ by: f.by, byName: f.byName, reason: f.reason, before: f.before })) };
+                out.kinds = t && (t.allocTo || []).map((id) => { const c = Store.get('transactions').find((x) => x.id === id) || {}; return [c.kind, c.concept]; });
+                out.after = Object.fromEntries(SisdelMora.stateOf('u-ana', Store.get('transactions').filter((x) => x.resiId === 'u-ana'), Store.get('settings'), localDayKey(new Date())).items.map((x) => [x.id, x.capital]));
+                out.stillFlagged = appliedAuditNow().some((x) => x.id === pid);
+                out.rowAfter = [...document.querySelectorAll('#apl-rows tr')].some((r) => r.textContent.includes('RA0001'));
+                out.asked = window.__ra.asked.slice();
+                out.who = (window.parent.sisdelWho || {}).id || '';
+                closeModal('modal-aplicados');
+                window.alert = window.__ra.alert; window.confirm = window.__ra.confirm;
+                return out;
+            })()`);
+            record('"Corregir todos con la regla": el pago de marbetes que cayo en una cuota sale con lo que haria la regla y el boton', ra.flagged && ra.ruleShown && /se aplica al marbete/.test(ra.counts) && /con la regla/.test(ra.label) && /Con la regla: Pago de marbetes Q20\.00/.test(ra.row), JSON.stringify(ra));
+            record('antes de corregir pregunta cuantos van al marbete y que el monto y el comprobante no cambian', ra.asked.length === 1 && /«Pago de marbetes» se aplica/.test(ra.asked[0]) && /El monto, la fecha y el comprobante no cambian/.test(ra.asked[0]), JSON.stringify(ra.asked));
+            record('al corregir: el pago va a un marbete, con el rastro de quien lo hizo y como estaba, y deja de salir en el aviso', !!ra.tx && ra.tx.alloc && ra.tx.alloc.extra === 20 && ra.kinds.length >= 1 && ra.kinds.every(([k, c]) => k === 'extra' && c === 'Pago de marbetes') && ra.tx.fix.length === 1 && ra.tx.fix[0].by === ra.who && ra.who.length > 0 && /Se aplica al pago de marbetes/.test(ra.tx.fix[0].reason) && /Estaba aplicado a: /.test(ra.tx.fix[0].reason) && !ra.stillFlagged && !ra.rowAfter, JSON.stringify(ra));
+            record('lo que debe Ana en total no cambia: solo pasa de la cuota al marbete', Math.round(Object.values(ra.before).reduce((a, v) => a + v, 0)) === Math.round(Object.values(ra.after).reduce((a, v) => a + v, 0)) && ra.kinds.some(([k]) => k === 'extra'), JSON.stringify([ra.before, ra.after]));
+            equal('la correccion de todos sube a la nube', await idle(), 'ok');
+            const raCloud = await waitFor('la correccion de todos esta en la nube', async () => { const d = await txRef(ra.pid).get(); return d.exists && Array.isArray(d.data().allocFix) ? d.data() : null; }, 20000);
+            record('en la nube: el reparto dirigido al marbete y una entrada de allocFix con quien', !!raCloud && raCloud.alloc && raCloud.alloc.extra === 20 && raCloud.allocFix.length === 1 && raCloud.allocFix[0].by === ra.who, JSON.stringify(raCloud && { alloc: raCloud.alloc, allocTo: raCloud.allocTo, fix: raCloud.allocFix }));
+            // Se anulan el pago y el cargo de prueba (lo que sigue arma su propio saldo)
+            await oikos(`(() => { window.__rb = window.confirm; window.confirm = () => true; deleteTransaction(${JSON.stringify(ra.pid)}, { reason: 'Prueba de Corregir todos', quiet: true }); deleteTransaction(${JSON.stringify(ra.marb)}, { reason: 'Prueba de Corregir todos', quiet: true }); window.confirm = window.__rb; })()`);
+            equal('las anulaciones de prueba suben a la nube', await idle(), 'ok');
         }
 
         console.log('\nIngreso: un cargo (marbete) se marca solo y el pago se aplica a ese cargo, no a la cuota mas antigua');

@@ -23,6 +23,9 @@
     <script src="./sisdel-pago.js?v=20261211b"></script>
     <!-- SISDEL: las lineas del recibo de la SAT de un pago (que cuotas cubrio, la mora como "Gastos administrativos") -->
     <script src="./sisdel-recibo.js?v=20261211a"></script>
+    <!-- SISDEL: la regla de la administracion para los pagos aplicados a otra cosa (marbete al marbete; lo demas a las cuotas
+         mas antiguas): el boton "Corregir todos con la regla" y scripts/corregir-aplicacion-pagos.mjs deciden igual -->
+    <script src="./sisdel-aplicacion.js?v=20261213a"></script>
     <!-- SISDEL: calculos de los reportes (ingresos, egresos y saldo por mes) y su paso a Excel y WhatsApp con el modulo de
          reportes de SISDEL (reportes-export.js, el mismo del panel Reportes) -->
     <script src="./sisdel-reportes.js?v=20261211a"></script>
@@ -3006,6 +3009,15 @@
             </div>
             <div class="p-6">
                 <p id="apl-summary" class="text-sm font-semibold text-slate-700 dark:text-slate-200 mb-3"></p>
+                <!-- SISDEL (2026-12-13): la regla de la administracion para todos a la vez (pedido del usuario: "corrige todo en
+                     automatico: si se selecciono pago de marbetes, aplicar a pago de marbetes; de lo contrario, a las cuotas de
+                     los meses mas antiguos"). Lo que no se puede decidir solo queda en la lista con su Corregir -->
+                <div id="apl-rule" class="hidden mb-4 rounded-xl border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-900/20 p-4">
+                    <p class="text-sm font-bold text-amber-900 dark:text-amber-100">Corregir todos con la regla de la administración</p>
+                    <p class="text-xs text-amber-800 dark:text-amber-200 mt-1">«Pago de marbetes» se aplica al marbete; cualquier otro pago, a las cuotas de los meses más antiguos. El monto, la fecha y el comprobante no cambian y cada pago guarda quién lo corrigió y cómo estaba.</p>
+                    <p id="apl-rule-counts" class="text-xs text-amber-900 dark:text-amber-100 mt-2"></p>
+                    <button type="button" id="apl-fix-all" onclick="aplFixAll()" class="mt-3 px-4 py-2 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-sm font-bold"><i class="fas fa-wand-magic-sparkles mr-1.5"></i><span id="apl-fix-all-label">Corregir todos con la regla</span></button>
+                </div>
                 <div class="overflow-x-auto"><table class="w-full text-left text-xs"><thead class="text-[11px] uppercase text-slate-400"><tr><th class="py-2 pr-2">Fecha</th><th class="py-2 pr-2">Recibo</th><th class="py-2 pr-2">Residente</th><th class="py-2 pr-2">Concepto</th><th class="py-2 pr-2">Se aplicó a</th><th class="py-2 pr-2 text-right">Monto</th><th class="py-2"></th></tr></thead><tbody id="apl-rows" class="divide-y divide-slate-100 dark:divide-slate-700"></tbody></table></div>
             </div>
         </div>
@@ -6983,8 +6995,41 @@
             openModal('modal-aplicados');
             paintAppliedAudit();
         }
+        // SISDEL (2026-12-13): que haria la regla de la administracion con los pagos de la lista (SisdelAplicacion.planByRule,
+        // el mismo calculo de scripts/corregir-aplicacion-pagos.mjs). En la pantalla el reparto siempre queda DIRIGIDO (las
+        // reglas de Firestore no dejan guardar un reparto vacio). Solo se recalculan los residentes de la lista.
+        function aplRulePlan(list, who) {
+            if (typeof SisdelAplicacion === 'undefined' || !list || !list.length) return [];
+            const all = (Store.getRaw('transactions') || []).filter(t => t && !t.deleted);
+            const byId = new Map(all.map(t => [String(t.id), t]));
+            const res = new Set(list.map(row => { const t = byId.get(row.id); return t ? String(t.resiId) : ''; }).filter(Boolean));
+            const txs = all.filter(t => res.has(String(t.resiId)));
+            const ids = new Set(list.map(row => row.id));
+            try {
+                return SisdelAplicacion.planByRule(txs, Store.get('settings') || {}, {
+                    M: SisdelMora, R: SisdelRecibo, P: SisdelPago, known: fixedIncomeConcepts(), directOnly: true,
+                    by: who && who.id ? String(who.id) : 'sistema', byName: who && who.name ? String(who.name) : 'Revisión de SISDEL'
+                }).filter(row => ids.has(row.id));
+            } catch (e) { console.warn('Regla de la administracion', e); return []; }
+        }
+        function aplWho() {
+            try { return window.parent && window.parent !== window ? window.parent.sisdelWho : null; } catch (e) { return null; }
+        }
         function paintAppliedAudit() {
             const list = appliedAuditNow();
+            const rule = new Map(aplRulePlan(list, aplWho()).map(row => [row.id, row]));
+            const fixable = [...rule.values()].filter(row => row.status !== 'revisar');
+            document.getElementById('apl-rule').classList.toggle('hidden', !fixable.length);
+            if (fixable.length) {
+                const toMarb = fixable.filter(row => row.kind === 'marbete').length;
+                const toFees = fixable.length - toMarb;
+                const left = list.length - fixable.length;
+                const parts = [];
+                if (toMarb) parts.push(toMarb === 1 ? '1 se aplica al marbete' : toMarb + ' se aplican al marbete');
+                if (toFees) parts.push(toFees === 1 ? '1 a las cuotas más antiguas' : toFees + ' a las cuotas más antiguas');
+                document.getElementById('apl-rule-counts').textContent = parts.join(' y ') + '.' + (left ? ' ' + (left === 1 ? '1 pago no se puede decidir solo: se corrige uno por uno.' : left + ' pagos no se pueden decidir solos: se corrigen uno por uno.') : '');
+                document.getElementById('apl-fix-all-label').textContent = 'Corregir ' + (fixable.length === 1 ? 'el pago' : 'los ' + fixable.length + ' pagos') + ' con la regla';
+            }
             const residents = new Map((Store.get('residents') || []).map(r => [String(r.id), r]));
             const all = Store.getRaw('transactions') || [];
             const byId = new Map(all.map(t => [String(t.id), t]));
@@ -6995,16 +7040,85 @@
                 const where = row.applied.length ? row.applied.slice(0, 3).map(a => a.label).join(', ') + (row.applied.length > 3 ? ' y ' + (row.applied.length - 3) + ' más' : '') : 'saldo a favor';
                 const why = row.problem.cross ? ` <span class="block text-[11px] text-rose-700 dark:text-rose-300">Sobraron ${formatMoney(row.problem.cross / 100)} de lo marcado y se aplicaron a otra cosa</span>`
                     : row.problem.pending ? '' : ` <span class="block text-[11px] text-amber-700 dark:text-amber-300">No debía ${ecEsc(row.problem.named)} al pagar</span>`;
+                const plan = rule.get(row.id);
+                const ruleText = !plan ? ''
+                    : plan.status === 'revisar' ? ` <span class="apl-rule-row block text-[11px] text-slate-500 dark:text-slate-400">La regla no lo decide: ${ecEsc(plan.why)}</span>`
+                        : ` <span class="apl-rule-row block text-[11px] text-emerald-700 dark:text-emerald-300">Con la regla: ${ecEsc(plan.after)}${plan.same ? ' (cubre lo mismo)' : ''}</span>`;
                 return `<tr class="align-top">
                     <td class="py-2 pr-2 whitespace-nowrap">${ecEsc(new Date(t.date).toLocaleDateString('es-MX'))}</td>
                     <td class="py-2 pr-2 font-mono whitespace-nowrap">${ecEsc(t.receiptNum || '')}</td>
                     <td class="py-2 pr-2"><span class="font-bold">${ecEsc(r ? r.unit || '' : '')}</span> ${ecEsc(r ? r.name || '' : 'Residente que ya no está')}</td>
                     <td class="py-2 pr-2">${ecEsc(t.concept || '')}</td>
-                    <td class="py-2 pr-2 text-amber-800 dark:text-amber-200">${ecEsc(where)}${why}</td>
+                    <td class="py-2 pr-2 text-amber-800 dark:text-amber-200">${ecEsc(where)}${why}${ruleText}</td>
                     <td class="py-2 pr-2 text-right font-mono whitespace-nowrap">${formatMoney(t.amount)}</td>
                     <td class="py-2 whitespace-nowrap"><button type="button" class="apl-fix px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-bold" data-id="${ecEsc(row.id)}" onclick="openApplyFix(this.dataset.id)">Corregir</button></td>
                 </tr>`;
             }).join('');
+        }
+
+        // SISDEL (2026-12-13): "Corregir todos con la regla". Escribe en cada pago lo mismo que "Corregir a que se aplico" (alloc,
+        // allocTo y una entrada de allocFix con quien, cuando, el motivo y como estaba), con el privilegio de gerente
+        // finanzas.pagos_aplicar. Antes dice cuantos van al marbete y cuantos a las cuotas, y si a algun residente le cambia la
+        // mora (en un condominio con mora, una cuota que deja de estar pagada vuelve a llevar mora).
+        function aplFixAll() {
+            const who = aplWho();
+            if (!who || !who.id) { alert('Solo se puede corregir dentro de SISDEL (hace falta saber quién lo corrige).'); return; }
+            const list = appliedAuditNow();
+            const plan = aplRulePlan(list, who).filter(row => row.status !== 'revisar');
+            if (!plan.length) { showToast('Ningún pago de la lista se puede corregir solo con la regla: corríjalos uno por uno.'); return; }
+            const raw = Store.getRaw('transactions') || [];
+            const settings = Store.get('settings') || {};
+            const today = localDayKey(new Date());
+            // Lo que debe cada residente tocado, antes y despues (con la mora a hoy)
+            const touched = [...new Set(plan.map(row => String(row.resiId)))];
+            const fixById = new Map(plan.map(row => [row.id, row]));
+            const owedOf = (rid, fixed) => {
+                const own = raw.filter(t => t && !t.deleted && String(t.resiId) === rid).map(t => {
+                    const row = fixed ? fixById.get(String(t.id)) : null;
+                    return row ? { ...t, alloc: row.alloc, allocTo: row.allocTo } : t;
+                });
+                const st = SisdelMora.stateOf(rid, own, settings, today);
+                return Math.round(((st.capital || 0) + (st.mora || 0) - (st.credit || 0)) * 100);
+            };
+            const moraChanged = touched.filter(rid => owedOf(rid, false) !== owedOf(rid, true)).length;
+            const toMarb = plan.filter(row => row.kind === 'marbete').length;
+            const left = list.length - plan.length;
+            const msg = '¿Corregir ' + (plan.length === 1 ? '1 pago' : plan.length + ' pagos') + ' con la regla de la administración?\n\n'
+                + (toMarb ? '· ' + toMarb + ' «Pago de marbetes» se aplica' + (toMarb === 1 ? '' : 'n') + ' al marbete.\n' : '')
+                + (plan.length - toMarb ? '· ' + (plan.length - toMarb) + ' se aplica' + (plan.length - toMarb === 1 ? '' : 'n') + ' a las cuotas de los meses más antiguos.\n' : '')
+                + (left ? '· ' + left + ' no se puede' + (left === 1 ? '' : 'n') + ' decidir solo' + (left === 1 ? '' : 's') + ': se quedan en la lista.\n' : '')
+                + '\nEl monto, la fecha y el comprobante no cambian; cada pago guarda quién lo corrigió y cómo estaba.'
+                + (moraChanged ? '\n\nATENCIÓN: a ' + moraChanged + (moraChanged === 1 ? ' residente le cambia' : ' residentes les cambia') + ' lo que deben con la mora (una cuota que deja de estar pagada vuelve a llevar mora).' : '');
+            if (!confirm(msg)) return;
+            const at = new Date().toISOString();
+            const done = [];
+            plan.forEach(row => {
+                const target = raw.find(t => t && String(t.id) === row.id);
+                // Si mientras tanto alguien lo corrigio o lo anulo, no se toca
+                if (!target || target.deleted || (Array.isArray(target.allocFix) && target.allocFix.length)) return;
+                if (!row.alloc || !Array.isArray(row.allocTo) || !row.allocTo.length) return;
+                const entry = row.allocFix[row.allocFix.length - 1];
+                target.alloc = row.alloc;
+                target.allocTo = row.allocTo;
+                target.allocFix = [{ ...entry, at, by: String(who.id), byName: String(who.name || '').slice(0, 120) }];
+                target.updated_at = at;
+                done.push(target);
+            });
+            if (!done.length) { showToast('No quedó ningún pago por corregir.'); paintAppliedAudit(); return; }
+            Store.set('transactions', raw);
+            renderAccounting(); renderResidents(); renderDashboard();
+            try { paintAppliedAlert(); paintAppliedAudit(); } catch (e) { /* el aviso se pinta con el tablero */ }
+            showToast(done.length === 1 ? '1 pago corregido con la regla' : done.length + ' pagos corregidos con la regla');
+            let saved = null;
+            try { saved = window.parent && window.parent.sisdelSaved; } catch (e) { saved = null; }
+            if (saved && typeof saved.when === 'function') {
+                Promise.all(done.map(t => saved.when(t.id, 15000))).then(states => {
+                    const bad = states.filter(s => s === 'rejected' || s === 'denied').length;
+                    const waiting = states.filter(s => s === 'pending').length;
+                    if (bad) alert(bad + (bad === 1 ? ' corrección NO se guardó' : ' correcciones NO se guardaron') + ' en la nube: su usuario no tiene el privilegio «Corregir a qué se aplicó un pago». Pídaselo a la administración.');
+                    else if (waiting) showToast('Las correcciones todavía no están guardadas en la nube: no cierre la página.');
+                });
+            }
         }
 
         // ── SISDEL (2026-12-11): corregir a que se aplico un pago ya registrado (#modal-apply-fix) ─────────────────────

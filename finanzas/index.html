@@ -18569,12 +18569,14 @@
             const th = (text, right) => `<th class="py-2 px-4${right ? ' text-right' : ''}">${text}</th>`;
             document.getElementById('ec-due-head').innerHTML = `<tr class="bg-slate-100 dark:bg-slate-700 text-xs text-slate-500 uppercase">${th('Cuota')}${th('Pendiente', true)}${showMora ? th('Mora', true) + th('Total', true) : ''}</tr>`;
             const num = 'py-2 px-4 text-right font-mono whitespace-nowrap';
-            // Cada cuota abre el detalle de su movimiento (desde ahi se anula, con su privilegio); el ajuste no es un movimiento
+            // Cada cuota abre el detalle de su movimiento (desde ahi se anula, con su privilegio); el ajuste no es un movimiento.
+            // El detalle ("Pendiente de pago diciembre 2026") va un 30 % mas grande que la tabla (14 px a 18.2 px) y en negrita
+            // (pedido del usuario el 2026-12-13)
             document.getElementById('ec-due-body').innerHTML = list.rows.map(r => {
                 const paid = ecPaidPart(r);
                 const open = r.id ? ` data-tx="${ecEsc(r.id)}" onclick="openTxDetail(this.dataset.tx)" title="Ver el movimiento"` : '';
                 return `<tr class="${r.id ? 'cursor-pointer hover:bg-indigo-50 dark:hover:bg-indigo-900/20 ' : ''}${ecLate(r) || r.kind === 'ajuste' ? '' : 'bg-amber-50/60 dark:bg-amber-900/10'}"${open}>
-                <td class="py-2 px-4 font-medium min-w-[13rem]"><span>${ecEsc(r.label)}</span>${paid ? `<span class="block text-[11px] font-normal text-slate-500 dark:text-slate-400">${ecEsc(paid)}</span>` : ''}</td>
+                <td class="py-2 px-4 font-medium min-w-[13rem]"><span class="ec-due-label text-[18.2px] leading-snug font-bold">${ecEsc(r.label)}</span>${paid ? `<span class="block text-[11px] font-normal text-slate-500 dark:text-slate-400">${ecEsc(paid)}</span>` : ''}</td>
                 <td class="${num}${showMora ? '' : ' font-bold'}">${formatMoney(r.capital)}</td>${showMora ? `
                 <td class="${num} ${r.mora > 0 ? 'text-rose-600 dark:text-rose-400' : 'text-slate-400'}">${formatMoney(r.mora)}</td>
                 <td class="${num} font-bold">${formatMoney(r.total)}</td>` : ''}</tr>`;

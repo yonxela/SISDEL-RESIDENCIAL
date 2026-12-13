@@ -943,10 +943,11 @@ yes('admin.html carga la pantalla de privilegios', /privilegios-ui\.js/.test(rea
     yes('el icono pregunta por cada pago de la lista como mucho cada medio minuto y sigue a lo ultimo que se supo del documento', /var ACC_FEL_FRESH_MS = 30 \* 1000;/.test(accJs)
         && /if \(now - \(accFelAt\[tx\.id\] \|\| 0\) < ACC_FEL_FRESH_MS\) return;\s*accFelAt\[tx\.id\] = now;/.test(accJs) && /accFelRefresh\(list\);/.test(accJs)
         && /felFound\[txId\] = found;\s*accFelAt\[txId\] = Date\.now\(\);\s*accFelPaint\(txId\);/.test(oikos) && /accFelPaint\(st\.txId\);/.test(oikos));
-    // Pedido del usuario el 2026-12-13: la ventana del movimiento mas ordenada, mas grande y gris
+    // Pedido del usuario el 2026-12-13: la ventana del movimiento mas ordenada, mas grande y clara
     const detailJs = oikos.slice(oikos.indexOf('function openTxDetail(txId) {'), oikos.indexOf('function downloadEstadoCuentaPDF('));
-    yes('la ventana del movimiento es mas ancha y gris en el tema oscuro, con el monto en grande arriba y los datos en una lista de dos columnas',
-        /<div class="bg-white dark:bg-slate-700 rounded-2xl shadow-2xl w-full max-w-2xl max-h-\[92vh\] overflow-y-auto" id="tx-detail-card">/.test(oikos)
+    yes('la ventana del movimiento es mas ancha y siempre clara (como el Estado de cuenta), con el monto en grande arriba y los datos en una lista de dos columnas',
+        /<div id="modal-tx-detail" class="oikos-claro fixed inset-0 /.test(oikos) && /\.dark #modal-tx-detail\.oikos-claro > div \{ color: #0f172a; color-scheme: light; \}/.test(oikos)
+        && /<div class="bg-white rounded-2xl shadow-2xl w-full max-w-2xl max-h-\[92vh\] overflow-y-auto" id="tx-detail-card">/.test(oikos)
         && /<p class="mt-3 text-4xl font-bold tracking-tight tabular-nums /.test(detailJs) && /sm:grid-cols-\[11rem_minmax\(0,1fr\)\]/.test(detailJs)
         && ['Residente', 'Concepto', 'Aplicado a', 'No. de documento', 'Cuenta destino', 'Fecha del comprobante', 'Observaciones'].every((label) => detailJs.includes(`row('${label}'`))
         && /row\('Residente', [\s\S]{0,200}, 'tx-resident'\)/.test(detailJs) && /<div class="tx-applied space-y-0\.5">/.test(detailJs)
@@ -1866,7 +1867,7 @@ console.log('\nRecordatorios por WhatsApp a todos (servidor)');
             && /<details class="hidden[^"]*" id="fel-warn-detail">/.test(felSrc) && /rawText\.textContent = /.test(felSrc) && /felRejection\(doc\.error\)\.text/.test(felSrc));
     }
     // El Estado de cuenta siempre en el tema claro (pedido del usuario el 2026-12-04)
-    yes('Estado de cuenta en el tema claro: el modo oscuro de Tailwind no entra en una ventana .oikos-claro (sin sumar especificidad) y la ventana la lleva; sus campos tambien claros', /darkMode: \['variant', '&:is\(\.dark \*\):where\(:not\(\.oikos-claro, \.oikos-claro \*\)\)'\]/.test(oikos) && /<div id="modal-estado-cuenta" class="oikos-claro /.test(oikos) && /\.dark #modal-estado-cuenta select, \.dark #modal-estado-cuenta textarea \{ background-color: #ffffff !important;/.test(oikos) && (oikos.match(/class="[^"]*\boikos-claro\b/g) || []).length === 1);
+    yes('Estado de cuenta y ventana del movimiento en el tema claro: el modo oscuro de Tailwind no entra en una ventana .oikos-claro (sin sumar especificidad) y las dos ventanas la llevan; sus campos tambien claros', /darkMode: \['variant', '&:is\(\.dark \*\):where\(:not\(\.oikos-claro, \.oikos-claro \*\)\)'\]/.test(oikos) && /<div id="modal-estado-cuenta" class="oikos-claro /.test(oikos) && /\.dark #modal-estado-cuenta select, \.dark #modal-estado-cuenta textarea \{ background-color: #ffffff !important;/.test(oikos) && (oikos.match(/class="[^"]*\boikos-claro\b/g) || []).length === 2 && /<div id="modal-tx-detail" class="oikos-claro /.test(oikos));
     yes('en el chat Enter envia (tambien el del teclado numerico), Mayus+Enter no, ni al componer una letra; la caja se vacia al enviar y vuelve si falla', /event\.key === 'Enter'/.test(chatKeySrc) && /NumpadEnter/.test(chatKeySrc) && /event\.keyCode === 13/.test(chatKeySrc) && /event\.shiftKey \|\| event\.isComposing \|\| event\.keyCode === 229/.test(chatKeySrc) && /input\.value = '';\s*if \(file\) \{ window\.__chatFile = null; paintChatFile\(\); \}\s*const restore/.test(chatKeySrc) && /Se está enviando el mensaje anterior/.test(chatKeySrc) && /onkeydown="chatInputKey\(event\)"/.test(oikos));
     // Adjuntar una imagen o un archivo al chat (pedido del usuario el 2026-12-03)
     {

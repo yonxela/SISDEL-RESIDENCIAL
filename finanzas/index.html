@@ -311,6 +311,9 @@
         .dark #modal-estado-cuenta ::placeholder { color: #94a3b8; }
         .dark #modal-estado-cuenta ::-webkit-scrollbar-thumb { background: #cbd5e1; }
         .dark #modal-estado-cuenta.oikos-claro > div { color: #0f172a; color-scheme: light; }
+        /* SISDEL (2026-12-13): la ventana del movimiento tambien va siempre en el tema claro */
+        .dark #modal-tx-detail.oikos-claro > div { color: #0f172a; color-scheme: light; }
+        .dark #modal-tx-detail ::-webkit-scrollbar-thumb { background: #cbd5e1; }
         .dark ::placeholder { color: #64748b; }
         .dark ::-webkit-scrollbar-thumb { background: #334155; }
         .dark ::-webkit-scrollbar-thumb:hover { background: #475569; }
@@ -2939,12 +2942,12 @@
          "← Volver" prominente que cierra este modal y deja visible el
          estado de cuenta de fondo. -->
     <!-- SISDEL (pedido del usuario el 2026-12-13: "que se vea mas ordenado y facil de entender ... un poco mas grande el
-         container y quiza un color gris o claro"): mas ancha (max-w-2xl), el monto en grande arriba y los datos en una lista de
-         dos columnas; en el tema oscuro, gris (slate-700) en vez del azul oscuro de las demas ventanas -->
-    <div id="modal-tx-detail" class="fixed inset-0 z-[70] flex items-center justify-center p-4 glass-overlay hidden-section opacity-0" onclick="if(event.target===this){closeModal('modal-tx-detail')}">
-        <div class="bg-white dark:bg-slate-700 rounded-2xl shadow-2xl w-full max-w-2xl max-h-[92vh] overflow-y-auto" id="tx-detail-card">
+         container y quiza un color gris o claro"; eligio "clara"): mas ancha (max-w-2xl), el monto en grande arriba y los datos en
+         una lista de dos columnas; SIEMPRE en el tema claro (.oikos-claro, como el Estado de cuenta), tambien con OIKOS en oscuro -->
+    <div id="modal-tx-detail" class="oikos-claro fixed inset-0 z-[70] flex items-center justify-center p-4 glass-overlay hidden-section opacity-0" onclick="if(event.target===this){closeModal('modal-tx-detail')}">
+        <div class="bg-white rounded-2xl shadow-2xl w-full max-w-2xl max-h-[92vh] overflow-y-auto" id="tx-detail-card">
             <!-- Header con back button -->
-            <div class="sticky top-0 z-10 bg-white dark:bg-slate-700 border-b border-slate-200 dark:border-slate-600 px-6 py-4 flex items-center justify-between rounded-t-2xl">
+            <div class="sticky top-0 z-10 bg-white border-b border-slate-200 px-6 py-4 flex items-center justify-between rounded-t-2xl">
                 <button onclick="closeModal('modal-tx-detail')" class="flex items-center text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white text-sm font-semibold transition group">
                     <i class="fas fa-arrow-left mr-2 group-hover:-translate-x-0.5 transition-transform"></i>
                     <span>Volver</span>
@@ -2959,7 +2962,7 @@
                 <!-- Inyectado dinámicamente por openTxDetail() -->
             </div>
             <!-- Footer con acciones -->
-            <div class="sticky bottom-0 z-10 bg-white/95 dark:bg-slate-700/95 backdrop-blur border-t border-slate-200 dark:border-slate-600 px-4 py-3 sm:px-8 sm:py-4 rounded-b-2xl flex flex-wrap gap-2 justify-end" id="tx-detail-footer">
+            <div class="sticky bottom-0 z-10 bg-white/95 backdrop-blur border-t border-slate-200 px-4 py-3 sm:px-8 sm:py-4 rounded-b-2xl flex flex-wrap gap-2 justify-end" id="tx-detail-footer">
                 <!-- Botones inyectados según tipo de tx -->
             </div>
         </div>

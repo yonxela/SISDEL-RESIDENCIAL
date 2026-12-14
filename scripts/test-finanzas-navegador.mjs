@@ -2343,6 +2343,72 @@ async function run() {
         record('Excel: titulos, una fila de totales al final, montos como numero y los meses adeudados con relleno rojo', mlOut.excelHeaders[0] === 'Lote / Casa' && mlOut.excelHeaders[1] === 'Nombre' && mlOut.excelHeaders[2] === 'Total adeudado' && mlOut.excelTotalRow === 'TOTAL' && mlOut.excelNumbers && mlOut.excelRed === ml0.owedCells, JSON.stringify([mlOut.excelHeaders, mlOut.excelTotalRow, mlOut.excelRed]));
         record('el nombre del vecino va en negrita en el Excel y en la impresion (14.4 px = 12 px mas un 20 %)', mlOut.excelNameBold && mlOut.printNameBold, JSON.stringify([mlOut.excelNameBold, mlOut.printNameBold]));
         record('WhatsApp: resumen con lote, nombre, meses y total adeudado', JSON.stringify(mlOut.waHeaders) === JSON.stringify(['Lote', 'Nombre', 'Meses', 'Total adeudado']) && /Listado de vecinos con morosidad/.test(mlOut.waText) && /Total adeudado/.test(mlOut.waText), mlOut.waText.slice(0, 120));
+
+        console.log('\nPDF de los reportes: cada hoja con su total y el total del reporte solo en la ultima (2026-12-13)');
+        {
+            const pt = await oikos(`(() => {
+                // Lo que estaba abierto se deja como estaba al final (las pruebas que siguen usan el listado de morosidad)
+                window.__ptPrev = { key: currentReportKey, from: document.getElementById('rep-from').value, to: document.getElementById('rep-to').value };
+                navigate('reports'); selectReport('account-statement');
+                // Un Estado de cuenta general de 150 movimientos (varias hojas): Ingresos, Egresos y el Saldo que se acumula
+                const rows = []; let bal = 0, tin = 0, tout = 0;
+                for (let i = 0; i < 150; i++) {
+                    const inc = i % 3 !== 2; const amt = inc ? 350 + (i % 7) : 25.5;
+                    if (inc) { bal += amt; tin += amt; } else { bal -= amt; tout += amt; }
+                    rows.push(['01/12/2026', '12:00', 'P' + i, String(i), 'Movimiento ' + i, inc ? formatMoney(amt) : '', inc ? '' : formatMoney(amt), formatMoney(bal)]);
+                }
+                const real = currentReportData;
+                currentReportData = { title: 'Estado de cuenta general', summary: 'prueba', headers: ['Fecha', 'Hora', 'No. Documento', 'Lote / Casa', 'Concepto', 'Ingresos', 'Egresos', 'Saldo'], rows, totals: ['TOTAL', '', '', '', '', formatMoney(tin), formatMoney(tout), formatMoney(bal)], numericCols: [5, 6, 7] };
+                const Orig = window.jspdf.jsPDF;
+                const texts = [];
+                let pages = 0;
+                window.jspdf.jsPDF = function () {
+                    const d = new (Function.prototype.bind.apply(Orig, [null].concat(Array.from(arguments))))();
+                    const t = d.text.bind(d);
+                    d.text = function (x) { texts.push({ p: d.internal.getCurrentPageInfo().pageNumber, s: Array.isArray(x) ? x.join(' ') : String(x) }); return t.apply(d, arguments); };
+                    d.save = function () { pages = d.getNumberOfPages(); return d; };
+                    return d;
+                };
+                let err = '';
+                try { downloadCurrentReportPDF(); } catch (e) { err = String(e && e.message || e); }
+                window.jspdf.jsPDF = Orig;
+                const data = currentReportData;
+                currentReportData = real;
+                // Que filas quedaron en cada hoja: por el No. de documento de cada fila
+                const rowPage = {};
+                texts.forEach((x) => { const m = /^P(\\d+)$/.exec(x.s); if (m) rowPage[m[1]] = x.p; });
+                const out = { err, pages, perPage: [] };
+                for (let p = 1; p <= pages; p++) {
+                    const on = texts.filter((x) => x.p === p).map((x) => x.s);
+                    const mine = data.rows.filter((r, i) => rowPage[i] === p);
+                    const sum = (k) => mine.reduce((a, r) => a + (parseFloat(String(r[k]).replace(/[^\\d.-]/g, '')) || 0), 0);
+                    out.perPage.push({ p, rows: mine.length, pageTotal: on.filter((s) => s === 'Total de esta hoja').length, grand: on.filter((s) => s === 'TOTAL DEL REPORTE' || s === 'TOTAL').length,
+                        inWant: formatMoney(sum(5)), outWant: formatMoney(sum(6)), balWant: mine.length ? mine[mine.length - 1][7] : '',
+                        hasIn: on.includes(formatMoney(sum(5))), hasOut: on.includes(formatMoney(sum(6))), hasBal: mine.length ? on.filter((s) => s === mine[mine.length - 1][7]).length >= 2 : true });
+                }
+                out.lastHasGrand = texts.some((x) => x.p === pages && x.s === data.totals[5]) && texts.some((x) => x.p === pages && x.s === data.totals[6]);
+                return out;
+            })()`);
+            record('el PDF de 150 movimientos sale en varias hojas sin error', !pt.err && pt.pages >= 3 && pt.perPage.every((x) => x.rows > 0), JSON.stringify({ err: pt.err, pages: pt.pages, rows: pt.perPage.map((x) => x.rows) }));
+            record('cada hoja lleva UNA fila "Total de esta hoja" y solo la ultima lleva el TOTAL DEL REPORTE', pt.perPage.every((x) => x.pageTotal === 1) && pt.perPage.every((x) => x.grand === (x.p === pt.pages ? 1 : 0)), JSON.stringify(pt.perPage.map((x) => [x.p, x.pageTotal, x.grand])));
+            record('el total de cada hoja es la suma de sus ingresos y egresos y el saldo al final de esa hoja', pt.perPage.every((x) => x.hasIn && x.hasOut && x.hasBal), JSON.stringify(pt.perPage.map((x) => [x.p, x.inWant, x.hasIn, x.outWant, x.hasOut, x.balWant, x.hasBal])));
+            record('la ultima hoja trae el total de todo el reporte', pt.lastHasGrand, JSON.stringify(pt.lastHasGrand));
+            const op = await oikos(`(() => {
+                const realGet = Store.get;
+                const run = (flag) => {
+                    Store.get = function (k) { const v = realGet.apply(Store, arguments); return k === 'settings' && flag !== undefined ? Object.assign({}, v, { statementOpeningBalance: flag }) : v; };
+                    try { document.getElementById('rep-from').value = '2030-01-01'; document.getElementById('rep-to').value = '2030-12-31'; const d = buildAccountStatementReport(); return { saldo: d.headers[7], opening: d.rows.some((r) => r[4] === 'Saldo inicial del período'), summary: d.summary }; }
+                    finally { Store.get = realGet; }
+                };
+                const cash = (realGet.call(Store, 'transactions') || []).filter((t) => isCashTx(t)).length;
+                const out = { cash, with: run(undefined), without: run(false) };
+                const prev = window.__ptPrev || {};
+                document.getElementById('rep-from').value = prev.from || ''; document.getElementById('rep-to').value = prev.to || '';
+                if (prev.key) selectReport(prev.key);
+                return out;
+            })()`);
+            record('con statementOpeningBalance = false (Delco II) el Estado de cuenta general no lleva el saldo inicial y el saldo es el del periodo', (op.cash === 0 || op.with.opening) && !op.without.opening && op.without.saldo === 'Saldo del período' && /sin saldo inicial/.test(op.without.summary) && op.with.saldo === 'Saldo', JSON.stringify(op));
+        }
         record('Imprimir: titulo, leyenda de colores y las celdas adeudadas en rojo', mlOut.printHasTitle && mlOut.printLegend && mlOut.printRed >= ml0.owedCells, JSON.stringify([mlOut.printHasTitle, mlOut.printLegend, mlOut.printRed, ml0.owedCells]));
         record('PDF: se genera sin errores, con el nombre del reporte, la leyenda y "Pagina 1 de N" en el pie', !mlOut.pdfError && /listado-de-vecinos-con-morosidad/.test(mlOut.pdfSaved) && mlOut.pdfFooter && mlOut.pdfLegend && mlOut.pdfTitle, JSON.stringify([mlOut.pdfError, mlOut.pdfSaved, mlOut.pdfFooter, mlOut.pdfLegend, mlOut.pdfTitle]));
         // Por periodo (pedido del usuario el 2026-12-03): solo los meses del rango, uno por columna, y las cifras de esos meses

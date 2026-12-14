@@ -1017,6 +1017,60 @@
         return match[1] === '-' || match[2] === '-' ? -number : number;
     }
 
+    // Totales por hoja de un reporte en PDF (pedido del usuario el 2026-12-13 con el Estado de cuenta general de Delco II: "todas
+    // las hojas tienen el mismo total y no debe ser asi, tiene que mostrar solo el total de esa hoja y en la ultima hoja el total de
+    // todo el reporte"). pageTotalModes dice que hace cada columna de montos con el total del reporte, comprobandolo con sus filas:
+    // 'sum' si el total es la suma de las filas (ingresos, egresos, lo que deben) y 'last' si es el ultimo valor (un saldo que se
+    // acumula); las demas columnas no llevan total por hoja. Las filas de subtotal (kind 'subtotal', el total de un ano) no se suman.
+    function pageTotalModes(d) {
+        const modes = {};
+        const totals = (d && d.totals) || [];
+        const meta = (d && d.rowsMeta) || [];
+        const rows = ((d && d.rows) || []).filter((row, r) => !(meta[r] && meta[r].kind === 'subtotal'));
+        ((d && d.numericCols) || []).forEach((i) => {
+            const total = moneyValue(totals[i]);
+            if (total === null) return;
+            const values = rows.map((row) => moneyValue(row[i])).filter((v) => v !== null);
+            if (!values.length) return;
+            const cents = (v) => Math.round(v * 100);
+            if (cents(values.reduce((a, v) => a + v, 0)) === cents(total)) modes[i] = 'sum';
+            else if (cents(values[values.length - 1]) === cents(total)) modes[i] = 'last';
+        });
+        return modes;
+    }
+    // rowPage[r] = la hoja en que quedo la fila r. Devuelve una entrada por hoja que tiene filas: { page, values: { columna: numero } }
+    // (la suma de sus filas, 0 si no tiene ninguna, o, en una columna 'last', el ultimo valor de esa hoja)
+    function pageTotals(d, rowPage, modes) {
+        const m = modes || pageTotalModes(d);
+        const meta = (d && d.rowsMeta) || [];
+        const byPage = new Map();
+        ((d && d.rows) || []).forEach((row, r) => {
+            const page = rowPage && rowPage[r];
+            if (!page) return;
+            if (!byPage.has(page)) {
+                const start = {};
+                Object.keys(m).forEach((key) => { if (m[key] === 'sum') start[key] = 0; });
+                byPage.set(page, start);
+            }
+            const values = byPage.get(page);
+            if (meta[r] && meta[r].kind === 'subtotal') return;
+            Object.keys(m).forEach((key) => {
+                const v = moneyValue(row[key]);
+                if (v === null) return;
+                if (m[key] === 'sum') values[key] = Math.round(((values[key] || 0) + v) * 100) / 100;
+                else values[key] = v;
+            });
+        });
+        // Un saldo que no cambia en una hoja (sin filas con saldo) sigue siendo el de la hoja anterior
+        const prev = {};
+        return [...byPage.keys()].sort((a, b) => a - b).map((page) => {
+            const values = byPage.get(page);
+            Object.keys(m).forEach((key) => { if (m[key] === 'last' && values[key] === undefined && prev[key] !== undefined) values[key] = prev[key]; });
+            Object.assign(prev, values);
+            return { page, values };
+        });
+    }
+
     function slug(text) {
         return String(text || '').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '').toLowerCase();
     }
@@ -1402,5 +1456,5 @@
     // "el mismo día" / "1 día" / "12 días" (lo que paso entre registrar el movimiento y anularlo)
     const daysLabel = (days) => (days == null ? '' : days === 0 ? 'el mismo día' : days === 1 ? '1 día' : `${days} días`);
 
-    return { MAX_MONTHS, NO_FASE, monthBalance, cashMonths, periodSummary, paymentMap, moraList, ownersList, advancedList, marbetesList, visitsReport, VISIT_STATUS, dayLabel, hourLabel, localStamp, stampLabel, stayLabel, periodLabel, accountDebt, pendingRows, withDueDates, pendingByYear, plain, moneyValue, slug, exportModel, addMonths, monthLong, creditCoverage, isOpeningCredit, paymentHistory, HISTORY_KINDS, receiptControl, receiptNumber, annulledList, daysLabel };
+    return { MAX_MONTHS, NO_FASE, monthBalance, cashMonths, periodSummary, paymentMap, moraList, ownersList, advancedList, marbetesList, visitsReport, VISIT_STATUS, dayLabel, hourLabel, localStamp, stampLabel, stayLabel, periodLabel, accountDebt, pendingRows, withDueDates, pendingByYear, plain, moneyValue, pageTotalModes, pageTotals, slug, exportModel, addMonths, monthLong, creditCoverage, isOpeningCredit, paymentHistory, HISTORY_KINDS, receiptControl, receiptNumber, annulledList, daysLabel };
 });

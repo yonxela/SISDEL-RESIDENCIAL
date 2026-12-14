@@ -785,6 +785,35 @@ console.log('\nControl de recibos');
     equal('un intento de hace menos de 15 minutos todavia puede estar subiendo: no se avisa', R.receiptControl([rc(1)], { counter: 1, attempts: [{ id: 'subiendo', kind: 'intento', type: 'income', amount: 80, receiptNum: 'ZZ0002', at: new Date(NOW - 10 * 60000).toISOString() }], now: NOW }).alert, 0);
 }
 
+console.log('\nTotales por hoja del PDF (2026-12-13)');
+{
+    // El Estado de cuenta general: Ingresos y Egresos se suman; el Saldo es el ultimo de la hoja; una fila de saldo inicial sin montos
+    const d = {
+        headers: ['Fecha', 'Concepto', 'Ingresos', 'Egresos', 'Saldo'],
+        rows: [
+            ['01/11', 'Saldo inicial del período', '', '', 'Q100.00'],
+            ['02/11', 'Pago', 'Q350.00', '', 'Q450.00'],
+            ['03/11', 'Gasto', '', 'Q50.00', 'Q400.00'],
+            ['04/11', 'Pago <b>casa 2</b>', 'Q1,000.25', '', 'Q1,400.25'],
+            ['05/11', 'Gasto', '', 'Q-0.25', 'Q1,400.50']
+        ],
+        totals: ['TOTAL', '', 'Q1,350.25', 'Q49.75', 'Q1,400.50'],
+        numericCols: [2, 3, 4]
+    };
+    equal('Ingresos y Egresos se suman y el Saldo es el ultimo valor', R.pageTotalModes(d), { 2: 'sum', 3: 'sum', 4: 'last' });
+    equal('cada hoja con lo suyo: la suma de sus filas (0 si no tiene) y el saldo al final de la hoja', R.pageTotals(d, [1, 1, 1, 2, 2]), [
+        { page: 1, values: { 2: 350, 3: 50, 4: 400 } },
+        { page: 2, values: { 2: 1000.25, 3: -0.25, 4: 1400.5 } }
+    ]);
+    const sum = (k) => R.pageTotals(d, [1, 2, 2, 3, 3]).reduce((a, p) => a + p.values[k], 0);
+    equal('la suma de los totales de todas las hojas es el total del reporte', [Math.round(sum(2) * 100) / 100, Math.round(sum(3) * 100) / 100], [1350.25, 49.75]);
+    equal('una hoja sin saldos conserva el saldo de la hoja anterior', R.pageTotals({ ...d, rows: d.rows.concat([['06/11', 'Nota', '', '', '']]) }, [1, 1, 1, 1, 1, 2]).map((p) => p.values[4]), [1400.5, 1400.5]);
+    // Un total que no es la suma ni el ultimo valor (un porcentaje, un promedio) no lleva total por hoja; las filas de subtotal no se suman
+    const odd = { rows: [['a', '10%', 'Q5.00'], ['Total 2025', '', 'Q5.00'], ['b', '30%', 'Q7.00']], rowsMeta: [{}, { kind: 'subtotal' }, {}], totals: ['TOTAL', '20%', 'Q12.00'], numericCols: [1, 2] };
+    equal('un promedio no lleva total por hoja y el subtotal de un ano no se suma dos veces', R.pageTotalModes(odd), { 2: 'sum' });
+    equal('sin total del reporte no hay totales por hoja', R.pageTotalModes({ ...d, totals: null }), {});
+}
+
 console.log(`\nResultado: ${passed} correctas, ${failures.length} fallas`);
 if (failures.length) failures.forEach((f) => console.log(`  - ${f}`));
 process.exit(failures.length ? 1 : 0);

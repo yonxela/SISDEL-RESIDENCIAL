@@ -28,7 +28,7 @@
     <script src="./sisdel-aplicacion.js?v=20261213a"></script>
     <!-- SISDEL: calculos de los reportes (ingresos, egresos y saldo por mes) y su paso a Excel y WhatsApp con el modulo de
          reportes de SISDEL (reportes-export.js, el mismo del panel Reportes) -->
-    <script src="./sisdel-reportes.js?v=20261211a"></script>
+    <script src="./sisdel-reportes.js?v=20261213a"></script>
     <!-- SISDEL: bancos (que le toca a cada cuenta, libro y saldos) -->
     <script src="./sisdel-bancos.js?v=20261202a"></script>
     <script src="./sisdel-presupuesto.js?v=20261130a"></script>
@@ -11597,6 +11597,8 @@
                     @page{size:13in 8.5in;margin:10mm}
                     @media print{body{padding:0}}
                     thead{display:table-header-group}
+                    /* SISDEL (2026-12-13): el total va UNA vez, al final (un tfoot normal se repite en cada hoja impresa) */
+                    tfoot{display:table-row-group}
                     tr{page-break-inside:avoid}
                     .hdr{background:#1e4e8c;color:white;padding:16px 20px;border-radius:12px;margin-bottom:18px}
                     .hdr h1{margin:0;font-size:20px}
@@ -11717,7 +11719,6 @@
             // Tabla
             const body = d.rows.map(row => row.map(pdfText));
             const head = [d.headers.map(pdfText)];
-            const foot = d.totals ? [d.totals.map(pdfText)] : undefined;
             const columnStyles = {};
             numericCols.forEach(i => { if (i > 0) columnStyles[i] = { halign: 'right' }; });
             // SISDEL: las columnas que el reporte pide sin partir (lote y nombre) toman el ancho de su contenido
@@ -11725,13 +11726,18 @@
             // El nombre del vecino: negrita y un 20 % mas grande que el resto de la tabla
             const pdfBodySize = d.headers.length > 12 ? 6 : (d.headers.length > 8 ? 8 : 9);
             (d.emphasisCols || []).forEach(i => { columnStyles[i] = Object.assign({}, columnStyles[i], { fontStyle: 'bold', fontSize: Math.round(pdfBodySize * ((d.emphasisScale && d.emphasisScale[i]) || 1.2) * 10) / 10 }); });
+            // SISDEL (2026-12-13): el total ya no se repite igual en cada hoja (autoTable lo pintaba en todas). Cada hoja lleva el
+            // "Total de esta hoja" (la suma de sus filas; en un saldo que se acumula, el saldo al final de la hoja) y la ultima,
+            // ademas, el "TOTAL DEL REPORTE". Se dejan dos renglones libres al pie de cada hoja para pintarlos debajo de su ultima fila.
+            const totalRowH = Math.ceil((pdfBodySize * 0.3528 * 1.15 + 3.6) * 10) / 10;
+            const rowPage = [];
+            const pageBottom = {};
             doc.autoTable({
                 startY,
                 head,
                 body,
-                foot,
+                margin: d.totals ? { bottom: 14 + 2 * totalRowH + 2 } : undefined,
                 theme: 'striped',
-                footStyles: { fillColor: [226, 232, 240], textColor: 30, fontStyle: 'bold' },
                 bodyStyles: { fontSize: d.headers.length > 12 ? 6 : (d.headers.length > 8 ? 8 : 9) },
                 headStyles: { fillColor: [30, 78, 140], fontSize: d.headers.length > 12 ? 6 : 9, textColor: 255 },
                 columnStyles,
@@ -11750,7 +11756,61 @@
                         data.cell.styles.halign = 'center';
                     }
                 },
+                // En que hoja quedo cada fila y donde termina la ultima fila de cada hoja
+                didDrawCell: (data) => {
+                    if (data.section !== 'body') return;
+                    rowPage[data.row.index] = data.pageNumber;
+                    const bottom = data.cell.y + data.cell.height;
+                    if (!(pageBottom[data.pageNumber] >= bottom)) pageBottom[data.pageNumber] = bottom;
+                },
             });
+            if (d.totals) {
+                const table = doc.lastAutoTable;
+                const cols = (table && table.columns) || [];
+                const xs = [];
+                let x = (table && table.settings && table.settings.margin && table.settings.margin.left) || 14;
+                cols.forEach((c, i) => { xs[i] = x; x += c.width || 0; });
+                const left = xs[0] || 14;
+                const right = x;
+                const pad = 1.8;
+                const drawTotal = (page, y, cells, fill) => {
+                    doc.setPage(page);
+                    doc.setFillColor(...fill);
+                    doc.rect(left, y, right - left, totalRowH, 'F');
+                    doc.setDrawColor(71, 85, 105);
+                    doc.setLineWidth(0.3);
+                    doc.line(left, y, right, y);
+                    doc.setFont('helvetica', 'bold');
+                    doc.setFontSize(pdfBodySize);
+                    doc.setTextColor(30, 30, 30);
+                    const ty = y + totalRowH / 2 + pdfBodySize * 0.3528 * 0.35;
+                    cells.forEach((cell, i) => {
+                        const text = pdfText(cell == null ? '' : cell);
+                        if (!text || xs[i] === undefined) return;
+                        if (i > 0 && numericCols.has(i)) doc.text(text, xs[i] + (cols[i].width || 0) - pad - doc.getTextWidth(text), ty);
+                        else doc.text(text, xs[i] + pad, ty);
+                    });
+                    doc.setFont('helvetica', 'normal');
+                };
+                const last = doc.getNumberOfPages();
+                const modes = typeof SisdelReportesOikos !== 'undefined' ? SisdelReportesOikos.pageTotalModes(d) : {};
+                const pages = typeof SisdelReportesOikos !== 'undefined' ? SisdelReportesOikos.pageTotals(d, rowPage, modes) : [];
+                const multi = pages.length > 1;
+                const endY = (page) => pageBottom[page] || (table && table.finalY) || startY;
+                let lastY = endY(last);
+                if (multi && Object.keys(modes).length) {
+                    pages.forEach((pt) => {
+                        const cells = d.headers.map(() => '');
+                        cells[0] = 'Total de esta hoja';
+                        Object.keys(pt.values).forEach((i) => { cells[i] = formatMoney(pt.values[i]); });
+                        drawTotal(pt.page, endY(pt.page), cells, [241, 245, 249]);
+                        if (pt.page === last) lastY = endY(pt.page) + totalRowH;
+                    });
+                }
+                const grand = d.totals.slice();
+                if (multi) grand[0] = 'TOTAL DEL REPORTE';
+                drawTotal(last, lastY, grand, [203, 213, 225]);
+            }
             // SISDEL: pie de cada pagina: el condominio y el reporte a la izquierda y "Pagina X de Y" a la derecha
             const pageCount = doc.getNumberOfPages();
             const pageH = doc.internal.pageSize.getHeight();
@@ -12072,8 +12132,12 @@
             // Saldo inicial = suma de todos los movimientos ANTES del 'from'.
             // Si no hay 'from', arranca en 0. Esto permite que el saldo
             // mostrado sea coherente con la realidad histórica.
+            // SISDEL (2026-12-13, pedido del usuario: "en Residenciales Delco II tambien elimina el saldo inicial del periodo"): un
+            // condominio cuya historia de caja no esta completa en OIKOS (Delco II: el saldo anterior a 2026 no se cargo) guarda
+            // settings.statementOpeningBalance = false: el reporte no lleva la fila del saldo inicial y el saldo es solo el del periodo
+            const withOpening = (Store.get('settings') || {}).statementOpeningBalance !== false;
             let openingBalance = 0;
-            if (from) {
+            if (from && withOpening) {
                 (Store.get('transactions') || []).forEach(function (t) {
                     if (!t.date) return;
                     if (!isCashTx(t)) return;
@@ -12168,7 +12232,7 @@
             return {
                 title: 'Estado de cuenta general',
                 summary: (from && to ? from + ' → ' + to : 'Todo el histórico')
-                    + ' · ' + txs.length + ' movimiento(s)',
+                    + ' · ' + txs.length + ' movimiento(s)' + (withOpening ? '' : ' · El saldo es solo el de este período (sin saldo inicial)'),
                 // SISDEL: aparte de la caja del periodo, lo que deben hoy los residentes (las mismas cifras de Morosos,
                 // la Tabla general y Residentes)
                 highlights: sisdelDebtHighlights(sisdelOwedTotals()),
@@ -12177,7 +12241,7 @@
                 felIcons: true,   // SISDEL: los pagos con recibo SAT llevan su icono (repFelWatch)
                 notice: txs.length ? '' : sisdelNoCashNotice('pagos ni gastos', from, to),
                 emptyText: 'No hay pagos ni gastos registrados en este período.',
-                headers: ['Fecha', 'Hora', 'No. Documento', 'Lote / Casa', 'Concepto', 'Ingresos', 'Egresos', 'Saldo'],
+                headers: ['Fecha', 'Hora', 'No. Documento', 'Lote / Casa', 'Concepto', 'Ingresos', 'Egresos', withOpening ? 'Saldo' : 'Saldo del período'],
                 rows: rows,
                 totals: [
                     'TOTAL',

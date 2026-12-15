@@ -8,7 +8,8 @@
 // SIMULACRO por defecto (dice que entraria y como quedaria el saldo). Para aplicar: --aplicar y, en la nube,
 // --confirmo="MOVIMIENTOS ANTERIORES <NOMBRE DEL CONDOMINIO>".
 // Uso: cd scripts && GOOGLE_CLOUD_QUOTA_PROJECT=sisdel-datacenter node bancos-movimientos-anteriores.mjs --target=prod
-//        --condo=<id> --cuenta=<id> --desde=2026-01-01 [--desactivar=<id>] [--libro=<carpeta>] [--aplicar --confirmo="..."]
+//        --condo=<id> --cuenta=<id> --desde=2026-01-01 [--regla=ingresos,manual,foto] [--motivo="..."] [--desactivar=<id>]
+//        [--libro=<carpeta>] [--aplicar --confirmo="..."]
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -27,6 +28,14 @@ const accountId = String(args.cuenta || '');
 const from = String(args.desde || '');
 const disableId = args.desactivar ? String(args.desactivar) : '';
 const reason = String(args.motivo || 'Pagos y gastos del año registrados antes de abrir la cuenta (pedido de la administración)').slice(0, 200);
+// --regla=ingresos,gastos,manual,foto: que entra (sin ingresos ni gastos, los dos); manual = solo lo registrado en Finanzas
+// (no lo de una carga); foto = solo con la foto del comprobante. Sin --regla, todo.
+const ruleWords = String(args.regla || '').split(',').map((w) => w.trim().toLowerCase()).filter(Boolean);
+const rule = {
+    income: !ruleWords.includes('gastos') || ruleWords.includes('ingresos'),
+    expense: !ruleWords.includes('ingresos') || ruleWords.includes('gastos'),
+    manualOnly: ruleWords.includes('manual'), withPhoto: ruleWords.includes('foto')
+};
 if (!condoId || !accountId || !/^\d{4}-\d{2}-\d{2}$/.test(from)) {
     console.error('Faltan --condo, --cuenta o --desde=AAAA-MM-DD.');
     process.exit(1);
@@ -62,7 +71,7 @@ if (disableId && !twin) { console.error('No existe la cuenta a desactivar ' + di
 
 const opts = { dayKey: gtDay };
 const label = (a) => [a.bankName, a.accountName, a.accountNumber].filter(Boolean).join(' · ') + ' (' + a.id + ', abierta ' + a.openedAt + ')';
-const sim = { ...account, historyFrom: from };
+const sim = { ...account, historyFrom: from, historyRule: rule };
 const after = accounts.map((a) => (a.id === account.id ? sim : a));
 const data = (list) => ({ accounts: list, favorites, txs, manual });
 const now = B.ledger(account, data(accounts), opts);
@@ -74,6 +83,7 @@ const looseAfter = B.unassigned(after, favorites, txs, opts);
 console.log(`\n${target === 'prod' ? 'NUBE' : 'EMULADOR'} · ${condoName}`);
 console.log('Cuenta: ' + label(account));
 console.log(`Ahora: saldo ${money(now.balance)}, ${now.rows.length} movimientos. Sin cuenta: ${looseNow.incomes} pagos (${money(looseNow.totalIn)}) y ${looseNow.expenses} gastos (${money(looseNow.totalOut)}) del ${looseNow.first} al ${looseNow.last}.`);
+console.log('Regla: ' + JSON.stringify(rule));
 console.log(`Con los movimientos desde el ${from}: entran ${prev.filter((r) => r.in).length} pagos (${money(prev.reduce((s, r) => s + r.in, 0))}) y ${prev.filter((r) => r.out).length} gastos (${money(prev.reduce((s, r) => s + r.out, 0))}).`);
 console.log(`Saldo de hoy de la cuenta: ${money(book.balance)} (saldo de inicio ${money(book.opening)}). Seguirian sin cuenta: ${looseAfter.incomes} pagos y ${looseAfter.expenses} gastos.`);
 console.log(`Con boleta: ${book.rows.filter((r) => r.in && r.doc).length} de ${book.rows.filter((r) => r.in).length} pagos · con factura: ${book.rows.filter((r) => r.out && r.doc).length} de ${book.rows.filter((r) => r.out).length} gastos.`);
@@ -114,7 +124,7 @@ if (target === 'prod' && args.confirmo !== `MOVIMIENTOS ANTERIORES ${condoName}`
 
 const at = new Date().toISOString();
 await base.collection('finanzas_bancos').doc(account.id).update({
-    historyFrom: from, historyReason: reason, historyChangedAt: at, historyChangedBy: 'sistema', historyChangedByName: 'Revisión de SISDEL', updated_at: at
+    historyFrom: from, historyRule: rule, historyReason: reason, historyChangedAt: at, historyChangedBy: 'sistema', historyChangedByName: 'Revisión de SISDEL', updated_at: at
 });
 if (twin && twin.active !== false) await base.collection('finanzas_bancos').doc(twin.id).update({ active: false, updated_at: at });
 console.log('\nAplicado.');

@@ -2391,13 +2391,16 @@ console.log('\nBancos: movimientos anteriores a la cuenta, boleta y factura');
         /<th[^>]*>No\. de boleta<\/th><th[^>]*>Depositado<\/th><th[^>]*>No\. de factura<\/th><th[^>]*>Gastado<\/th>/.test(oikos)
         && oikos.includes("headers: ['Fecha', 'Recibo', 'Detalle', 'No. de boleta', 'Depositado', 'No. de factura', 'Gastado', 'Saldo']"));
     yes('el boton y la ventana de movimientos anteriores, con su motivo y lo que entraria', oikos.includes('id="btn-bank-history"') && oikos.includes('id="modal-bank-history"')
-        && oikos.includes('id="bank-hist-reason"') && /function bankHistoryPreview\(\)/.test(oikos) && /api\.setHistory\(account\.id, \{ from, reason \}\)/.test(oikos));
+        && oikos.includes('id="bank-hist-reason"') && /function bankHistoryPreview\(\)/.test(oikos) && /api\.setHistory\(account\.id, \{ from, reason(, rule)? \}\)/.test(oikos));
     yes('la ventana tiene su X de cerrar arriba a la derecha', /id="modal-bank-history"[\s\S]{0,800}fa-times sisdel-x-lg/.test(oikos));
     yes('el puente guarda la fecha con motivo, quien y cuando', /async function setHistory\(id, data\)/.test(bridge) && /historyChangedBy: who\.uid/.test(bridge) && /setHistory, addMovement/.test(bridge));
-    yes('las reglas piden el privilegio de cuentas, la fecha AAAA-MM-DD, el motivo, la hora y quien', /function bankHistoryOk\(d\)/.test(rules) && /'historyFrom', 'historyReason', 'historyChangedAt', 'historyChangedBy', 'historyChangedByName'\]\)\s*\n\s*\|\| bankHistoryOk\(request\.resource\.data\)/.test(rules));
+    yes('las reglas piden el privilegio de cuentas, la fecha AAAA-MM-DD, el motivo, la hora y quien', /function bankHistoryOk\(d\)/.test(rules) && /'historyFrom', 'historyRule', 'historyReason', 'historyChangedAt', 'historyChangedBy', 'historyChangedByName'\]\)\s*\n\s*\|\| bankHistoryOk\(request\.resource\.data\)/.test(rules));
     yes('abrir una cuenta igual a otra pregunta antes (Delco II abrio dos con un segundo de diferencia)', /Ya hay una cuenta igual:/.test(oikos) && /if \(button\.disabled\) return;/.test(oikos));
     yes('el saldo de inicio cuenta desde el dia en que empieza el libro', /SisdelBancos\.startDay\(account, \{ dayKey: localDayKey \}\)/.test(oikos) && /openingFromToday\(amount, x\.account, x\.data, \{ dayKey: localDayKey \}\)/.test(oikos));
-    yes('las versiones subieron juntas', /sisdel-bancos\.js\?v=20261215a/.test(oikos) && /finanzas-bancos\.js\?v=20261215a/.test(fin) && /finanzas-sync\.js\?v=20261215a/.test(fin) && /finanzas-bloqueo\.js\?v=20261215a/.test(fin));
+    yes('las versiones subieron juntas', /sisdel-bancos\.js\?v=20261215b/.test(oikos) && /finanzas-bancos\.js\?v=20261215b/.test(fin) && /finanzas-sync\.js\?v=20261215b/.test(fin) && /finanzas-bloqueo\.js\?v=20261215b/.test(fin));
+    yes('la ventana elige que entra (pagos, gastos, solo lo registrado en Finanzas, solo con foto) y lo guarda con la regla',
+        ['bank-hist-in', 'bank-hist-out', 'bank-hist-manual', 'bank-hist-photo'].every((id) => oikos.includes('id="' + id + '"')) && /api\.setHistory\(account\.id, \{ from, reason, rule \}\)/.test(oikos)
+        && /historyRule = \{ income: r\.income !== false/.test(bridge) && /'historyRule', \{\}\)\.keys\(\)\.hasOnly\(\['income', 'expense', 'manualOnly', 'withPhoto'\]\)/.test(rules));
 }
 
 console.log(`\nResultado: ${passed} correctas, ${failures.length} fallas`);

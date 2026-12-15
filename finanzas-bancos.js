@@ -125,8 +125,12 @@ const SisdelFinanzasBancos = (() => {
             const reason = text(data && data.reason, 200);
             if (reason.length < 3) throw new Error('Escriba el motivo (por ejemplo: movimientos del año registrados antes de abrir la cuenta).');
             const now = new Date().toISOString();
+            // Que entra (pagos, gastos, solo lo registrado en Finanzas, solo con foto); todo booleano
+            const r = (data && data.rule) || {};
+            const historyRule = { income: r.income !== false, expense: r.expense !== false, manualOnly: r.manualOnly === true, withPhoto: r.withPhoto === true };
+            if (from && !historyRule.income && !historyRule.expense) throw new Error('Elija si entran los pagos, los gastos o los dos.');
             await col.accounts.doc(String(id)).update({
-                historyFrom: from, historyReason: reason, historyChangedAt: now, historyChangedBy: who.uid,
+                historyFrom: from, historyRule, historyReason: reason, historyChangedAt: now, historyChangedBy: who.uid,
                 historyChangedByName: text(who.name, 80), updated_at: now
             });
         }

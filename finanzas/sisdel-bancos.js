@@ -14,7 +14,11 @@
    - Movimientos ANTERIORES a la cuenta (pedido del usuario el 2026-12-15 con Delco II, que abrio su cuenta en diciembre y
      tenia todo el ano registrado): una cuenta con `historyFrom` ('AAAA-MM-DD') recibe tambien los pagos y gastos que se
      registraron ANTES de abrirla y que no entraron a ninguna cuenta, si su fecha (`date`) es de ese dia o despues. Asi un
-     movimiento nunca cuenta en dos cuentas. Lo de despues sigue entrando solo a la favorita.
+     movimiento nunca cuenta en dos cuentas. Lo de despues sigue entrando solo a la favorita. `historyRule` dice QUE entra de
+     lo anterior (pedido del usuario el mismo dia: en Delco II el banco debe llevar solo los pagos que la oficina registro con
+     la foto de la boleta, no lo que vino del Excel): { income, expense } (pagos, gastos; sin la regla, los dos),
+     manualOnly (solo lo registrado en Finanzas, no lo de una carga: loadedFrom / importedFrom) y withPhoto (solo con la
+     foto del comprobante, receiptImg).
    - Cada linea del libro dice su No. de documento (`doc`: la boleta de un pago o la factura de un gasto; la referencia de un
      movimiento hecho a mano), su comprobante de OIKOS (`receipt`) y su detalle (`detail`: concepto y residente de un pago,
      concepto y observaciones de un gasto).
@@ -89,6 +93,20 @@
     const isBankTx = (t) => !!t && !t.deleted && (t.type === 'income' || t.type === 'expense') && !!t.created_at
         && t.openingCredit !== true && t.saldoAjuste !== true;
     const dayOf = (opts) => (opts && typeof opts.dayKey === 'function' ? opts.dayKey : (v) => iso(v).slice(0, 10));
+    // Que entra de lo registrado antes de abrir la cuenta (sin regla: pagos y gastos, cargados o no, con o sin foto)
+    function historyRuleOf(account) {
+        const r = (account && account.historyRule && typeof account.historyRule === 'object') ? account.historyRule : {};
+        return { income: r.income !== false, expense: r.expense !== false, manualOnly: r.manualOnly === true, withPhoto: r.withPhoto === true };
+    }
+    const isLoaded = (t) => !!(t && (t.loadedFrom || t.importedFrom));
+    const hasPhoto = (t) => !!t && typeof t.receiptImg === 'string' && t.receiptImg.trim().length > 0;
+    function historyMatches(account, t) {
+        const rule = historyRuleOf(account);
+        if (t.type === 'income' ? !rule.income : !rule.expense) return false;
+        if (rule.manualOnly && isLoaded(t)) return false;
+        if (rule.withPhoto && !hasPhoto(t)) return false;
+        return true;
+    }
 
     // Los pagos y gastos de OIKOS que le tocan a cada cuenta: Map(accountId -> [movimiento]).
     // opts: { dayKey } (el dia local de la fecha de un movimiento; sin el, el dia del texto ISO)
@@ -111,7 +129,7 @@
             // Lo que se registro antes y no entro a ninguna cuenta: a la primera cuenta con movimientos anteriores que lo cubra
             if (!history.length) return;
             const day = dayKey(t.date || t.created_at);
-            const target = history.find((a) => when < opened.get(a.id) && day >= historyFromOf(a));
+            const target = history.find((a) => when < opened.get(a.id) && day >= historyFromOf(a) && historyMatches(a, t));
             if (target) add(target.id, t);
         });
         return out;
@@ -226,6 +244,6 @@
     return {
         ACCOUNT_TYPES, MOVEMENT_TYPES, accountTypeLabel, movementTypeLabel, directionOf,
         byOpening, favoriteTimeline, favoriteAt, currentFavorite, automaticByAccount, ledger, balances, openingFromToday,
-        historyFromOf, unassigned, startDay
+        historyFromOf, historyRuleOf, historyMatches, unassigned, startDay
     };
 });

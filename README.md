@@ -396,7 +396,7 @@ condominios/{condoId}
     finanzas_intentos/{id}          lo que se intento guardar de cada pago o gasto (aparte del movimiento, sin la foto) y las revisiones del Control de recibos (rev_<numero>); solo se agrega
     finanzas_config/oikos_settings  cuota, dia de cobro, moneda
     finanzas_config/bancos          historial de la cuenta favorita de Bancos (solo lo escribe el servidor: setFavoriteBank)
-    finanzas_bancos/{id}            cuentas bancarias (banco, numero, tipo, moneda, saldo y fecha de apertura; el saldo no se guarda; historyFrom = desde que dia recibe los pagos y gastos registrados antes de abrirla)
+    finanzas_bancos/{id}            cuentas bancarias (banco, numero, tipo, moneda, saldo y fecha de apertura; el saldo no se guarda; historyFrom = desde que dia recibe los pagos y gastos registrados antes de abrirla, historyRule = cuales: pagos, gastos, solo los registrados en Finanzas, solo con foto)
     finanzas_bancos_movs/{id}       movimientos bancarios hechos a mano (depositos, retiros, transferencias, cheques, comisiones...; se anulan, no se borran)
     whatsapp_chats/{telefono}       chat de WhatsApp con un residente (nombres, lotes, ultimo mensaje, no leidos); lo escribe solo el servidor
       wa_mensajes/{id}              cada mensaje que entra o sale, con sus palomitas (en cola, enviado, entregado, leido); no se borran

@@ -123,6 +123,23 @@ console.log('\nMovimientos anteriores a la cuenta (2026-12-15, Delco II)');
     equal('el libro empieza el dia de los movimientos anteriores (o el dia en que se abrio)', [B.startDay(withHist), B.startDay(H), B.startDay({ ...H, historyFrom: '2027-01-01' })], ['2026-01-01', '2026-12-15', '2026-12-15']);
     equal('el saldo de inicio desde el saldo de hoy tambien cuenta los anteriores', B.openingFromToday(10000, withHist, { accounts: [withHist, H2], favorites: [], txs: year, manual: [] }), Math.round((10000 - 1019.5) * 100) / 100);
     equal('balances acepta el dia local', B.balances([withHist, H2], [], year, [], { dayKey: day }).get('H'), 1019.5);
+    // Que entra de lo anterior (Delco II: solo los pagos registrados en Finanzas con la foto de la boleta)
+    const mixed = [
+        pay('x1', '2026-11-19T12:00:00.000Z', 350, { date: '2026-01-15T18:00:00.000Z', loadedFrom: 'excel' }),            // de la carga
+        pay('x2', '2026-12-01T15:00:00.000Z', 390, { date: '2026-12-01T15:00:00.000Z', receiptImg: 'data:image/jpeg;base64,AAA' }),
+        pay('x3', '2026-12-04T15:00:00.000Z', 60, { date: '2026-12-04T15:00:00.000Z', docNum: '18712586411' }),           // sin foto
+        pay('x4', '2026-11-20T15:00:00.000Z', 300, { date: '2026-11-20T15:00:00.000Z', importedFrom: 'cartera', receiptImg: 'data:image/png;base64,B' }),
+        exp('x5', '2026-12-14T21:35:00.000Z', 15200, { date: '2026-12-14T21:35:00.000Z', receiptImg: 'data:image/jpeg;base64,C' })
+    ];
+    const ruled = (rule) => ids(B.automaticByAccount([{ ...H, historyFrom: '2026-01-01', historyRule: rule }], [], mixed), 'H').sort();
+    equal('sin regla entra todo (como antes)', ruled(undefined), ['x1', 'x2', 'x3', 'x4', 'x5']);
+    equal('solo pagos', ruled({ income: true, expense: false }), ['x1', 'x2', 'x3', 'x4']);
+    equal('solo pagos registrados en Finanzas (sin las cargas: loadedFrom ni importedFrom)', ruled({ income: true, expense: false, manualOnly: true }), ['x2', 'x3']);
+    equal('solo pagos registrados en Finanzas con la foto de la boleta', ruled({ income: true, expense: false, manualOnly: true, withPhoto: true }), ['x2']);
+    equal('solo gastos con foto', ruled({ income: false, expense: true, withPhoto: true }), ['x5']);
+    equal('lo que la regla deja fuera queda sin cuenta (no se pierde)', B.unassigned([{ ...H, historyFrom: '2026-01-01', historyRule: { expense: false, manualOnly: true, withPhoto: true } }], [], mixed).incomes, 3);
+    equal('la regla no toca lo registrado despues de abrir la cuenta (entra siempre)', ids(B.automaticByAccount([{ ...H, historyFrom: '2026-01-01', historyRule: { income: false, expense: false } }], [], [pay('n1', '2026-12-15T13:00:00.000Z', 80, { loadedFrom: 'x' })]), 'H'), ['n1']);
+    equal('la regla con sus valores por defecto', [B.historyRuleOf({}), B.historyRuleOf({ historyRule: { income: false, withPhoto: true } })], [{ income: true, expense: true, manualOnly: false, withPhoto: false }, { income: false, expense: true, manualOnly: false, withPhoto: true }]);
 }
 
 const sandbox = { self: {} };

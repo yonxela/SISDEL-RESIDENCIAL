@@ -463,7 +463,10 @@ async function run() {
     await denied('los movimientos anteriores no se cambian con una hora de antes', () => updateDoc(finRef('finanzas_bancos', 'banco-1')(admin), hist({ historyChangedAt: '2026-01-01T00:00:00.000Z' })));
     await denied('los movimientos anteriores no se cambian con un motivo de menos de 3 letras', () => updateDoc(finRef('finanzas_bancos', 'banco-1')(admin), hist({ historyReason: 'no' })));
     await denied('el auditor (sin "Abrir y editar cuentas") no incluye movimientos anteriores', () => updateDoc(finRef('finanzas_bancos', 'banco-1')(auditor), hist({ historyChangedBy: auditor.auth.currentUser.uid })));
-    await allowed('admin incluye los movimientos anteriores desde el 1 de enero', () => updateDoc(finRef('finanzas_bancos', 'banco-1')(admin), hist()));
+    await denied('la regla de lo que entra no trae claves de mas', () => updateDoc(finRef('finanzas_bancos', 'banco-1')(admin), hist({ historyRule: { income: true, todo: true } })));
+    await denied('la regla de lo que entra son si o no', () => updateDoc(finRef('finanzas_bancos', 'banco-1')(admin), hist({ historyRule: { income: 'si' } })));
+    await allowed('admin incluye solo los pagos registrados en Finanzas con foto', () => updateDoc(finRef('finanzas_bancos', 'banco-1')(admin), hist({ historyRule: { income: true, expense: false, manualOnly: true, withPhoto: true } })));
+    await allowed('admin incluye los movimientos anteriores desde el 1 de enero', () => updateDoc(finRef('finanzas_bancos', 'banco-1')(admin), hist({ historyRule: { income: true, expense: true, manualOnly: false, withPhoto: false } })));
     await allowed('admin deja de incluirlos (fecha en blanco, con su motivo)', () => updateDoc(finRef('finanzas_bancos', 'banco-1')(admin), hist({ historyFrom: '', historyReason: 'Se incluyeron por error' })));
     equal('la cuenta queda con su fecha, motivo y quien lo cambio', await getDoc(finRef('finanzas_bancos', 'banco-1')(admin)).then((d) => [d.data().historyFrom, d.data().historyReason, d.data().historyChangedBy === adminUid]), ['', 'Se incluyeron por error', true]);
     await denied('la fecha de apertura no se cambia', () => updateDoc(finRef('finanzas_bancos', 'banco-1')(admin), { openedAt: '2020-01-01T00:00:00.000Z', updated_at: nowIso() }));

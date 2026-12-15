@@ -3862,6 +3862,12 @@ async function run() {
                 document.getElementById('bank-hist-from').value = '2000-01-01';
                 bankHistoryPreview();
                 out.preview = document.getElementById('bank-hist-preview').textContent;
+                out.ruleDefault = ['bank-hist-in', 'bank-hist-out', 'bank-hist-manual', 'bank-hist-photo'].map((x) => document.getElementById(x).checked);
+                document.getElementById('bank-hist-out').checked = false; bankHistoryPreview();
+                out.previewNoExp = document.getElementById('bank-hist-preview').textContent;
+                document.getElementById('bank-hist-in').checked = false; bankHistoryPreview();
+                out.previewNone = document.getElementById('bank-hist-preview').textContent;
+                document.getElementById('bank-hist-in').checked = true; document.getElementById('bank-hist-out').checked = true; bankHistoryPreview();
                 const asked = [], alerts = [];
                 const real = { confirm: window.confirm, alert: window.alert };
                 window.confirm = (m) => { asked.push(String(m)); return true; };
@@ -3915,11 +3921,12 @@ async function run() {
             record('la cuenta recien abierta avisa de los pagos y gastos que no estan en ningun banco', hb.loose.incomes + hb.loose.expenses > 0 && /No están en ningún banco .* pagos? por .*Movimientos anteriores/.test(hb.note), hb.note);
             record('la ventana propone el 1 de enero del primer ano sin cuenta y no ofrece "Ya no incluirlos"', hb.modal && hb.defaultFrom === hb.loose.first.slice(0, 4) + '-01-01' && hb.removeHidden, JSON.stringify([hb.defaultFrom, hb.loose.first]));
             record('la vista previa dice cuanto entraria y el saldo de hoy', /Entrarían a esta cuenta .* pagos? por/.test(hb.preview) && /Saldo de hoy de la cuenta/.test(hb.preview), hb.preview);
+            record('que entra: de entrada pagos y gastos; sin gastos la vista previa ya no los cuenta; sin nada lo pide', JSON.stringify(hb.ruleDefault) === '[true,true,false,false]' && !/gastos? por/.test(hb.previewNoExp.split('Saldo de hoy')[0]) && /Marque si entran/.test(hb.previewNone), JSON.stringify([hb.ruleDefault, hb.previewNoExp, hb.previewNone]));
             record('sin motivo no se guarda (ni pregunta)', hb.noReason[0].length === 1 && /motivo/.test(hb.noReason[0][0]) && hb.noReason[1] === 0 && hb.noReason[2] === '', JSON.stringify(hb.noReason));
             record('pregunta antes y queda en la nube con la fecha, el motivo, quien y cuando', hb.asked.length === 1 && /desde el .*Su saldo de hoy quedará en/s.test(hb.asked[0]) && JSON.stringify(hb.saved) === JSON.stringify(['2000-01-01', 'Pagos y gastos registrados antes de abrir la cuenta', true, true]), JSON.stringify([hb.asked, hb.saved]));
             record('entran los movimientos anteriores y el saldo cambia (con la boleta de cada pago que la tiene)', hb.prevRows === hb.loose.incomes + hb.loose.expenses && Math.round((hb.after - hb.before) * 100) === Math.round((hb.loose.totalIn - hb.loose.totalOut) * 100) && hb.withDoc.in > 0 && !!hb.cellIn, JSON.stringify([hb.prevRows, hb.loose, hb.before, hb.after, hb.withDoc, hb.cellIn]));
             equal('Imprimir, PDF, Excel y WhatsApp salen con las mismas columnas', [hb.report.headers, hb.report.numeric, hb.report.totals], [['Fecha', 'Recibo', 'Detalle', 'No. de boleta', 'Depositado', 'No. de factura', 'Gastado', 'Saldo'], [4, 6, 7], 8]);
-            record('la cuenta y su tarjeta dicen desde cuando incluye, y el saldo de inicio cuenta desde ese dia', /Incluye los pagos y gastos registrados antes de abrir la cuenta, con fecha desde el 1\/1\/2000/.test(hb.noteAfter) && /al 1\/1\/2000/.test(hb.openingLine) && hb.card, JSON.stringify([hb.noteAfter, hb.openingLine, hb.card]));
+            record('la cuenta y su tarjeta dicen desde cuando incluye, y el saldo de inicio cuenta desde ese dia', /De lo registrado antes de abrir la cuenta incluye los pagos y gastos, con fecha desde el 1\/1\/2000/.test(hb.noteAfter) && /al 1\/1\/2000/.test(hb.openingLine) && hb.card, JSON.stringify([hb.noteAfter, hb.openingLine, hb.card]));
             record('abrir una cuenta igual pregunta antes y, si no se acepta, no se abre', hb.twin[0] && hb.twin[1], JSON.stringify(hb.twin));
             record('"Ya no incluirlos" los quita (con su motivo) y el saldo vuelve', hb.removeShown && hb.removed[0] === '' && Math.round(hb.removed[1] * 100) === Math.round(hb.before * 100), JSON.stringify([hb.removeShown, hb.removed, hb.before]));
             await inside(`const b = window.sisdelBancos; await b.updateAccount(${JSON.stringify(opened)}, { active: false }); return true;`);

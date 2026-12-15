@@ -116,9 +116,44 @@ console.log('\nSaldo a favor inicial (no es dinero de la caja)');
     equal('un ajuste de saldo que baja lo que debe no entra en los ingresos del mes pero si baja lo que se debe', [mbAdj.months[0].income, mbAdj.months[0].receivable, R.cashMonths([adjust], { end: '2026-11', count: 3, dayKey: gtDay }).total.income], [100, 1085.5 - 600 - 100, 0]);
     yes('el modulo dice que es un saldo a favor inicial', R.isOpeningCredit(opening) && !R.isOpeningCredit(pay('p', 'a', '2026-11-09T18:00:00.000Z', 1)) && !R.isOpeningCredit({ type: 'charge', openingCredit: true }));
     const oikos = read('finanzas/index.html');
-    yes('OIKOS no lo cuenta como dinero (Contabilidad, caja, tablero, exportar y reportes de dinero usan isCashTx)', /function isCashTx\(t\) \{ return !!t && \(t\.type === 'income' \|\| t\.type === 'expense'\) && !isNonCashCredit\(t\); \}/.test(oikos) && /function isNonCashCredit\(t\) \{ return isOpeningCredit\(t\) \|\|/.test(oikos) && /if \(!isCashTx\(t\)\) return; if \(t\.type === 'income'\) inc \+=/.test(oikos) && /if \(t\.type !== 'income' \|\| isNonCashCredit\(t\)\) return false;/.test(oikos));
+    yes('OIKOS no lo cuenta como dinero (Contabilidad, caja, tablero, exportar y reportes de dinero usan isCashTx)', /function isCashTx\(t\) \{ return !!t && \(t\.type === 'income' \|\| t\.type === 'expense'\) && !isNonCashCredit\(t\); \}/.test(oikos) && /function isNonCashCredit\(t\) \{ return isOpeningCredit\(t\) \|\|/.test(oikos) && /if \(!isCajaTx\(t\)\) return; if \(t\.type === 'income'\) inc \+=/.test(oikos) && /if \(t\.type !== 'income' \|\| isNonCashCredit\(t\)\) return false;/.test(oikos));
     // En el estado de cuenta es un Pago (suma, con su concepto "Saldo a favor al ..."): el signo de cada fila depende de tipo 'Pago'
     yes('el detalle lo llama "Saldo a favor inicial" y no dice que se le cambio la fecha', /: isOpeningCredit\(tx\) \? 'Saldo a favor inicial'/.test(oikos) && oikos.includes('tx-opening-note') && /return tx && tx\.type === 'income' && !isNonCashCredit\(tx\)/.test(oikos) && /if \(t\.type === 'income'\) \{ tipo = 'Pago'; monto = amt;/.test(oikos));
+}
+
+// Carga inicial (Delco II, 2026-12-15): lo que vino de la hoja del condominio (loadedFrom / importedFrom) deja el saldo de cada
+// vecino, pero no es un ingreso ni un egreso registrado en el sistema: no entra en la caja de ningun reporte
+console.log('\nCarga inicial fuera de la caja (2026-12-15)');
+{
+    const loadedPay = tx('lp', 'income', '2026-11-15T18:00:00.000Z', 350, { resiId: 'a', loadedFrom: 'hoja de cobros AÑO 2026 (foto del 16/11/2026)' });
+    const loadedExp = tx('lg', 'expense', '2026-11-03T18:00:00.000Z', 15200, { concept: 'Seguridad', loadedFrom: 'libro de cobros y gastos 2026 (2026-11-16)' });
+    const importedPay = tx('ip', 'income', '2026-11-14T18:00:00.000Z', 40, { resiId: 'a', importedFrom: 'cartera' });
+    const manualPay = pay('mp', 'b', '2026-11-25T15:00:00.000Z', 100);
+    const manualExp = tx('mg', 'expense', '2026-11-26T15:00:00.000Z', 30, { concept: 'Otros' });
+    const all = [...onlyCharges, loadedPay, loadedExp, importedPay, manualPay, manualExp];
+    const mb = R.monthBalance(all, { from: '2026-11-01', to: '2026-11-30', dayKey: gtDay });
+    equal('ingresos y egresos del mes: solo lo registrado en el sistema', [mb.months[0].income, mb.months[0].expense, mb.total.balance], [100, 30, 70]);
+    equal('pero el pago de la carga si baja lo que se debe (por cobrar)', mb.months[0].receivable, 1085.5 - 350 - 40 - 100);
+    const cm = R.cashMonths([loadedPay, loadedExp, importedPay], { end: '2026-11', count: 3, dayKey: gtDay });
+    equal('el tablero no la cuenta ni toma sus meses como meses con dinero', [cm.total.income, cm.total.expense, cm.first, cm.hasCash], [0, 0, null, false]);
+    equal('el tablero empieza en el primer mes con algo registrado en el sistema', R.cashMonths([loadedExp, manualPay], { end: '2026-12', count: 3, dayKey: gtDay }).first, '2026-11');
+    equal('la ventana del reporte financiero tampoco', [R.periodSummary(all, { from: '2026-11-01', to: '2026-11-30', dayKey: gtDay }).income, R.periodSummary(all, { from: '2026-11-01', to: '2026-11-30', dayKey: gtDay }).expense], [100, 30]);
+    equal('los anulados de la carga no salen en el reporte de anulados', R.annulledList([{ ...loadedPay, deleted: true, deleted_at: '2026-11-20T12:00:00Z' }, { ...manualPay, deleted: true, deleted_at: '2026-11-26T12:00:00Z' }], { from: '2026-11-01', to: '2026-11-30', dayKey: gtDay }).rows.map((r) => r.id), ['mp']);
+    yes('el modulo la reconoce (pagos y gastos; una cuota cargada sigue siendo una cuota)', R.isLoaded(loadedPay) && R.isLoaded(loadedExp) && R.isLoaded(importedPay) && !R.isLoaded(manualPay) && !R.isLoaded({ type: 'charge', loadedFrom: 'x' }));
+    equal('el tablero (gastos por categoria) tampoco cuenta los gastos de la carga', [R.expenseCategories(all, { from: '2026-11-01', to: '2026-11-30', dayKey: gtDay }).total, R.expenseCategories(all, { from: '2026-11-01', to: '2026-11-30', dayKey: gtDay }).count], [30, 1]);
+    equal('una cuota de la carga sigue contando como cuota emitida', R.monthBalance([tx('lc', 'charge', '2026-11-02T15:00:00.000Z', 350, { resiId: 'a', loadedFrom: 'x' })], { from: '2026-11-01', to: '2026-11-30', dayKey: gtDay }).months[0].charges, 350);
+    const oikos = read('finanzas/index.html');
+    yes('OIKOS: isLoadedTx e isCajaTx (dinero registrado en el sistema)', /function isLoadedTx\(t\) \{ return !!t && \(t\.type === 'income' \|\| t\.type === 'expense'\) && !!\(t\.loadedFrom \|\| t\.importedFrom\); \}/.test(oikos) && /function isCajaTx\(t\) \{ return isCashTx\(t\) && !isLoadedTx\(t\); \}/.test(oikos));
+    const fnBody = (name) => { const i = oikos.indexOf('function ' + name + '('); return i < 0 ? '' : oikos.slice(i, oikos.indexOf('\n        }\n', i)); };
+    yes('Contabilidad, ultimos movimientos, libro, reporte financiero, comprobante y recibo SAT usan isCajaTx',
+        /if \(!isCajaTx\(t\)\) return; if \(t\.type === 'income'\)/.test(oikos) && /filter\(t => t && !t\.deleted && isCajaTx\(t\)\)/.test(fnBody('lastCashMovements'))
+        && /isCajaTx\(t\)/.test(fnBody('buildAccountStatementReport')) && /isCajaTx\(t\)/.test(fnBody('getReportTransactions'))
+        && /isCajaTx\(t\)/.test(fnBody('lastCashPaymentOf')) && /function felCash\(tx\) \{ return !!tx && tx\.type === 'income' && isCajaTx\(tx\)/.test(oikos));
+    yes('Ingresos por periodo y Gastos por categoria dejan fuera la carga', /isLoadedTx\(t\)\) return false;/.test(fnBody('buildIncomeReport')) && /if \(t\.type !== 'expense' \|\| !isCajaTx\(t\)\) return false;/.test(fnBody('buildExpenseByCategoryReport')));
+    yes('el detalle lo dice (Pago de la carga inicial, no sale en los reportes de dinero)', oikos.includes("isLoadedTx(tx) ? (isInc ? 'Pago de la carga inicial' : 'Egreso de la carga inicial')") && oikos.includes('tx-loaded-note'));
+    yes('lo que es del residente (corregir a que se aplico, aviso de pagos aplicados) sigue viendo los pagos de la carga', /return tx && tx\.type === 'income' && !tx\.deleted && !isNonCashCredit\(tx\) && tx\.resiId \? tx : null;/.test(oikos));
+    yes('OIKOS carga la version nueva de sisdel-presupuesto.js (con finanzas-presupuesto.js)', /sisdel-presupuesto\.js\?v=20261215b/.test(oikos) && /sisdel-presupuesto\.js\?v=20261215b/.test(read('finanzas.html')));
+    yes('Bancos SI recibe los movimientos de la carga entre los movimientos anteriores de una cuenta (ese dinero paso por el banco)', !/loadedFrom/.test(read('finanzas/sisdel-bancos.js')) && /if \(!isCashTx\(tx\)\) return null;/.test(oikos));
 }
 
 console.log('\nUn periodo (ventana del reporte financiero)');

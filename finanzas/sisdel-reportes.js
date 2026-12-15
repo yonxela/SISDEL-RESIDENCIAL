@@ -45,6 +45,11 @@
     // Lo mismo un ajuste de saldo que baja lo que debe un residente (saldoAjuste, "Actualizar saldo", 2026-11-27): no es dinero.
     // Un ajuste que SUBE lo que debe es un cargo (charge) y cuenta como cualquier cargo.
     const isOpeningCredit = (t) => !!t && t.type === 'income' && (t.openingCredit === true || t.saldoAjuste === true);
+    // Un pago o un gasto de una CARGA INICIAL (la hoja del condominio subida por script: loadedFrom o importedFrom; Delco II,
+    // 2026-11-19 y 20) dejo el saldo de cada vecino: cuenta como pago del residente (por cobrar, morosos, kardex), pero no es
+    // un ingreso ni un egreso registrado en el sistema (pedido de la junta de Delco II el 2026-12-15): no entra en la caja.
+    const isLoaded = (t) => !!t && (t.type === 'income' || t.type === 'expense') && !!(t.loadedFrom || t.importedFrom);
+    const notCash = (t) => isOpeningCredit(t) || isLoaded(t);
 
     const dayKeyOf = (options) => (typeof options.dayKey === 'function' ? options.dayKey : (iso) => String(iso || '').slice(0, 10));
     const zeroSums = () => ({ income: 0, expense: 0, charge: 0 });
@@ -90,7 +95,7 @@
         const to = options.to || '';
         const sums = new Map();
         (txs || []).forEach((t) => {
-            if (!t || t.deleted || (t.type !== 'income' && t.type !== 'expense' && t.type !== 'charge') || !t.date || isOpeningCredit(t)) return;
+            if (!t || t.deleted || (t.type !== 'income' && t.type !== 'expense' && t.type !== 'charge') || !t.date || notCash(t)) return;
             const day = dayKey(t.date);
             if (from && day < from) return;
             if (to && day > to) return;
@@ -173,7 +178,7 @@
         let first = null;
         let last = null;
         (txs || []).forEach((t) => {
-            if (!t || t.deleted || (t.type !== 'income' && t.type !== 'expense') || !t.date || isOpeningCredit(t)) return;
+            if (!t || t.deleted || (t.type !== 'income' && t.type !== 'expense') || !t.date || notCash(t)) return;
             const key = monthOf(dayKey(t.date));
             if (!validMonth(key)) return;
             if (!first || key < first) first = key;
@@ -605,7 +610,7 @@
         let total = 0;
         let count = 0;
         (txs || []).forEach((t) => {
-            if (!t || t.deleted || t.type !== 'expense' || !t.date) return;
+            if (!t || t.deleted || t.type !== 'expense' || !t.date || isLoaded(t)) return;
             const day = dayKey(t.date);
             if (from && day < from) return;
             if (to && day > to) return;
@@ -1526,7 +1531,7 @@
         const people = new Map();
         const months = new Map();
         (txs || []).forEach((t) => {
-            if (!t || t.deleted !== true || (t.type !== 'income' && t.type !== 'expense') || isOpeningCredit(t) || t.saldoAjuste === true) return;
+            if (!t || t.deleted !== true || (t.type !== 'income' && t.type !== 'expense') || notCash(t) || t.saldoAjuste === true) return;
             if (options.type && t.type !== options.type) return;
             const at = String(t.deleted_at || t.updated_at || t.date || '');
             const day = dayOf(at);
@@ -1565,5 +1570,5 @@
     // "el mismo día" / "1 día" / "12 días" (lo que paso entre registrar el movimiento y anularlo)
     const daysLabel = (days) => (days == null ? '' : days === 0 ? 'el mismo día' : days === 1 ? '1 día' : `${days} días`);
 
-    return { MAX_MONTHS, NO_FASE, monthBalance, cashMonths, periodSummary, paymentMap, moraList, ownersList, advancedList, marbetesList, visitsReport, VISIT_STATUS, dayLabel, hourLabel, localStamp, stampLabel, stayLabel, periodLabel, accountDebt, pendingRows, withDueDates, monthCollection, debtAging, expenseCategories, AGING_GROUPS, pendingByYear, plain, moneyValue, pageTotalModes, pageTotals, slug, exportModel, addMonths, monthLong, creditCoverage, isOpeningCredit, paymentHistory, HISTORY_KINDS, receiptControl, receiptNumber, annulledList, daysLabel };
+    return { MAX_MONTHS, NO_FASE, monthBalance, cashMonths, periodSummary, paymentMap, moraList, ownersList, advancedList, marbetesList, visitsReport, VISIT_STATUS, dayLabel, hourLabel, localStamp, stampLabel, stayLabel, periodLabel, accountDebt, pendingRows, withDueDates, monthCollection, debtAging, expenseCategories, AGING_GROUPS, pendingByYear, plain, moneyValue, pageTotalModes, pageTotals, slug, exportModel, addMonths, monthLong, creditCoverage, isOpeningCredit, isLoaded, paymentHistory, HISTORY_KINDS, receiptControl, receiptNumber, annulledList, daysLabel };
 });

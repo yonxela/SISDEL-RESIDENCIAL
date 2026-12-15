@@ -2466,6 +2466,40 @@ async function run() {
             })()`);
             record('con statementOpeningBalance = false (Delco II) el Estado de cuenta general no lleva el saldo inicial y el saldo es el del periodo', (op.cash === 0 || op.with.opening) && !op.without.opening && op.without.saldo === 'Saldo del período' && /sin saldo inicial/.test(op.without.summary) && op.with.saldo === 'Saldo', JSON.stringify(op));
         }
+        console.log('\nCarga inicial fuera de los reportes de dinero (2026-12-15)');
+        {
+            const ci = await oikos(`(() => {
+                const prev = { key: currentReportKey, from: document.getElementById('rep-from').value, to: document.getElementById('rep-to').value };
+                const realGet = Store.get;
+                const res = (realGet.call(Store, 'residents') || [])[0] || {};
+                // Un mes aparte (marzo de 2031): un pago y un gasto de la carga inicial, y un pago y un gasto registrados en el sistema
+                const extra = [
+                    { id: 'ci-lp', type: 'income', amount: 350, date: '2031-03-10T18:00:00.000Z', created_at: '2026-11-19T12:00:00.000Z', resiId: res.id, concept: 'Pago de marzo', loadedFrom: 'hoja de cobros (prueba)' },
+                    { id: 'ci-lg', type: 'expense', amount: 15200, date: '2031-03-03T18:00:00.000Z', created_at: '2026-11-20T12:00:00.000Z', concept: 'Seguridad', loadedFrom: 'libro de gastos (prueba)' },
+                    { id: 'ci-mp', type: 'income', amount: 125, date: '2031-03-20T18:00:00.000Z', created_at: '2031-03-20T18:00:00.000Z', resiId: res.id, concept: 'Pago registrado', docNum: '9911' },
+                    { id: 'ci-mg', type: 'expense', amount: 40, date: '2031-03-21T18:00:00.000Z', created_at: '2031-03-21T18:00:00.000Z', concept: 'Seguridad' }
+                ];
+                Store.get = function (k) { const v = realGet.apply(Store, arguments); return k === 'transactions' ? (v || []).concat(extra) : v; };
+                try {
+                    document.getElementById('rep-from').value = '2031-03-01'; document.getElementById('rep-to').value = '2031-03-31';
+                    const inc = buildIncomeReport();
+                    const exp = buildExpenseByCategoryReport();
+                    const mb = SisdelReportesOikos.monthBalance(Store.get('transactions'), { from: '2031-03-01', to: '2031-03-31', dayKey: localDayKey });
+                    const last = lastCashMovements().map((t) => t.id);
+                    return { inc: inc.rows, exp: exp.rows, mb: [mb.total.income, mb.total.expense], last,
+                        resident: [isCashTx(extra[0]), isCajaTx(extra[0]), isLoadedTx(extra[0])], loadedExpense: [isCajaTx(extra[1]), isLoadedTx(extra[1])] };
+                } finally {
+                    Store.get = realGet;
+                    document.getElementById('rep-from').value = prev.from || ''; document.getElementById('rep-to').value = prev.to || '';
+                    if (prev.key) selectReport(prev.key);
+                }
+            })()`);
+            record('Ingresos por periodo: solo el pago registrado en el sistema (no el de la carga)', ci.inc.length === 1 && ci.inc[0][1] === '1' && /125\.00/.test(ci.inc[0][2]), JSON.stringify(ci.inc));
+            record('Gastos por categoria: solo el gasto registrado en el sistema', ci.exp.length === 1 && ci.exp[0][1] === '1' && /40\.00/.test(ci.exp[ci.exp.length - 1][3]), JSON.stringify(ci.exp));
+            record('Ingresos, egresos y saldo por mes: solo lo registrado', JSON.stringify(ci.mb) === JSON.stringify([125, 40]), JSON.stringify(ci.mb));
+            record('Ultimos movimientos de Contabilidad no traen lo de la carga', !ci.last.includes('ci-lp') && !ci.last.includes('ci-lg'), JSON.stringify(ci.last));
+            record('el pago de la carga sigue siendo un pago del residente (cuenta para su saldo), pero no dinero de la caja', JSON.stringify(ci.resident) === '[true,false,true]' && JSON.stringify(ci.loadedExpense) === '[false,true]', JSON.stringify([ci.resident, ci.loadedExpense]));
+        }
         record('Imprimir: titulo, leyenda de colores y las celdas adeudadas en rojo', mlOut.printHasTitle && mlOut.printLegend && mlOut.printRed >= ml0.owedCells, JSON.stringify([mlOut.printHasTitle, mlOut.printLegend, mlOut.printRed, ml0.owedCells]));
         record('PDF: se genera sin errores, con el nombre del reporte, la leyenda y "Pagina 1 de N" en el pie', !mlOut.pdfError && /listado-de-vecinos-con-morosidad/.test(mlOut.pdfSaved) && mlOut.pdfFooter && mlOut.pdfLegend && mlOut.pdfTitle, JSON.stringify([mlOut.pdfError, mlOut.pdfSaved, mlOut.pdfFooter, mlOut.pdfLegend, mlOut.pdfTitle]));
         // Por periodo (pedido del usuario el 2026-12-03): solo los meses del rango, uno por columna, y las cifras de esos meses

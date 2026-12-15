@@ -85,7 +85,9 @@
     const allYearLines = (lines, year) => (lines || []).filter((l) => l && Number(l.year) === Number(year));
 
     const defaultDay = (date) => String(date || '').slice(0, 10);
-    const isLiveExpense = (t) => !!t && t.type === 'expense' && t.deleted !== true;
+    // Un gasto de una carga inicial (loadedFrom / importedFrom: la hoja del condominio, Delco II 2026-11-20) no es un gasto
+    // registrado en el sistema y no cuenta contra el presupuesto (pedido de la junta de Delco II el 2026-12-15)
+    const isLiveExpense = (t) => !!t && t.type === 'expense' && t.deleted !== true && !t.loadedFrom && !t.importedFrom;
 
     // Lo gastado en el ano por categoria y por mes: Map clave -> { key, name, months[12], total }
     function spendByCategory(txs, year, opts) {

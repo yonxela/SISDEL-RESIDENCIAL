@@ -72,6 +72,7 @@ const TXS = [
     equal('Sueldos y sueldos juntos, solo de enero', [spent.get('sueldos').total, spent.get('sueldos').months[0], spent.get('sueldos').months[2]], [150, 150, 0]);
     equal('un egreso anulado, un pago y otro ano no cuentan', [spent.get('agua_potable').total, spent.has('pago'), spent.get('sueldos').total], [75.5, false, 150]);
     equal('un egreso sin categoria va a "Sin categoría"', [spent.get('sin_categoria').name, spent.get('sin_categoria').months[2]], ['Sin categoría', 20]);
+    equal('un gasto de la carga inicial no cuenta contra el presupuesto (2026-12-15)', B.spendByCategory([exp('x', '2026-06-10', 500, 'Seguridad'), { ...exp('y', '2026-06-11', 15200, 'Seguridad'), loadedFrom: 'libro' }], 2026).get('seguridad').total, 500);
     equal('el ano anterior se ve aparte', B.spendByCategory(TXS, 2025).get('sueldos').total, 400);
     equal('el dia lo decide quien llama (el de OIKOS es el local)', B.spendByCategory([exp('x', 'cualquiera', 10, 'A')], 2026, { dayKey: () => '2026-06-30' }).get('a').months[5], 10);
 }

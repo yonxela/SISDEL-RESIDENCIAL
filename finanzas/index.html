@@ -28,10 +28,10 @@
     <script src="./sisdel-aplicacion.js?v=20261213a"></script>
     <!-- SISDEL: calculos de los reportes (ingresos, egresos y saldo por mes) y su paso a Excel y WhatsApp con el modulo de
          reportes de SISDEL (reportes-export.js, el mismo del panel Reportes) -->
-    <script src="./sisdel-reportes.js?v=20261214a"></script>
+    <script src="./sisdel-reportes.js?v=20261215b"></script>
     <!-- SISDEL: bancos (que le toca a cada cuenta, libro y saldos) -->
     <script src="./sisdel-bancos.js?v=20261215a"></script>
-    <script src="./sisdel-presupuesto.js?v=20261130a"></script>
+    <script src="./sisdel-presupuesto.js?v=20261215b"></script>
     <script src="../reportes-export.js?v=20261115a"></script>
     <!-- SISDEL: el QR del boton de panico de cada vecino (el mismo modulo de Reportes > QR de panico y de panico.html) -->
     <script src="../panico-qr.js?v=20261122a"></script>
@@ -6310,6 +6310,13 @@
         function isBalanceAdjust(t) { return !!t && t.saldoAjuste === true; }
         function isNonCashCredit(t) { return isOpeningCredit(t) || (!!t && t.type === 'income' && isBalanceAdjust(t)); }
         function isCashTx(t) { return !!t && (t.type === 'income' || t.type === 'expense') && !isNonCashCredit(t); }
+        // SISDEL (2026-12-15, pedido de la junta de Delco II): un pago o un gasto que vino de una CARGA INICIAL (la hoja del
+        // condominio que se subio por script: loadedFrom o importedFrom) sirvio para dejar el saldo de cada vecino; cuenta como
+        // pago del residente (estado de cuenta, kardex, mora, morosos), pero NO es un ingreso ni un egreso registrado en el
+        // sistema. Los reportes de dinero (ingresos, egresos, saldo por mes, tablero, Contabilidad, libro, reporte financiero,
+        // bancos y presupuesto) solo cuentan lo que se registro aqui: isCajaTx.
+        function isLoadedTx(t) { return !!t && (t.type === 'income' || t.type === 'expense') && !!(t.loadedFrom || t.importedFrom); }
+        function isCajaTx(t) { return isCashTx(t) && !isLoadedTx(t); }
         // El saldo del libro de un residente (todos sus movimientos vivos, como r.balance)
         function sisdelLedgerBalance(residentId) {
             const r = Store.get('residents').find(x => String(x.id) === String(residentId));
@@ -6351,7 +6358,7 @@
             const txs = Store.get('transactions');
             const s = Store.get('settings');
             let inc = 0, exp = 0;
-            txs.forEach(t => { if (!isCashTx(t)) return; if (t.type === 'income') inc += parseFloat(t.amount) || 0; else if (t.type === 'expense') exp += parseFloat(t.amount) || 0; });
+            txs.forEach(t => { if (!isCajaTx(t)) return; if (t.type === 'income') inc += parseFloat(t.amount) || 0; else if (t.type === 'expense') exp += parseFloat(t.amount) || 0; });
             document.getElementById('dash-balance').innerText = formatMoney(inc - exp);
             document.getElementById('dash-income').innerText = formatMoney(inc);
             document.getElementById('dash-expenses').innerText = formatMoney(exp);
@@ -6552,7 +6559,7 @@
             const txs = Store.get('transactions') || [];
             const residents = Store.get('residents') || [];
             const cash = R.cashMonths(txs, { end: now, count: 1, dayKey: localDayKey }).months[0] || { income: 0 };
-            const payments = txs.filter(t => isCashTx(t) && t.type === 'income' && t.date && localDayKey(t.date).slice(0, 7) === now).length;
+            const payments = txs.filter(t => isCajaTx(t) && t.type === 'income' && t.date && localDayKey(t.date).slice(0, 7) === now).length;
             const { map } = sisdelPayMap({ only: residents });
             let late = 0, upcoming = 0, mora = 0, owing = 0;
             map.rows.forEach(x => {
@@ -7164,7 +7171,7 @@
             const LAST = 8;
             const stamp = (v) => new Date(v) - 0 || 0;
             const pick = (all) => {
-                const live = (all || []).filter(t => t && !t.deleted && isCashTx(t));
+                const live = (all || []).filter(t => t && !t.deleted && isCajaTx(t));
                 const time = new Map(live.map(t => [t, [stamp(t.date), stamp(t.created_at || t.date)]]));
                 return live.sort((a, b) => (time.get(b)[0] - time.get(a)[0]) || (time.get(b)[1] - time.get(a)[1])).slice(0, LAST);
             };
@@ -7856,10 +7863,10 @@
                     item('fa-building-columns', 'text-amber-500', `<b>Bancos</b>: si había entrado a una cuenta, ${verb} ella sola${bank.unknown === 'cargando' ? ' (las cuentas todavía se están cargando)' : ''}.`);
                 }
             }
-            if (isCashTx(tx)) item('fa-chart-column', 'text-slate-500', tx.type === 'income'
+            if (isCajaTx(tx)) item('fa-chart-column', 'text-slate-500', tx.type === 'income'
                 ? 'Deja de contar en los ingresos: Contabilidad, el tablero y los reportes de dinero.'
                 : 'Deja de contar en los gastos: Contabilidad, el tablero, Gastos por categoría y el presupuesto.');
-            item('fa-shield-halved', 'text-emerald-500', 'No se borra: queda marcado como ANULADO con el motivo, quién lo anuló y cuándo' + (isCashTx(tx) ? ' (Reportes › Ingresos y egresos anulados).' : '.'));
+            item('fa-shield-halved', 'text-emerald-500', 'No se borra: queda marcado como ANULADO con el motivo, quién lo anuló y cuándo' + (isCajaTx(tx) ? ' (Reportes › Ingresos y egresos anulados).' : '.'));
             return out;
         }
         function annulChips(tx) {
@@ -12263,7 +12270,7 @@
             const from = document.getElementById('rep-from')?.value || '';
             const to = document.getElementById('rep-to')?.value || '';
             const txs = Store.get('transactions').filter(function (t) {
-                if (t.type !== 'income' || isNonCashCredit(t)) return false;
+                if (t.type !== 'income' || isNonCashCredit(t) || isLoadedTx(t)) return false;
                 if (!t.date) return false;
                 const d = localDayKey(t.date);
                 if (from && d < from) return false;
@@ -12479,7 +12486,7 @@
             const from = document.getElementById('rep-from')?.value || '';
             const to = document.getElementById('rep-to')?.value || '';
             const txs = Store.get('transactions').filter(function (t) {
-                if (t.type !== 'expense') return false;
+                if (t.type !== 'expense' || !isCajaTx(t)) return false;
                 if (!t.date) return false;
                 const d = localDayKey(t.date);
                 if (from && d < from) return false;
@@ -12534,7 +12541,7 @@
             const to = document.getElementById('rep-to')?.value || '';
             const txs = (Store.get('transactions') || []).filter(function (t) {
                 if (!t.date) return false;
-                if (!isCashTx(t)) return false;
+                if (!isCajaTx(t)) return false;
                 const d = localDayKey(t.date);
                 if (from && d < from) return false;
                 if (to && d > to) return false;
@@ -12551,7 +12558,7 @@
             if (from && withOpening) {
                 (Store.get('transactions') || []).forEach(function (t) {
                     if (!t.date) return;
-                    if (!isCashTx(t)) return;
+                    if (!isCajaTx(t)) return;
                     if (localDayKey(t.date) < from) {
                         const amt = parseFloat(t.amount) || 0;
                         openingBalance += t.type === 'income' ? amt : -amt;
@@ -15339,7 +15346,7 @@
             if (typeof SisdelReportesOikos !== 'undefined') p = SisdelReportesOikos.periodSummary(txs, sisdelReportOptions(from, to));
             else {
                 p = { income: 0, expense: 0, charges: 0, receivable: null };
-                txs.forEach(t => { const td = localDayKey(t.date); if (td >= from && td <= to && isCashTx(t)) { if (t.type === 'income') p.income += parseFloat(t.amount) || 0; else if (t.type === 'expense') p.expense += parseFloat(t.amount) || 0; else if (t.type === 'charge') p.charges += parseFloat(t.amount) || 0; } });
+                txs.forEach(t => { const td = localDayKey(t.date); if (td >= from && td <= to && isCajaTx(t)) { if (t.type === 'income') p.income += parseFloat(t.amount) || 0; else if (t.type === 'expense') p.expense += parseFloat(t.amount) || 0; else if (t.type === 'charge') p.charges += parseFloat(t.amount) || 0; } });
                 p.balance = p.income - p.expense;
             }
             let notice = '';
@@ -15426,11 +15433,11 @@
             const txs = Store.get('transactions');
             if (reportMode === 'monthly') {
                 const mk = document.getElementById('rep-month-select').value;
-                return txs.filter(t => { const td = new Date(t.date); const key = td.getFullYear() + '-' + String(td.getMonth() + 1).padStart(2, '0'); return key === mk && isCashTx(t); }).sort((a, b) => new Date(a.date) - new Date(b.date));
+                return txs.filter(t => { const td = new Date(t.date); const key = td.getFullYear() + '-' + String(td.getMonth() + 1).padStart(2, '0'); return key === mk && isCajaTx(t); }).sort((a, b) => new Date(a.date) - new Date(b.date));
             } else {
                 const from = document.getElementById('rep-date-from').value;
                 const to = document.getElementById('rep-date-to').value;
-                return txs.filter(t => { const td = localDayKey(t.date); return td >= from && td <= to && isCashTx(t); }).sort((a, b) => new Date(a.date) - new Date(b.date));
+                return txs.filter(t => { const td = localDayKey(t.date); return td >= from && td <= to && isCajaTx(t); }).sort((a, b) => new Date(a.date) - new Date(b.date));
             }
         }
 
@@ -15917,7 +15924,7 @@
         function lastCashPaymentOf(residentId) {
             let best = null;
             (Store.get('transactions') || []).forEach(t => {
-                if (!t || t.deleted || t.type !== 'income' || String(t.resiId) !== String(residentId) || !isCashTx(t)) return;
+                if (!t || t.deleted || t.type !== 'income' || String(t.resiId) !== String(residentId) || !isCajaTx(t)) return;
                 const key = String(t.date || '') + '|' + String(t.created_at || '');
                 if (!best || key > best.key) best = { key, tx: t };
             });
@@ -16014,7 +16021,7 @@
             return ' La facturación electrónica del condominio no está activa: pídale a SISDEL que la active.';
         }
         // Solo un pago en dinero tiene documento (no el saldo a favor inicial ni una actualizacion de saldo)
-        function felCash(tx) { return !!tx && tx.type === 'income' && isCashTx(tx) && parseFloat(tx.amount) > 0; }
+        function felCash(tx) { return !!tx && tx.type === 'income' && isCajaTx(tx) && parseFloat(tx.amount) > 0; }
         function felEligible(tx) { return felCash(tx) && !tx.deleted; }
         function felDocLabel(type) { const api = felApi(); return (api && api.docs[type]) || 'Documento'; }
         function felErrorText(error) { return error && error.message && !/^internal$/i.test(error.message) ? error.message : 'No se pudo completar. Intente de nuevo.'; }
@@ -19962,7 +19969,7 @@
             const isInc = tx.type === 'income';
             const isExp = tx.type === 'expense';
             const isCharge = tx.type === 'charge';
-            const tipoLabel = isBalanceAdjust(tx) ? (isInc ? 'Actualización de saldo: baja' : 'Actualización de saldo: sube') : isOpeningCredit(tx) ? 'Saldo a favor inicial' : isInc ? 'Pago recibido' : isCharge ? 'Cargo aplicado' : isExp ? 'Egreso' : tx.type === 'mora_discount' ? 'Descuento de mora' : tx.type;
+            const tipoLabel = isBalanceAdjust(tx) ? (isInc ? 'Actualización de saldo: baja' : 'Actualización de saldo: sube') : isOpeningCredit(tx) ? 'Saldo a favor inicial' : isLoadedTx(tx) ? (isInc ? 'Pago de la carga inicial' : 'Egreso de la carga inicial') : isInc ? 'Pago recibido' : isCharge ? 'Cargo aplicado' : isExp ? 'Egreso' : tx.type === 'mora_discount' ? 'Descuento de mora' : tx.type;
             const tipoBadge = isInc
                 ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-400'
                 : isCharge
@@ -20027,6 +20034,7 @@
                     ${tx.type === 'income' && Array.isArray(tx.allocFix) && tx.allocFix.length ? `<div class="tx-alloc-fix mt-1 space-y-0.5 font-normal text-xs text-amber-800 dark:text-amber-200">${tx.allocFix.map(f => `<p><i class="fas fa-arrows-turn-to-dots mr-1"></i>Aplicación corregida el ${esc(new Date(f.at).toLocaleString('es-MX'))} por ${esc(f.byName || f.by || '')}: ${esc(f.reason || '')}</p>`).join('')}</div>` : ''}
                     ${txDateChanged(tx) ? `<p class="text-xs font-semibold text-amber-700 dark:text-amber-300 mt-1"><i class="fas fa-calendar-day mr-1"></i>Fecha del pago cambiada al registrarlo: se registró el ${esc(new Date(tx.created_at).toLocaleString('es-MX'))}</p>` : ''}
                     ${isOpeningCredit(tx) ? `<p class="tx-opening-note text-xs font-semibold text-sky-700 dark:text-sky-300 mt-1"><i class="fas fa-circle-info mr-1"></i>Saldo a favor que traía de antes (carga de saldos${tx.importedFrom ? ': ' + esc(tx.importedFrom) : ''}). Cuenta como pago del residente, pero no es dinero que entró a la caja: no sale en Contabilidad, el tablero ni los reportes de ingresos.</p>` : ''}
+                    ${isLoadedTx(tx) ? `<p class="tx-loaded-note text-xs font-semibold text-sky-700 dark:text-sky-300 mt-1"><i class="fas fa-circle-info mr-1"></i>Vino de la carga inicial (${esc(tx.loadedFrom || tx.importedFrom)}). ${isInc ? 'Cuenta como pago del residente (su saldo y su estado de cuenta), pero no es un ingreso registrado en el sistema' : 'No es un egreso registrado en el sistema'}: no sale en Contabilidad, el tablero, los reportes de ingresos y egresos, Bancos ni el presupuesto.</p>` : ''}
                     ${tx.type === 'income' && parseFloat(tx.creditAfter) > 0.004 ? `<p class="tx-credit-note font-normal text-xs text-emerald-700 dark:text-emerald-400 mt-1"><i class="fas fa-piggy-bank mr-1"></i>Dejó un saldo a favor de ${esc(formatMoney(tx.creditAfter))}${tx.creditNote ? '. ' + esc(tx.creditNote) : ''}</p>` : ''}
                     ${tx.type === 'mora_discount' ? `<div class="tx-disc-detail mt-1 space-y-0.5 font-normal text-xs text-slate-600 dark:text-slate-200">
                         <p><i class="fas fa-calendar-alt mr-1"></i>Meses: ${esc(discMonthsText(tx, true))}</p>

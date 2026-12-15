@@ -813,7 +813,7 @@ yes('admin.html carga la pantalla de privilegios', /privilegios-ui\.js/.test(rea
     yes('el ingreso dice a que meses llega el saldo a favor que deja el pago (o el que ya tiene), dentro de la caja del saldo', /id="inc-bal-cover"/.test(oikos) && oikos.indexOf('id="inc-bal-cover"') > oikos.indexOf('id="inc-balance-box"') && oikos.indexOf('id="inc-bal-cover"') < oikos.indexOf('id="inc-tabs"') && /creditLeft = left > 0\.004 \? left : 0;/.test(oikos) && /creditCoverText\(creditCoverageOf\(r, creditLeft\)\)/.test(oikos));
     yes('el pago que deja saldo a favor lo anota (creditAfter, creditNote) y el comprobante, sus opciones y el detalle del movimiento lo dicen', /if \(creditInfo\) \{ tx\.creditAfter = creditInfo\.after; if \(creditInfo\.note\) tx\.creditNote = creditInfo\.note; \}/.test(oikos) && /doc\.text\('Saldo a favor después de este pago:'/.test(oikos) && /deja un saldo a favor de ' \+ formatMoney\(tx\.creditAfter\)/.test(oikos) && /Dejó un saldo a favor de \$\{esc\(formatMoney\(tx\.creditAfter\)\)\}/.test(oikos));
     yes('la lista de Residentes dice hasta que mes cubre un saldo a favor y el estado de cuenta (pantalla, PDF, impresion, Excel y WhatsApp) a que meses llega', /a favor · \$\{esc\(creditCov\.until\)\}/.test(oikos) && /id="ec-credit-cover"/.test(oikos) && (oikos.match(/ecCreditCover\(r\)/g) || []).length >= 4 && /label: 'Aplicación del saldo a favor'/.test(oikos) && /\$\{creditHtml\}/.test(oikos) && !/if \(d\.credit > 0\) kpis\.push/.test(oikos));
-    yes('OIKOS carga la version nueva de sisdel-reportes.js (con creditCoverage, cashMonths, la Tabla general en una linea por vecino y las graficas del tablero)', /sisdel-reportes\.js\?v=20261214a/.test(oikos));
+    yes('OIKOS carga la version nueva de sisdel-reportes.js (con creditCoverage, cashMonths, la Tabla general en una linea por vecino y las graficas del tablero)', /sisdel-reportes\.js\?v=20261215b/.test(oikos));
     // Las tres graficas del tablero (pedido del usuario, 2026-11-18): Ingresos, Gastos y Saldo del mes de 3 meses, con flechas
     // Plazo de pago de 35 dias (pedido del dueno el 2026-11-19, para todos los condominios): la cuota de un mes se paga durante
     // ese mes y hasta el dia 5 del siguiente; hasta entonces no es mora ni sale en los morosos, y en la Tabla general va en blanco
@@ -979,7 +979,7 @@ yes('admin.html carga la pantalla de privilegios', /privilegios-ui\.js/.test(rea
     yes('Contabilidad muestra "Ultimos movimientos" y el boton dice "Ver todos los movimientos"', /Últimos movimientos/.test(accCard) && /<div id="acc-last-list"/.test(accCard)
         && /<button type="button" onclick="openMovementsReport\(\)"[^>]*>Ver todos los movimientos</.test(accCard) && !/Dónde están los movimientos/.test(oikos));
     yes('son los ultimos 8 pagos y gastos vivos (sin cuotas, cargos ni saldos de apertura), del mas reciente al mas antiguo', /const LAST = 8;/.test(accJs)
-        && /filter\(t => t && !t\.deleted && isCashTx\(t\)\)/.test(accJs) && /\.slice\(0, LAST\)/.test(accJs) && /time\.get\(b\)\[0\] - time\.get\(a\)\[0\]/.test(accJs));
+        && /filter\(t => t && !t\.deleted && isCajaTx\(t\)\)/.test(accJs) && /\.slice\(0, LAST\)/.test(accJs) && /time\.get\(b\)\[0\] - time\.get\(a\)\[0\]/.test(accJs));
     yes('cada fila abre su detalle sin el id dentro del onclick y escapa lo que viene de la base', /data-id="\$\{esc\(t\.id\)\}" onclick="openTxDetail\(this\.dataset\.id\)"/.test(accJs)
         && /\$\{esc\(main\)\}/.test(accJs) && /\$\{esc\(sub\)\}/.test(accJs) && !/\$\{(main|sub|who|t\.concept|t\.category)\}/.test(accJs));
     yes('solo se pinta con Contabilidad a la vista (la funcion se llama despues de cada cambio)', /if \(box && currentView === 'accounting'\)/.test(accJs));
@@ -1091,7 +1091,7 @@ yes('admin.html carga la pantalla de privilegios', /privilegios-ui\.js/.test(rea
             && /<button onclick="openPaymentHistory\(this\.dataset\.id\)" data-id="\$\{esc\(r\.id\)\}"[^>]*><i class="fas fa-list-ol w-5"><\/i> Historial de pagos<\/button>/.test(oikos)
             && oikos.indexOf('reprintLastPayment(this.dataset.id)') > oikos.indexOf('id="menu-fav-${r.id}"') && oikos.indexOf('reprintLastPayment(this.dataset.id)') < oikos.indexOf('id="menu-${r.id}"'));
         yes('reimprimir: el ultimo pago en dinero sin anular (no el saldo a favor inicial ni una actualizacion de saldo) abre la ventana del comprobante como reimpresion; sin pagos, lo dice',
-            /if \(!t \|\| t\.deleted \|\| t\.type !== 'income' \|\| String\(t\.resiId\) !== String\(residentId\) \|\| !isCashTx\(t\)\) return;/.test(oikos)
+            /if \(!t \|\| t\.deleted \|\| t\.type !== 'income' \|\| String\(t\.resiId\) !== String\(residentId\) \|\| !isCajaTx\(t\)\) return;/.test(oikos)
             && /openVoucherOptions\(tx\.id, \{ reprint: true \}\);/.test(oikos) && /todavía no tiene pagos registrados en el sistema/.test(oikos) && /closeBtn\.textContent = reprint \? 'Cerrar' : 'Cerrar sin comprobante';/.test(oikos));
         yes('el comprobante se manda por WhatsApp (solo el de un residente): en el celular comparte el PDF y en la computadora lo descarga y abre su chat',
             /id="btn-voucher-whatsapp" onclick="shareVoucherWhatsApp\(\)"/.test(oikos) && /waBtn\.classList\.toggle\('hidden', !ecRes\);/.test(oikos)

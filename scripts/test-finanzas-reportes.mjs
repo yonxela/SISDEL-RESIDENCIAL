@@ -153,7 +153,8 @@ console.log('\nCarga inicial fuera de la caja (2026-12-15)');
     yes('el detalle lo dice (Pago de la carga inicial, no sale en los reportes de dinero)', oikos.includes("isLoadedTx(tx) ? (isInc ? 'Pago de la carga inicial' : 'Egreso de la carga inicial')") && oikos.includes('tx-loaded-note'));
     yes('lo que es del residente (corregir a que se aplico, aviso de pagos aplicados) sigue viendo los pagos de la carga', /return tx && tx\.type === 'income' && !tx\.deleted && !isNonCashCredit\(tx\) && tx\.resiId \? tx : null;/.test(oikos));
     yes('OIKOS carga la version nueva de sisdel-presupuesto.js (con finanzas-presupuesto.js)', /sisdel-presupuesto\.js\?v=20261215b/.test(oikos) && /sisdel-presupuesto\.js\?v=20261215b/.test(read('finanzas.html')));
-    yes('Bancos SI recibe los movimientos de la carga entre los movimientos anteriores de una cuenta (ese dinero paso por el banco)', !/loadedFrom/.test(read('finanzas/sisdel-bancos.js')) && /if \(!isCashTx\(tx\)\) return null;/.test(oikos));
+    // Bancos: lo decide la regla de cada cuenta (historyRule.manualOnly); en Delco II solo entran los pagos registrados en Finanzas con foto
+    yes('Bancos deja fuera la carga solo si la cuenta lo pide (historyRule.manualOnly), no por regla general', /const isBankTx = \(t\) => [^\n]*\n[^\n]*/.exec(read('finanzas/sisdel-bancos.js')).every((l) => !/loadedFrom|importedFrom/.test(l)) && /if \(rule\.manualOnly && isLoaded\(t\)\) return false;/.test(read('finanzas/sisdel-bancos.js')) && /if \(!isCashTx\(tx\)\) return null;/.test(oikos));
 }
 
 console.log('\nUn periodo (ventana del reporte financiero)');

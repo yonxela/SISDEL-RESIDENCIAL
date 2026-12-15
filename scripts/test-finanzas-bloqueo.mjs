@@ -207,6 +207,27 @@ equal('sin el reporte financiero tampoco se ve el de ingresos y egresos por mes'
 equal('"Ver el reporte" de las graficas del tablero pide el reporte por mes (se oculta y se bloquea sin el); las flechas no piden nada mas',
     [cssCashier.includes('#dash-months-report'), B.cssFor(only('reportes_resumen')).includes('#dash-months-report'), blocked('openDashMonthReport()', only('tablero_ver')), blocked('openDashMonthReport()', only('tablero_ver', 'reportes_resumen')), blocked('dashMonthsGo(-1)', only('tablero_ver')), blocked('dashMonthsGo(0)', only('tablero_ver'))],
     [true, false, true, false, false, false]);
+// Graficas nuevas del tablero (2026-12-14): cobranza y antiguedad son del tablero; los nombres de los que mas deben piden Morosos,
+// Gastos por categoria pide su reporte, y cada enlace pide el reporte que abre
+{
+    const tab = only('tablero_ver');
+    const css = B.cssFor(tab);
+    equal('con solo el tablero: se ven cobranza y antiguedad, pero no los nombres de los que mas deben ni los gastos por categoria',
+        [css.includes('#dash-collection,') || css.includes('#dash-collection{') || /#dash-collection(?![-\w])/.test(css), css.includes('#dash-aging-top'), css.includes('#dash-expcat'), css.includes('#dash-aging-report'), css.includes('#dash-collection-report')],
+        [false, true, true, true, true]);
+    const full = B.cssFor(only('tablero_ver', 'reportes_morosos', 'reportes_gastos', 'residentes_estado'));
+    equal('con Morosos, Gastos por categoria y el estado de cuenta se ve todo', ['#dash-aging-top', '#dash-expcat', '#dash-aging-report', '#dash-collection-report'].map((sel) => full.includes(sel)), [false, false, false, false]);
+    equal('cada enlace pide el reporte que abre y el periodo de los gastos pide su reporte', [
+        blocked("openDashReport('mora-list')", tab), blocked("openDashReport('mora-list')", only('tablero_ver', 'reportes_morosos')),
+        blocked("openDashReport('pay-map')", tab), blocked("openDashReport('pay-map')", only('tablero_ver', 'reportes_morosos')),
+        blocked('openDashExpenseReport()', tab), blocked('openDashExpenseReport()', only('tablero_ver', 'reportes_gastos')),
+        blocked("dashExpRangeSet('year')", tab), blocked("dashExpRangeSet('year')", only('tablero_ver', 'reportes_gastos'))
+    ], [true, false, true, false, true, false, true, false]);
+    equal('tocar a uno de los que mas deben abre su estado de cuenta: pide verlo',
+        [blocked('openEstadoCuenta(this.dataset.id)', only('tablero_ver', 'reportes_morosos')), blocked('openEstadoCuenta(this.dataset.id)', only('tablero_ver', 'reportes_morosos', 'residentes_estado')),
+            B.LOCK.some(([names, sels]) => names.includes('residentes_estado') && sels.some((x) => x.startsWith('#dash-aging-top')))],
+        [true, false, true]);
+}
 // Contabilidad sin la lista (2026-11-20): "Ver los movimientos" abre el Estado de cuenta general, que pide reportes_libro
 equal('"Ver los movimientos" de Contabilidad pide el Estado de cuenta general (se oculta y se bloquea sin el); el menu del celular no pide nada',
     [B.cssFor(only('contabilidad_ver')).includes('#acc-moves-note button[onclick="openMovementsReport()"]'), B.cssFor(only('contabilidad_ver', 'reportes_libro')).includes('openMovementsReport'), blocked('openMovementsReport()', only('contabilidad_ver')), blocked('openMovementsReport()', only('reportes_libro')), blocked('oikosMenu(true)', only('tablero_ver')), blocked('oikosMenu(false)', only())],

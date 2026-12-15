@@ -814,6 +814,51 @@ console.log('\nTotales por hoja del PDF (2026-12-13)');
     equal('sin total del reporte no hay totales por hoja', R.pageTotalModes({ ...d, totals: null }), {});
 }
 
+// Tablero de OIKOS (pedido del usuario, 2026-12-14): cobranza del mes, morosidad por antiguedad y gastos por categoria
+console.log('\nTablero: cobranza del mes, morosidad por antiguedad y gastos por categoria');
+{
+    // El mapa de pagos de arriba (hoy 2026-11-15): octubre lo tienen a (debe), c (debe) y d (pago Q200 de Q300)
+    equal('cada celda del mapa trae lo cargado en ese periodo', [rowOf('d').cells['2026-10'].charged, rowOf('b').cells['2026-03'].charged], [300, 0]);
+    equal('cobranza de octubre: cargado, cubierto, falta y el % (hacia abajo)', R.monthCollection(pm, '2026-10'), { period: '2026-10', charged: 900, paid: 200, owed: 700, pct: 22, residents: 3, covered: 0 });
+    equal('un mes sin cuotas ni cargos: todo en cero', R.monthCollection(pm, '2026-05'), { period: '2026-05', charged: 0, paid: 0, owed: 0, pct: 0, residents: 0, covered: 0 });
+    const paidMap = R.paymentMap([{ id: 'p' }, { id: 'q' }], [mfee('p1', 'p', '2026-11', 300), mpay('pp', 'p', '2026-11-02T15:00:00.000Z', 300), mfee('q1', 'q', '2026-11', 300), mpay('qp', 'q', '2026-11-03T15:00:00.000Z', 299.99)], { today: '2026-11-15', dayKey: gtDay, dueOf: due });
+    equal('99.99 % no se redondea a 100: falta un centavo', R.monthCollection(paidMap, '2026-11'), { period: '2026-11', charged: 600, paid: 599.99, owed: 0.01, pct: 99, residents: 2, covered: 1 });
+    const allPaid = R.paymentMap([{ id: 'p' }], [mfee('p1', 'p', '2026-11', 300), mpay('pp', 'p', '2026-11-02T15:00:00.000Z', 300)], { today: '2026-11-15', dayKey: gtDay, dueOf: due });
+    equal('todo cubierto: 100 %', R.monthCollection(allPaid, '2026-11').pct, 100);
+    equal('sin mapa no falla', R.monthCollection(null, '2026-11').charged, 0);
+
+    const agingRow = (id, months, total, extra) => ({ row: { resident: { id, name: 'Vecino ' + id, unit: 'C' + id } }, months, total, ...(extra || {}) });
+    const aging = R.debtAging({ rows: [agingRow('1', 1, 350), agingRow('2', 1, 350.5), agingRow('3', 3, 1050), agingRow('4', 6, 2100), agingRow('5', 9, 3150), agingRow('6', 30, 10500), agingRow('7', 0, 25)] }, { top: 3 });
+    equal('los grupos por meses vencidos, con cuantos vecinos y cuanto deben (Solo mora si alguien esta asi)', aging.groups.map((g) => [g.label, g.count, g.amount]), [['Solo mora', 1, 25], ['1 mes', 2, 700.5], ['2 a 3 meses', 1, 1050], ['4 a 6 meses', 1, 2100], ['7 a 12 meses', 1, 3150], ['Más de 12 meses', 1, 10500]]);
+    equal('los que mas deben, de mayor a menor', aging.top.map((t) => [t.id, t.unit, t.months, t.total]), [['6', 'C6', 30, 10500], ['5', 'C5', 9, 3150], ['4', 'C4', 6, 2100]]);
+    equal('el total y cuantos vecinos (igual que el listado)', [aging.count, aging.total], [7, 17525.5]);
+    equal('sin nadie que solo deba mora, ese grupo no sale', R.debtAging({ rows: [agingRow('1', 2, 700)] }).groups.map((g) => g.key), ['1', '2-3', '4-6', '7-12', '13+']);
+    equal('a igual monto, primero el de mas meses', R.debtAging({ rows: [agingRow('a', 1, 700), agingRow('b', 2, 700)] }).top.map((t) => t.id), ['b', 'a']);
+    const realList = R.moraList({ columns: [{ key: '2026-09', kind: 'month' }], rows: [
+        { resident: { id: 't1', name: 'Zeta', unit: 'B2' }, lateMonths: 1, late: 100, owed: { mora: 0 }, cells: { '2026-09': { status: 'owed', late: 100 } } },
+        { resident: { id: 't2', name: 'Alfa', unit: 'B1' }, lateMonths: 2, late: 600, owed: { mora: 18 }, cells: { '2026-09': { status: 'owed', late: 600 } } }
+    ] });
+    equal('con el listado de vecinos con morosidad: el total con la mora', [R.debtAging(realList).total, R.debtAging(realList).top[0].total], [718, 618]);
+
+    const ex = (id, concept, date, amount, extra) => tx(id, 'expense', date, amount, { concept, ...(extra || {}) });
+    const exTxs = [
+        ex('e1', 'Vigilancia', '2026-12-02T15:00:00.000Z', 15200), ex('e2', ' Vigilancia ', '2026-12-05T15:00:00.000Z', 800),
+        ex('e3', 'Agua', '2026-12-03T15:00:00.000Z', 1000.25), ex('e4', '', '2026-12-04T15:00:00.000Z', 99.75),
+        ex('e5', 'Luz', '2026-11-30T15:00:00.000Z', 500), ex('e6', 'Agua', '2026-12-06T15:00:00.000Z', 700, { deleted: true }),
+        tx('i1', 'income', '2026-12-02T15:00:00.000Z', 350, { concept: 'Agua' }),
+        ex('e7', 'Luz', '2026-12-01T05:00:00.000Z', 300)
+    ];
+    const dec = R.expenseCategories(exTxs, { from: '2026-12-01', to: '2026-12-31', dayKey: gtDay });
+    equal('gastos de diciembre por categoria, de mayor a menor, con su %', dec.rows.map((r) => [r.name, r.count, r.total, r.pct]), [['Vigilancia', 2, 16000, 93.6], ['Agua', 1, 1000.25, 5.8], ['Sin categoría', 1, 99.75, 0.6]]);
+    equal('lo anulado, los pagos y lo de otro mes no cuentan; el 1 de diciembre a las 11 pm UTC cae en noviembre en Guatemala', [dec.count, dec.total], [4, 17100]);
+    const many = R.expenseCategories(['A', 'B', 'C', 'D'].map((c, i) => ex('m' + i, c, '2026-12-02T15:00:00.000Z', 400 - i * 100)), { max: 3 });
+    equal('pasando el maximo, las demas se juntan en "Otras categorias" (la ultima)', many.rows.map((r) => [r.name, r.total, r.other]), [['A', 400, 0], ['B', 300, 0], ['Otras categorías', 300, 2]]);
+    equal('sin gastos: sin filas y en cero', R.expenseCategories([], {}), { rows: [], count: 0, total: 0 });
+    // Las mismas cifras del reporte Gastos por categoria de OIKOS (misma agrupacion por concepto)
+    const oikos = read('finanzas/index.html');
+    yes('el tablero usa estos calculos', /\bR\.monthCollection\(map, now\)/.test(oikos) && /\bR\.debtAging\(list/.test(oikos) && /\bR\.expenseCategories\(d\.txs/.test(oikos));
+}
+
 console.log(`\nResultado: ${passed} correctas, ${failures.length} fallas`);
 if (failures.length) failures.forEach((f) => console.log(`  - ${f}`));
 process.exit(failures.length ? 1 : 0);

@@ -2147,6 +2147,63 @@ async function run() {
         await oikos(`deleteTransaction('dash-test-old', { reason: 'prueba' })`);
         equal('el gasto de prueba se anula y queda guardado en la nube', [await idle(), (await txRef('dash-test-old').get()).get('deleted')], ['ok', true]);
 
+        console.log('\nTablero: cobranza del mes, gastos por categoria y morosidad por antiguedad (2026-12-14)');
+        {
+            // Un gasto de este mes con un nombre que parece HTML (llega como de otro equipo): sale como texto en la lista de categorias
+            const insStamp = new Date().toISOString();
+            await txRef('dash-ins-html').set({ id: 'dash-ins-html', type: 'expense', amount: 33.5, date: insStamp, concept: '<img src=x onerror=alert(1)>Seguridad', created_at: insStamp, updated_at: insStamp });
+            await waitFor('el gasto de prueba de este mes llega a OIKOS', () => oikos(`Store.get('transactions').some((t) => t.id === 'dash-ins-html')`), 60000);
+            // Se vacian antes: asi se espera a que se pinten de nuevo con lo de ahora (no lo que quedo de la seccion anterior)
+            await oikos(`(() => { dashExpRangeSet('month'); ['dash-collection-pct', 'dash-collected', 'dash-owed'].forEach((id) => { document.getElementById(id).textContent = ''; }); navigate('dashboard'); })()`);
+            await waitFor('las graficas nuevas se pintan con el tablero a la vista', () => oikos(`document.getElementById('dash-collection-pct').textContent !== '' && !!Chart.getChart(document.getElementById('dash-chart-status'))`), 20000);
+            const INS = `(() => {
+                const R = SisdelReportesOikos;
+                const now = dashMonthNow();
+                const txs = Store.get('transactions');
+                const residents = Store.get('residents');
+                const { map } = sisdelPayMap({ only: residents });
+                const col = R.monthCollection(map, now);
+                const list = R.moraList(map, { order: 'debt', dir: 'desc' });
+                const owed = sisdelOwedTotals(residents);
+                const cashIn = Math.round(txs.filter((t) => isCashTx(t) && t.type === 'income' && localDayKey(t.date).slice(0, 7) === now).reduce((a, t) => a + (parseFloat(t.amount) || 0), 0) * 100) / 100;
+                const expIn = Math.round(txs.filter((t) => t.type === 'expense' && localDayKey(t.date).slice(0, 7) === now && localDayKey(t.date) <= localDayKey(new Date())).reduce((a, t) => a + (parseFloat(t.amount) || 0), 0) * 100) / 100;
+                const legendCounts = [...document.querySelectorAll('#dash-status-legend li')].map((li) => Number(li.querySelector('.whitespace-nowrap').textContent.trim().split(' ')[0]));
+                const top = [...document.querySelectorAll('#dash-aging-top-list button')];
+                const expNames = [...document.querySelectorAll('#dash-expcat-legend li')].map((li) => li.querySelector('.truncate').textContent);
+                return {
+                    collected: [document.getElementById('dash-collected').textContent, formatMoney(cashIn)],
+                    owed: [document.getElementById('dash-owed').textContent, formatMoney(owed.total)],
+                    pct: [document.getElementById('dash-collection-pct').textContent, col.charged > 0 ? col.pct + ' %' : '-'],
+                    amounts: [document.getElementById('dash-collection-amounts').textContent, col.charged > 0 ? formatMoney(col.paid) + ' de ' + formatMoney(col.charged) : ''],
+                    statusSum: [legendCounts.reduce((a, n) => a + n, 0), residents.length, document.getElementById('dash-status-total').textContent],
+                    topIds: top.map((b) => b.dataset.id), topWanted: list.rows.slice().sort((a, b) => b.total - a.total || b.months - a.months).slice(0, 10).map((x) => String(x.row.resident.id)),
+                    topOnclick: top.every((b) => b.getAttribute('onclick') === 'openEstadoCuenta(this.dataset.id)'),
+                    agingCount: document.getElementById('dash-aging-sub').textContent, agingWanted: list.rows.length,
+                    expTotal: [document.getElementById('dash-expcat-total').textContent, formatMoney(expIn)],
+                    expNames, htmlInjected: !!document.querySelector('#dash-expcat-legend img'),
+                    expSub: document.getElementById('dash-expcat-sub').textContent,
+                    monthPressed: document.getElementById('dash-expcat-month').getAttribute('aria-pressed')
+                };
+            })()`;
+            let ins = await oikos(INS);
+            equal('"Cobrado este mes" son los pagos del mes en curso y "Por cobrar hoy" lo que deben todos (la cifra de Residentes y Morosos)', [ins.collected[0], ins.owed[0]], [ins.collected[1], ins.owed[1]]);
+            equal('Cobranza del mes: el % y lo cubierto de lo cargado este mes, con el reparto de la Tabla general', [ins.pct[0], ins.amounts[0]], [ins.pct[1], ins.amounts[1]]);
+            equal('la dona de estados suma a todos los residentes', [ins.statusSum[0], String(ins.statusSum[0]) === ins.statusSum[2]], [ins.statusSum[1], true]);
+            equal('los que mas deben: los del Listado de vecinos con morosidad, de mayor a menor (hasta 10), y cada uno abre su estado de cuenta', [ins.topIds, ins.topOnclick], [ins.topWanted, true]);
+            equal('el resumen de la antiguedad dice cuantos deben', ins.agingWanted === 0 ? /Ningún residente/.test(ins.agingCount) : ins.agingCount.startsWith(ins.agingWanted + ' '), true);
+            equal('Gastos por categoria de este mes: el total es la suma de los gastos del mes y un nombre con HTML sale como texto', [ins.expTotal[0] === ins.expTotal[1], ins.expNames.some((n) => n.includes('<img')), ins.htmlInjected, ins.monthPressed], [true, true, false, 'true']);
+            await oikos(`dashExpRangeSet('year')`);
+            ins = await oikos(INS);
+            equal('"Este año" cambia el periodo de los gastos (y se recuerda en el equipo)', [/en el año|de enero al/.test(ins.expSub), await oikos(`localStorage.getItem('sisdel_tablero_gastos')`), ins.monthPressed], [true, 'year', 'false']);
+            const rep = await oikos(`(() => { document.getElementById('dash-expcat-report').click(); return { view: currentView, key: currentReportKey, from: document.getElementById('rep-from').value }; })()`);
+            equal('"Reporte" abre Gastos por categoria del mismo periodo', rep, { view: 'reports', key: 'expense-cat', from: (await oikos(`dashMonthNow()`)).slice(0, 4) + '-01-01' });
+            const rep2 = await oikos(`(() => { navigate('dashboard'); document.getElementById('dash-aging-report').click(); return { view: currentView, key: currentReportKey }; })()`);
+            equal('"Ver el listado" abre el Listado de vecinos con morosidad', rep2, { view: 'reports', key: 'mora-list' });
+            await oikos(`(() => { dashExpRangeSet('month'); navigate('dashboard'); })()`);
+            await oikos(`deleteTransaction('dash-ins-html', { reason: 'prueba' })`);
+            equal('el gasto de prueba se anula y queda guardado en la nube', [await idle(), (await txRef('dash-ins-html').get()).get('deleted')], ['ok', true]);
+        }
+
         console.log('\nPlazo de pago de 35 dias: el mes y hasta el dia 5 del siguiente (en pantalla)');
         // Con fechas FIJAS (se sustituye la fecha de hoy) y movimientos de mentira, para que no dependa del dia en que corra la prueba
         const windowCases = await oikos(`(() => {

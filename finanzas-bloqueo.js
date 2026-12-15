@@ -164,6 +164,9 @@
         // Actualizar saldo (menu de cada residente y el estado de cuenta): su propio privilegio de gerente
         [/^(openSaldoAjuste|sajSetMode|sajSetDir|sajInput|sajAddImages|sajRemoveImage|submitSaldoAjuste)\(/, ['saldos_ajustar']],
         [/^openMonthIncomes\(/, ['reportes_ingresos']],
+        // Tablero (2026-12-14): los enlaces de las graficas a sus reportes y el periodo de Gastos por categoria
+        [/^openDashReport\('(pay-map|mora-list)'\)/, ['reportes_morosos']],
+        [/^(openDashExpenseReport|dashExpRangeSet)\(/, ['reportes_gastos']],
         [/^openResidentStatusReport\(/, ['reportes_morosos']],
         [/^(openReportModal|shareReportWhatsApp|setReportMode)\(/, ['reportes_resumen']],
         [/^(printReport|downloadReportPDF|exportReportCSV|exportReportExcel|printCurrentReport|downloadCurrentReportPDF|exportCurrentReportExcel|shareCurrentReportWhatsApp|exportResStatusPDF|exportResStatusExcel|printEstadoCuenta|downloadEstadoCuentaPDF|exportEstadoCuentaExcel|exportCSV)\(/, ['reportes_exportar']],
@@ -248,7 +251,9 @@
             '#residents-table-body .dropdown button[onclick^="openPaymentHistory("]', '#view-residents button[onclick="openResidentStatusReport(\'aldia\')"]',
             '#view-residents button[onclick="openResidentStatusReport(\'morosos\')"]', '#modal-res-status'
         ]],
-        [['reportes_gastos'], ['#rep-tab-expense-cat']],
+        [['reportes_gastos'], ['#rep-tab-expense-cat', '#dash-expcat']],
+        // Tablero (2026-12-14): los nombres de los que mas deben y los enlaces a la Tabla general y al Listado de morosidad
+        [['reportes_morosos'], ['#dash-aging-top', '#dash-aging-report', '#dash-collection-report']],
         [['reportes_presupuesto'], ['#rep-tab-budget', '#rep-budget-filters']],
         [['reportes_libro'], ['#rep-tab-account-statement', '#rep-tab-anulados', '#acc-moves-note button[onclick="openMovementsReport()"]', '#btn-recibos', '#dash-recibos', '#modal-recibos']],
         [['reportes_descuentos'], ['#rep-tab-mora-discounts', '#disc-report-link']],
@@ -283,7 +288,7 @@
 
     // Lo que no se oculta pero tampoco debe tocarse (el nombre del residente abre su estado de cuenta, etc.)
     const LOCK = [
-        [['residentes_estado'], ['#residents-table-body button[onclick^="openEstadoCuenta("]', '#rep-tbody tr[onclick^="openEstadoCuenta("]']],
+        [['residentes_estado'], ['#residents-table-body button[onclick^="openEstadoCuenta("]', '#rep-tbody tr[onclick^="openEstadoCuenta("]', '#dash-aging-top button[onclick^="openEstadoCuenta("]']],
         [['config_general'], ['#cfg-name', '#cfg-lang', '#cfg-curr', '#cfg-theme']],
         [['config_cuota'], ['#cfg-fee', '#cfg-fee-maintenance', '#cfg-fee-water', '#cfg-fee-garbage', '#cfg-fee-electricity', '#cfg-fee-other', '#cfg-water-full', '#cfg-water-half', '#cfg-day', '#cfg-grace', '#cfg-feemode-auto', '#cfg-feemode-manual']],
         [['config_conceptos'], ['#new-inc-concept', '#new-exp-concept']]

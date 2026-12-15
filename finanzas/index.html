@@ -28,7 +28,7 @@
     <script src="./sisdel-aplicacion.js?v=20261213a"></script>
     <!-- SISDEL: calculos de los reportes (ingresos, egresos y saldo por mes) y su paso a Excel y WhatsApp con el modulo de
          reportes de SISDEL (reportes-export.js, el mismo del panel Reportes) -->
-    <script src="./sisdel-reportes.js?v=20261213a"></script>
+    <script src="./sisdel-reportes.js?v=20261214a"></script>
     <!-- SISDEL: bancos (que le toca a cada cuenta, libro y saldos) -->
     <script src="./sisdel-bancos.js?v=20261202a"></script>
     <script src="./sisdel-presupuesto.js?v=20261130a"></script>
@@ -636,6 +636,13 @@
                         <div class="bg-white dark:bg-slate-800 rounded-2xl shadow-sm border border-slate-100 dark:border-slate-700 p-6"><p class="text-sm font-medium text-slate-500 dark:text-slate-400 uppercase" id="lbl-card-inc">Total Ingresos</p><h3 class="text-3xl font-bold text-emerald-600 dark:text-emerald-400 mt-2" id="dash-income">$0.00</h3></div>
                         <div class="bg-white dark:bg-slate-800 rounded-2xl shadow-sm border border-slate-100 dark:border-slate-700 p-6"><p class="text-sm font-medium text-slate-500 dark:text-slate-400 uppercase" id="lbl-card-exp">Total Gastos</p><h3 class="text-3xl font-bold text-rose-600 dark:text-rose-400 mt-2" id="dash-expenses">$0.00</h3></div>
                     </div>
+                    <!-- SISDEL (2026-12-14, pedido del usuario: "este se mira muy simple el dashboard"): una fila mas de tarjetas, sin quitar
+                         las tres de arriba (que suman toda la historia): lo cobrado en el mes en curso y lo que deben hoy los residentes
+                         (la misma cifra de Residentes, Morosos y la Tabla general: sisdelOwedOf). Las pinta paintDashInsights -->
+                    <div id="dash-month-cards" class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                        <div id="dash-card-collected" class="bg-white dark:bg-slate-800 rounded-2xl shadow-sm border border-slate-100 dark:border-slate-700 p-6"><p class="text-sm font-medium text-slate-500 dark:text-slate-400 uppercase" id="lbl-card-collected">Cobrado este mes</p><h3 class="text-3xl font-bold text-emerald-600 dark:text-emerald-400 mt-2" id="dash-collected">-</h3><p class="text-sm text-slate-500 dark:text-slate-400 mt-1" id="dash-collected-note"></p></div>
+                        <div id="dash-card-owed" class="bg-white dark:bg-slate-800 rounded-2xl shadow-sm border border-slate-100 dark:border-slate-700 p-6"><p class="text-sm font-medium text-slate-500 dark:text-slate-400 uppercase" id="lbl-card-owed">Por cobrar hoy</p><h3 class="text-3xl font-bold text-amber-600 dark:text-amber-400 mt-2" id="dash-owed">-</h3><p class="text-sm text-slate-500 dark:text-slate-400 mt-1" id="dash-owed-note"></p></div>
+                    </div>
                     <!-- SISDEL: saldo en bancos (se calcula: apertura + ingresos - egresos de cada cuenta) -->
                     <div id="dash-bank" class="hidden cursor-pointer" onclick="navigate('banks')"></div>
                     <!-- SISDEL: el presupuesto del mes y lo acumulado del año, con su semáforo (aparece si el año tiene presupuesto) -->
@@ -689,6 +696,75 @@
                             <span><span class="inline-block w-3 h-3 rounded-sm align-middle mr-1.5" style="background:#10b981"></span>Ingresos <span id="dash-months-total-income" class="font-bold text-emerald-600 dark:text-emerald-400"></span></span>
                             <span><span class="inline-block w-3 h-3 rounded-sm align-middle mr-1.5" style="background:#f43f5e"></span>Egresos <span id="dash-months-total-expense" class="font-bold text-rose-600 dark:text-rose-400"></span></span>
                             <span title="Ingresos menos egresos"><span class="inline-block w-3 h-3 rounded-sm align-middle mr-1.5" style="background:#3b82f6"></span>Saldo <span id="dash-months-total-balance" class="font-bold"></span></span>
+                        </div>
+                    </div>
+                    <!-- SISDEL (2026-12-14): tres graficas mas en el tablero (elegidas por el usuario): Cobranza del mes, Gastos por categoria y
+                         Morosidad por antiguedad. Los calculos son de finanzas/sisdel-reportes.js (monthCollection, expenseCategories y
+                         debtAging) sobre el mismo mapa de pagos de la Tabla general (sisdelPayMap): dicen lo mismo que los reportes.
+                         Se pintan solo con el tablero a la vista (paintDashInsights). Los nombres de los que mas deben piden el privilegio
+                         de Morosos y los gastos por categoria el de su reporte (finanzas-bloqueo.js) -->
+                    <div id="dash-insights" class="space-y-6">
+                        <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                            <div id="dash-collection" class="bg-white dark:bg-slate-800 rounded-2xl shadow-sm border border-slate-100 dark:border-slate-700 p-6">
+                                <div class="flex items-start justify-between gap-3">
+                                    <div>
+                                        <h3 class="text-lg font-semibold text-slate-900 dark:text-white">Cobranza del mes</h3>
+                                        <p class="text-sm text-slate-500 dark:text-slate-400 mt-0.5" id="dash-collection-sub"></p>
+                                    </div>
+                                    <button type="button" id="dash-collection-report" onclick="openDashReport('pay-map')" title="Abrir la Tabla general: cada residente y cada mes" class="text-blue-600 dark:text-blue-400 hover:underline text-sm font-semibold whitespace-nowrap"><i class="fas fa-table mr-1"></i>Tabla general</button>
+                                </div>
+                                <div class="mt-5">
+                                    <div class="flex flex-wrap items-baseline justify-between gap-2">
+                                        <span id="dash-collection-pct" class="text-4xl font-bold text-slate-900 dark:text-white"></span>
+                                        <span id="dash-collection-amounts" class="text-sm text-slate-500 dark:text-slate-400"></span>
+                                    </div>
+                                    <div class="mt-3 h-3 rounded-full bg-slate-100 dark:bg-slate-700 overflow-hidden" role="progressbar" aria-label="Avance de la cobranza del mes" aria-valuemin="0" aria-valuemax="100" id="dash-collection-track"><div id="dash-collection-bar" class="h-full rounded-full bg-emerald-500 transition-all duration-500" style="width:0%"></div></div>
+                                    <p id="dash-collection-note" class="mt-2 text-sm text-slate-500 dark:text-slate-400"></p>
+                                </div>
+                                <div class="mt-6 pt-5 border-t border-slate-100 dark:border-slate-700 flex flex-col sm:flex-row items-center gap-6">
+                                    <div class="relative w-36 h-36 shrink-0"><canvas id="dash-chart-status" aria-label="Residentes al día, en plazo y en mora"></canvas><div class="absolute inset-0 flex flex-col items-center justify-center pointer-events-none"><span id="dash-status-total" class="text-2xl font-bold text-slate-900 dark:text-white"></span><span class="text-xs text-slate-500 dark:text-slate-400">residentes</span></div></div>
+                                    <ul id="dash-status-legend" class="w-full space-y-2.5 text-sm"></ul>
+                                </div>
+                            </div>
+                            <div id="dash-expcat" class="bg-white dark:bg-slate-800 rounded-2xl shadow-sm border border-slate-100 dark:border-slate-700 p-6">
+                                <div class="flex flex-wrap items-start justify-between gap-3">
+                                    <div>
+                                        <h3 class="text-lg font-semibold text-slate-900 dark:text-white">Gastos por categoría</h3>
+                                        <p class="text-sm text-slate-500 dark:text-slate-400 mt-0.5" id="dash-expcat-sub"></p>
+                                    </div>
+                                    <div class="flex items-center gap-2">
+                                        <div class="inline-flex rounded-lg bg-slate-100 dark:bg-slate-700 p-0.5 text-sm font-semibold" role="group" aria-label="Período de los gastos">
+                                            <button type="button" id="dash-expcat-month" onclick="dashExpRangeSet('month')" class="dash-expcat-btn px-3 py-1.5 rounded-md transition">Este mes</button>
+                                            <button type="button" id="dash-expcat-year" onclick="dashExpRangeSet('year')" class="dash-expcat-btn px-3 py-1.5 rounded-md transition">Este año</button>
+                                        </div>
+                                        <button type="button" id="dash-expcat-report" onclick="openDashExpenseReport()" title="Abrir el reporte Gastos por categoría de este período" class="text-blue-600 dark:text-blue-400 hover:underline text-sm font-semibold whitespace-nowrap"><i class="fas fa-table mr-1"></i>Reporte</button>
+                                    </div>
+                                </div>
+                                <p id="dash-expcat-empty" class="hidden mt-6 text-sm rounded-lg px-3 py-2 bg-slate-50 text-slate-600 dark:bg-slate-900/40 dark:text-slate-300"></p>
+                                <div id="dash-expcat-body" class="mt-5 flex flex-col sm:flex-row items-center gap-6">
+                                    <div class="relative w-40 h-40 shrink-0"><canvas id="dash-chart-expcat" aria-label="Gastos por categoría"></canvas><div class="absolute inset-0 flex flex-col items-center justify-center pointer-events-none px-3 text-center"><span id="dash-expcat-total" class="text-base font-bold text-slate-900 dark:text-white leading-tight"></span><span class="text-xs text-slate-500 dark:text-slate-400">gastado</span></div></div>
+                                    <ul id="dash-expcat-legend" class="w-full space-y-2.5 text-sm"></ul>
+                                </div>
+                            </div>
+                        </div>
+                        <div id="dash-aging" class="bg-white dark:bg-slate-800 rounded-2xl shadow-sm border border-slate-100 dark:border-slate-700 p-6">
+                            <div class="flex items-start justify-between gap-3">
+                                <div>
+                                    <h3 class="text-lg font-semibold text-slate-900 dark:text-white">Morosidad por antigüedad</h3>
+                                    <p class="text-sm text-slate-500 dark:text-slate-400 mt-0.5" id="dash-aging-sub"></p>
+                                </div>
+                                <button type="button" id="dash-aging-report" onclick="openDashReport('mora-list')" title="Abrir el Listado de vecinos con morosidad" class="text-blue-600 dark:text-blue-400 hover:underline text-sm font-semibold whitespace-nowrap"><i class="fas fa-table mr-1"></i>Ver el listado</button>
+                            </div>
+                            <div id="dash-aging-body" class="mt-5 grid grid-cols-1 lg:grid-cols-2 gap-8">
+                                <div>
+                                    <p class="text-xs font-bold uppercase tracking-wide text-slate-500 dark:text-slate-400 mb-3">Meses vencidos que deben</p>
+                                    <div id="dash-aging-groups" class="space-y-3"></div>
+                                </div>
+                                <div id="dash-aging-top">
+                                    <p class="text-xs font-bold uppercase tracking-wide text-slate-500 dark:text-slate-400 mb-3">Los que más deben</p>
+                                    <ol id="dash-aging-top-list" class="divide-y divide-slate-100 dark:divide-slate-700"></ol>
+                                </div>
+                            </div>
                         </div>
                     </div>
                 </div>
@@ -3333,6 +3409,10 @@
         let dashMonthsEnd = null, dashCharts = {};
         // Las barras de cada mes, en este orden (dato del mes, nombre de la barra y color); el saldo negativo va en rojo
         const DASH_BARS = [['income', 'Ingresos', '#10b981'], ['expense', 'Egresos', '#f43f5e'], ['balance', 'Saldo', '#3b82f6']];
+        // SISDEL (2026-12-14): las graficas nuevas del tablero (paintDashInsights): el periodo de Gastos por categoria ('month' o
+        // 'year', se recuerda en el equipo), la espera para pintarlas y los calculos guardados mientras los datos no cambian
+        let dashExpRange = (function () { try { return localStorage.getItem('sisdel_tablero_gastos') === 'year' ? 'year' : 'month'; } catch (e) { return 'month'; } })();
+        let dashInsightsTimer = null, dashInsightsCache = null;
         let currentCompanyCode = null;
         let generatedCode = '------';
 
@@ -6135,6 +6215,7 @@
             renderBudgetDashboard();   // SISDEL: el presupuesto del mes se actualiza con cada gasto
             paintReceiptAlert();       // SISDEL: un recibo con numero y sin movimiento se avisa arriba del tablero
             paintAppliedAlert();       // SISDEL (2026-12-11): pagos aplicados a otra cosa que su concepto
+            renderDashInsights();      // SISDEL (2026-12-14): cobranza del mes, gastos por categoria y morosidad por antiguedad
         }
 
         // SISDEL: Ingresos, egresos y saldo por mes, UNA GRAFICA POR MES (pedido del usuario, 2026-11-30: "graficas en barras
@@ -6304,6 +6385,192 @@
             if (fromEl) fromEl.value = `${start}-01`;
             if (toEl) toEl.value = lastDay;
             selectReport('month-balance');
+        }
+
+        // SISDEL (2026-12-14, pedido del usuario: "este se mira muy simple el dashboard, deberiamos agregar mas graficos"; el
+        // eligio Cobranza del mes, Morosidad por antiguedad y Gastos por categoria, y una fila de tarjetas sin quitar las de
+        // antes). Todo sale de los calculos de los reportes: sisdelPayMap (el mapa de la Tabla general, con lo que debe cada
+        // residente = sisdelOwedOf), SisdelReportesOikos.monthCollection, moraList + debtAging y expenseCategories. renderDashboard
+        // se llama despues de cada cambio: esto se pinta solo con el tablero a la vista y un momento despues (no frena el
+        // guardado); los calculos se guardan mientras no cambien los movimientos, los residentes, la configuracion ni el dia.
+        function renderDashInsights() {
+            if (currentView !== 'dashboard') return;
+            clearTimeout(dashInsightsTimer);
+            dashInsightsTimer = setTimeout(paintDashInsights, 30);
+        }
+        function dashInsightsData() {
+            const R = SisdelReportesOikos;
+            const now = dashMonthNow();
+            const today = localDayKey(new Date());
+            const mem = sisdelMem();
+            const key = mem ? [mem.version('transactions'), mem.version('residents'), mem.version('settings'), today].join('|') : null;
+            if (key && dashInsightsCache && dashInsightsCache.key === key) return dashInsightsCache.data;
+            const txs = Store.get('transactions') || [];
+            const residents = Store.get('residents') || [];
+            const cash = R.cashMonths(txs, { end: now, count: 1, dayKey: localDayKey }).months[0] || { income: 0 };
+            const payments = txs.filter(t => isCashTx(t) && t.type === 'income' && t.date && localDayKey(t.date).slice(0, 7) === now).length;
+            const { map } = sisdelPayMap({ only: residents });
+            let late = 0, upcoming = 0, mora = 0, owing = 0;
+            map.rows.forEach(x => {
+                if (!(x.owed && x.owed.total > 0)) return;
+                owing++;
+                late += Math.round((x.late || 0) * 100);
+                upcoming += Math.round((x.upcoming || 0) * 100);
+                mora += Math.round((x.owed.mora || 0) * 100);
+            });
+            const list = R.moraList(map, { order: 'debt', dir: 'desc' });
+            const data = {
+                now, today, cash: cash.income, payments,
+                owed: { count: owing, late: late / 100, upcoming: upcoming / 100, mora: mora / 100, total: (late + upcoming + mora) / 100 },
+                collection: R.monthCollection(map, now),
+                status: { late: map.late, pending: map.pending, upToDate: map.upToDate },
+                aging: R.debtAging(list, { top: 10 }),
+                due: sisdelPeriodDue(now),
+                txs
+            };
+            if (key) dashInsightsCache = { key, data };
+            return data;
+        }
+        // "5 de enero" (de un dia 'AAAA-MM-DD')
+        function dashDayText(day) {
+            if (!/^\d{4}-\d{2}-\d{2}$/.test(String(day || ''))) return '';
+            const month = SisdelReportesOikos.monthLong(day.slice(0, 7)).split(' de ')[0];
+            return `${Number(day.slice(8, 10))} de ${month}`;
+        }
+        function dashPlural(n, one, many) { return `${n} ${n === 1 ? one : many}`; }
+        function paintDashInsights() {
+            if (typeof SisdelReportesOikos === 'undefined' || !document.getElementById('dash-insights') || currentView !== 'dashboard') return;
+            const R = SisdelReportesOikos;
+            const esc = (v) => SisdelBusqueda.escapeHtml(v == null ? '' : String(v));
+            const setText = (id, text) => { const el = document.getElementById(id); if (el) el.textContent = text; };
+            let d;
+            try { d = dashInsightsData(); } catch (e) { console.error('SISDEL tablero:', e); return; }
+            const monthName = R.monthLong(d.now);
+            const isDark = document.documentElement.classList.contains('dark');
+
+            // Tarjetas del mes
+            setText('dash-collected', formatMoney(d.cash));
+            setText('dash-collected-note', d.payments ? `${dashPlural(d.payments, 'pago', 'pagos')} en ${monthName}` : `Sin pagos todavía en ${monthName}`);
+            setText('dash-owed', formatMoney(d.owed.total));
+            const owedParts = [];
+            if (d.owed.late > 0) owedParts.push(`vencido ${formatMoney(d.owed.late)}`);
+            if (d.owed.upcoming > 0) owedParts.push(`en plazo ${formatMoney(d.owed.upcoming)}`);
+            if (d.owed.mora > 0) owedParts.push(`mora ${formatMoney(d.owed.mora)}`);
+            setText('dash-owed-note', d.owed.count ? `${dashPlural(d.owed.count, 'residente', 'residentes')} · ${owedParts.join(' · ')}` : 'Nadie debe nada hoy');
+
+            // Cobranza del mes: cuotas y cargos del mes en curso, cuanto ya esta cubierto (el reparto de la Tabla general)
+            const col = d.collection;
+            setText('dash-collection-sub', (monthName.charAt(0).toUpperCase() + monthName.slice(1)) + (d.due ? ` · se paga sin atraso hasta el ${dashDayText(d.due)}` : ''));
+            setText('dash-collection-pct', col.charged > 0 ? `${col.pct} %` : '-');
+            setText('dash-collection-amounts', col.charged > 0 ? `${formatMoney(col.paid)} de ${formatMoney(col.charged)}` : '');
+            const bar = document.getElementById('dash-collection-bar');
+            if (bar) {
+                bar.style.width = (col.charged > 0 ? col.pct : 0) + '%';
+                bar.className = 'h-full rounded-full transition-all duration-500 ' + (col.pct >= 100 ? 'bg-emerald-500' : col.pct >= 50 ? 'bg-blue-500' : 'bg-amber-500');
+            }
+            const track = document.getElementById('dash-collection-track');
+            if (track) track.setAttribute('aria-valuenow', String(col.charged > 0 ? col.pct : 0));
+            setText('dash-collection-note', !col.charged ? `Todavía no hay cuotas cargadas de ${monthName}.`
+                : col.owed > 0 ? `Faltan ${formatMoney(col.owed)} · ${col.covered} de ${dashPlural(col.residents, 'residente', 'residentes')} ya cubrieron lo de este mes`
+                : `Todo lo de ${monthName} está cubierto.`);
+            const st = d.status;
+            const statusRows = [
+                ['Al día', st.upToDate, '#10b981', 'No deben cuotas'],
+                ['En plazo', st.pending, '#94a3b8', 'Deben solo lo que aún no vence'],
+                ['En mora', st.late, '#f43f5e', 'Tienen cuotas vencidas']
+            ];
+            const statusTotal = st.upToDate + st.pending + st.late;
+            setText('dash-status-total', String(statusTotal));
+            const statusLegend = document.getElementById('dash-status-legend');
+            if (statusLegend) statusLegend.innerHTML = statusRows.map(([label, n, color, hint]) => {
+                const pct = statusTotal ? Math.round((n * 100) / statusTotal) : 0;
+                return `<li class="flex items-center justify-between gap-3"><span class="flex items-center gap-2.5 min-w-0"><span class="inline-block w-3 h-3 rounded-full shrink-0" style="background:${color}"></span><span class="min-w-0"><span class="block font-semibold text-slate-800 dark:text-slate-100 leading-tight">${label}</span><span class="block text-xs text-slate-400 dark:text-slate-500 truncate">${hint}</span></span></span><span class="whitespace-nowrap font-bold text-slate-900 dark:text-white">${n} <span class="font-normal text-slate-400 dark:text-slate-500">· ${pct} %</span></span></li>`;
+            }).join('');
+            dashDonut('status', 'dash-chart-status', statusRows.map(r => r[0]), statusRows.map(r => r[1]), statusRows.map(r => r[2]), (v) => dashPlural(v, 'residente', 'residentes'), isDark);
+
+            // Gastos por categoria (este mes o este ano, hasta hoy)
+            paintDashExpenses(d, isDark);
+
+            // Morosidad por antiguedad: el Listado de vecinos con morosidad (algo vencido o mora) por meses vencidos que deben
+            const ag = d.aging;
+            setText('dash-aging-sub', ag.count ? `${dashPlural(ag.count, 'residente debe', 'residentes deben')} ${formatMoney(ag.total)} entre cuotas vencidas y mora` : 'Ningún residente tiene cuotas vencidas ni mora.');
+            const body = document.getElementById('dash-aging-body');
+            if (body) body.classList.toggle('hidden', !ag.count);
+            const AGING_COLORS = { mora: '#fbbf24', '1': '#fda4af', '2-3': '#fb7185', '4-6': '#f43f5e', '7-12': '#e11d48', '13+': '#9f1239' };
+            const maxAmount = Math.max(0, ...ag.groups.map(g => g.amount));
+            const groupsEl = document.getElementById('dash-aging-groups');
+            if (groupsEl) groupsEl.innerHTML = ag.groups.map(g => {
+                const w = maxAmount > 0 ? Math.max(g.amount > 0 ? 2 : 0, Math.round((g.amount * 100) / maxAmount)) : 0;
+                return `<div><div class="flex items-baseline justify-between gap-3 text-sm"><span class="font-semibold text-slate-800 dark:text-slate-100">${g.label} <span class="font-normal text-slate-400 dark:text-slate-500">· ${dashPlural(g.count, 'residente', 'residentes')}</span></span><span class="font-bold text-slate-900 dark:text-white whitespace-nowrap">${formatMoney(g.amount)}</span></div><div class="mt-1.5 h-2.5 rounded-full bg-slate-100 dark:bg-slate-700 overflow-hidden"><div class="h-full rounded-full" style="width:${w}%;background:${AGING_COLORS[g.key] || '#f43f5e'}"></div></div></div>`;
+            }).join('');
+            const topEl = document.getElementById('dash-aging-top-list');
+            if (topEl) topEl.innerHTML = ag.top.map((t, i) => `<li><button type="button" data-id="${esc(t.id)}" onclick="openEstadoCuenta(this.dataset.id)" title="Abrir su estado de cuenta" class="w-full flex items-center justify-between gap-3 py-2 text-left rounded-md hover:bg-slate-50 dark:hover:bg-slate-700/50 transition"><span class="flex items-center gap-3 min-w-0"><span class="w-5 text-right text-xs font-bold text-slate-400 dark:text-slate-500">${i + 1}</span><span class="min-w-0"><span class="block font-semibold text-slate-800 dark:text-slate-100 truncate">${esc(t.name || 'Sin nombre')}</span><span class="block text-xs text-slate-500 dark:text-slate-400">${t.unit ? esc(t.unit) + ' · ' : ''}${t.months ? dashPlural(t.months, 'mes vencido', 'meses vencidos') : 'solo mora'}</span></span></span><span class="font-bold text-rose-600 dark:text-rose-400 whitespace-nowrap">${formatMoney(t.total)}</span></button></li>`).join('');
+        }
+        // Gastos por categoria: dona con las categorias (las que pasan de 6 juntas en "Otras") y su lista con el %
+        function paintDashExpenses(d, isDark) {
+            const R = SisdelReportesOikos;
+            const esc = (v) => SisdelBusqueda.escapeHtml(v == null ? '' : String(v));
+            const range = dashExpRange === 'year' ? 'year' : 'month';
+            const from = range === 'year' ? `${d.now.slice(0, 4)}-01-01` : `${d.now}-01`;
+            const exp = R.expenseCategories(d.txs, { from, to: d.today, dayKey: localDayKey, max: 6 });
+            const period = range === 'year' ? `de enero al ${dashDayText(d.today)} de ${d.now.slice(0, 4)}` : R.monthLong(d.now);
+            const sub = document.getElementById('dash-expcat-sub');
+            if (sub) sub.textContent = exp.count ? `${dashPlural(exp.count, 'gasto', 'gastos')} ${range === 'year' ? 'en el año' : 'en el mes'} · ${period}` : period.charAt(0).toUpperCase() + period.slice(1);
+            ['month', 'year'].forEach(k => {
+                const btn = document.getElementById('dash-expcat-' + k);
+                if (!btn) return;
+                const on = k === range;
+                btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+                btn.className = 'dash-expcat-btn px-3 py-1.5 rounded-md transition ' + (on ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-sm' : 'text-slate-500 dark:text-slate-300 hover:text-slate-800 dark:hover:text-white');
+            });
+            const empty = document.getElementById('dash-expcat-empty');
+            const body = document.getElementById('dash-expcat-body');
+            if (empty) { empty.textContent = exp.count ? '' : `No hay gastos registrados ${range === 'year' ? 'este año' : 'en ' + R.monthLong(d.now)}.`; empty.classList.toggle('hidden', !!exp.count); }
+            if (body) body.classList.toggle('hidden', !exp.count);
+            const COLORS = ['#2563eb', '#0ea5e9', '#14b8a6', '#f59e0b', '#a855f7', '#94a3b8'];
+            const colors = exp.rows.map((r, i) => (r.other ? '#94a3b8' : COLORS[i % (COLORS.length - 1)]));
+            const totalEl = document.getElementById('dash-expcat-total');
+            if (totalEl) totalEl.textContent = formatMoney(exp.total);
+            const legend = document.getElementById('dash-expcat-legend');
+            if (legend) legend.innerHTML = exp.rows.map((r, i) => `<li class="flex items-center justify-between gap-3"><span class="flex items-center gap-2 min-w-0"><span class="inline-block w-3 h-3 rounded-full shrink-0" style="background:${colors[i]}"></span><span class="font-semibold text-slate-800 dark:text-slate-100 truncate" title="${esc(r.name)}${r.other ? ' (' + r.other + ' categorías)' : ''}">${esc(r.name)}</span></span><span class="whitespace-nowrap font-bold text-slate-900 dark:text-white">${formatMoney(r.total)} <span class="font-normal text-slate-400 dark:text-slate-500">· ${String(r.pct).replace('.', ',')} %</span></span></li>`).join('');
+            if (exp.count) dashDonut('expcat', 'dash-chart-expcat', exp.rows.map(r => r.name), exp.rows.map(r => r.total), colors, (v) => formatMoney(v), isDark);
+            else if (dashCharts.expcat) { dashCharts.expcat.destroy(); dashCharts.expcat = null; }
+        }
+        // Una dona del tablero (sin leyenda propia: la lista de al lado la explica)
+        function dashDonut(key, canvasId, labels, values, colors, fmt, isDark) {
+            const canvas = document.getElementById(canvasId);
+            if (!canvas || typeof Chart === 'undefined') return;
+            if (dashCharts[key]) dashCharts[key].destroy();
+            const total = values.reduce((a, v) => a + (Number(v) || 0), 0);
+            dashCharts[key] = new Chart(canvas, {
+                type: 'doughnut',
+                data: { labels, datasets: [{ data: total > 0 ? values : [1], backgroundColor: total > 0 ? colors : [isDark ? '#334155' : '#e2e8f0'], borderWidth: 2, borderColor: isDark ? '#1e293b' : '#ffffff', hoverOffset: 4 }] },
+                options: {
+                    responsive: true, maintainAspectRatio: false, cutout: '72%', animation: { duration: 250 },
+                    plugins: { legend: { display: false }, tooltip: { enabled: total > 0, callbacks: { label: (c) => `${c.label}: ${fmt(c.parsed)}` } } }
+                }
+            });
+        }
+        function dashExpRangeSet(range) {
+            dashExpRange = range === 'year' ? 'year' : 'month';
+            try { localStorage.setItem('sisdel_tablero_gastos', dashExpRange); } catch (e) { /* sin espacio: solo no se recuerda */ }
+            if (typeof SisdelReportesOikos === 'undefined') return;
+            try { paintDashExpenses(dashInsightsData(), document.documentElement.classList.contains('dark')); } catch (e) { console.error('SISDEL tablero:', e); }
+        }
+        // Los enlaces de las graficas a su reporte (el privilegio de cada uno lo decide finanzas-bloqueo.js)
+        function openDashReport(key) {
+            if (!['pay-map', 'mora-list'].includes(key)) return;
+            navigate('reports');
+            selectReport(key);
+        }
+        function openDashExpenseReport() {
+            const now = dashMonthNow();
+            navigate('reports');
+            const fromEl = document.getElementById('rep-from');
+            const toEl = document.getElementById('rep-to');
+            if (fromEl) fromEl.value = dashExpRange === 'year' ? `${now.slice(0, 4)}-01-01` : `${now}-01`;
+            if (toEl) toEl.value = localDayKey(new Date());
+            selectReport('expense-cat');
         }
 
         function toggleMenu(id) { document.querySelectorAll('.dropdown').forEach(el => { if (el.id !== id) el.classList.remove('active'); }); document.getElementById(id).classList.toggle('active'); }

@@ -13,6 +13,8 @@
    - cashMonths: ingresos, gastos y saldo de unos meses seguidos (las tres graficas del tablero de OIKOS), con los
      mismos criterios de monthBalance, mas el primer y el ultimo mes con pagos o gastos (para navegar).
    - periodSummary: lo mismo para un periodo (la ventana "Reporte financiero").
+   - monthCollection, debtAging y expenseCategories: las tarjetas del tablero (cobranza del mes, morosidad por antiguedad y
+     gastos por categoria), con las mismas cifras de la Tabla general, el Listado de vecinos con morosidad y Gastos por categoria.
    - Por cobrar al cierre = de cada vecino, sus cuotas y cargos menos sus pagos hasta ese dia (si pago de mas, cuenta
      cero, no resta lo de otros), sumado. Es el mismo total del reporte de Morosos (sin la mora, que no se guarda
      como movimiento). Con opts.residents (ids de los vecinos vigentes) solo cuentan ellos, como en Morosos.
@@ -415,7 +417,7 @@
                 // Un mes ya llegado sin cuota que el saldo a favor cubre (la cuota del mes aun no se carga): pagado por adelantado
                 const advanced = c.kind === 'month' && charged === 0 && assumed === 0 && x.advance.has(c.key) && x.advance.get(c.key).full;
                 const status = late > 0 ? 'owed' : pending > 0 ? 'pending' : (charged > 0 || assumed > 0 || advanced) ? 'paid' : 'none';
-                cells[c.key] = { status, owed: fromCents(late + pending), late: fromCents(late), assumed: status === 'paid' && charged === 0 && !advanced, mora: fromCents(mora) };
+                cells[c.key] = { status, owed: fromCents(late + pending), late: fromCents(late), assumed: status === 'paid' && charged === 0 && !advanced, mora: fromCents(mora), charged: fromCents(charged) };
                 if (advanced) { cells[c.key].advance = true; cells[c.key].advanceMonths = 1; anyAdvance = true; }
                 if (assumed > 0) anyAssumed = true;
                 totals[c.key] += late;
@@ -518,6 +520,113 @@
             total: fromCents(sumOf((x) => lateOf(x) + moraOf(x)))
         };
         return { columns, rows, totals, hasMora: totals.mora > 0, residents: all.length, from, to };
+    }
+
+    // ── Tablero de OIKOS: cobranza del mes, morosidad por antiguedad y gastos por categoria (pedido del usuario, 2026-12-14) ──
+    // monthCollection: de las cuotas y cargos de UN mes (las celdas de esa columna del mapa de pagos, paymentMap), cuanto se
+    // cargo, cuanto ya esta cubierto con pagos y cuanto falta. Es el mismo reparto de la Tabla general: los pagos cubren
+    // primero lo mas antiguo, asi que un residente que pago este mes pero debia octubre tiene octubre pagado y este mes no.
+    // Devuelve { period, charged, paid, owed, pct (0 a 100, hacia abajo: 100 solo si todo esta cubierto), residents (con
+    // cuota o cargo ese mes), covered (de ellos, los que ya no deben nada de ese mes) }.
+    function monthCollection(map, period) {
+        let charged = 0;
+        let owed = 0;
+        let residents = 0;
+        let covered = 0;
+        ((map && map.rows) || []).forEach((x) => {
+            const c = x && x.cells && x.cells[period];
+            if (!c || !(cents(c.charged) > 0)) return;
+            charged += cents(c.charged);
+            owed += cents(c.owed);
+            residents++;
+            if (!(cents(c.owed) > 0)) covered++;
+        });
+        const paid = Math.max(0, charged - owed);
+        return {
+            period, charged: fromCents(charged), paid: fromCents(paid), owed: fromCents(Math.max(0, owed)),
+            pct: charged > 0 ? Math.min(100, Math.floor((paid * 100) / charged)) : 0, residents, covered
+        };
+    }
+
+    // Grupos de la morosidad por antiguedad: cuantos meses vencidos debe cada vecino (moraList: months). "Solo mora" son los
+    // que ya pagaron las cuotas y solo deben la mora
+    const AGING_GROUPS = [
+        { key: 'mora', label: 'Solo mora', min: 0, max: 0 },
+        { key: '1', label: '1 mes', min: 1, max: 1 },
+        { key: '2-3', label: '2 a 3 meses', min: 2, max: 3 },
+        { key: '4-6', label: '4 a 6 meses', min: 4, max: 6 },
+        { key: '7-12', label: '7 a 12 meses', min: 7, max: 12 },
+        { key: '13+', label: 'Más de 12 meses', min: 13, max: Infinity }
+    ];
+    // debtAging: de un listado de vecinos con morosidad (moraList, que ya trae solo a quien debe algo vencido o mora), los
+    // grupos por antiguedad con cuantos vecinos y cuanto deben (cuotas vencidas + mora: la misma cifra del listado) y los
+    // `top` que mas deben (10 por defecto). "Solo mora" sale solo si alguien esta en ese caso.
+    // Devuelve { groups: [{ key, label, count, amount }], top: [{ id, name, unit, months, total }], count, total }.
+    function debtAging(list, opts) {
+        const options = opts || {};
+        const top = Math.max(0, Math.floor(Number(options.top === undefined ? 10 : options.top) || 0));
+        const rows = (list && list.rows) || [];
+        const sums = AGING_GROUPS.map(() => ({ count: 0, amount: 0 }));
+        let total = 0;
+        rows.forEach((x) => {
+            const months = Math.max(0, Math.floor(Number(x.months) || 0));
+            const i = AGING_GROUPS.findIndex((g) => months >= g.min && months <= g.max);
+            if (i < 0) return;
+            sums[i].count++;
+            sums[i].amount += cents(x.total);
+            total += cents(x.total);
+        });
+        const groups = AGING_GROUPS.map((g, i) => ({ key: g.key, label: g.label, count: sums[i].count, amount: fromCents(sums[i].amount) }))
+            .filter((g) => g.key !== 'mora' || g.count > 0);
+        const ranked = rows.slice().sort((a, b) => (cents(b.total) - cents(a.total)) || ((b.months || 0) - (a.months || 0)));
+        return {
+            groups,
+            top: ranked.slice(0, top).map((x) => {
+                const r = (x.row && x.row.resident) || {};
+                return { id: r.id, name: String(r.name || ''), unit: String(r.unit || ''), months: x.months || 0, total: fromCents(cents(x.total)) };
+            }),
+            count: rows.length,
+            total: fromCents(total)
+        };
+    }
+
+    // expenseCategories: los gastos (egresos vivos) entre opts.from y opts.to ('AAAA-MM-DD', por el dia local: opts.dayKey)
+    // por categoria, con la MISMA agrupacion del reporte "Gastos por categoria" (el concepto del gasto, sin espacios a los
+    // lados; sin concepto, "Sin categoria"), de mayor a menor. Con opts.max (6 por defecto) las que pasan de ese numero se
+    // juntan en "Otras categorias" (la ultima). pct es el % del total con un decimal.
+    // Devuelve { rows: [{ name, count, total, pct, other }], count, total }.
+    function expenseCategories(txs, opts) {
+        const options = opts || {};
+        const dayKey = dayKeyOf(options);
+        const from = options.from || '';
+        const to = options.to || '';
+        const max = Math.max(1, Math.floor(Number(options.max) || 6));
+        const byName = new Map();
+        let total = 0;
+        let count = 0;
+        (txs || []).forEach((t) => {
+            if (!t || t.deleted || t.type !== 'expense' || !t.date) return;
+            const day = dayKey(t.date);
+            if (from && day < from) return;
+            if (to && day > to) return;
+            const name = String(t.concept || '').trim() || 'Sin categoría';
+            const cur = byName.get(name) || { name, count: 0, total: 0 };
+            cur.count++;
+            cur.total += cents(t.amount);
+            byName.set(name, cur);
+            total += cents(t.amount);
+            count++;
+        });
+        let list = Array.from(byName.values()).sort((a, b) => (b.total - a.total) || a.name.localeCompare(b.name, 'es'));
+        if (list.length > max) {
+            const rest = list.slice(max - 1);
+            list = list.slice(0, max - 1).concat([{ name: 'Otras categorías', count: rest.reduce((a, r) => a + r.count, 0), total: rest.reduce((a, r) => a + r.total, 0), other: rest.length }]);
+        }
+        return {
+            rows: list.map((r) => ({ name: r.name, count: r.count, total: fromCents(r.total), pct: total > 0 ? Math.round((r.total * 1000) / total) / 10 : 0, other: r.other || 0 })),
+            count,
+            total: fromCents(total)
+        };
     }
 
     // ── Estado de cuenta de un residente: lo que debe hoy ──
@@ -1456,5 +1565,5 @@
     // "el mismo día" / "1 día" / "12 días" (lo que paso entre registrar el movimiento y anularlo)
     const daysLabel = (days) => (days == null ? '' : days === 0 ? 'el mismo día' : days === 1 ? '1 día' : `${days} días`);
 
-    return { MAX_MONTHS, NO_FASE, monthBalance, cashMonths, periodSummary, paymentMap, moraList, ownersList, advancedList, marbetesList, visitsReport, VISIT_STATUS, dayLabel, hourLabel, localStamp, stampLabel, stayLabel, periodLabel, accountDebt, pendingRows, withDueDates, pendingByYear, plain, moneyValue, pageTotalModes, pageTotals, slug, exportModel, addMonths, monthLong, creditCoverage, isOpeningCredit, paymentHistory, HISTORY_KINDS, receiptControl, receiptNumber, annulledList, daysLabel };
+    return { MAX_MONTHS, NO_FASE, monthBalance, cashMonths, periodSummary, paymentMap, moraList, ownersList, advancedList, marbetesList, visitsReport, VISIT_STATUS, dayLabel, hourLabel, localStamp, stampLabel, stayLabel, periodLabel, accountDebt, pendingRows, withDueDates, monthCollection, debtAging, expenseCategories, AGING_GROUPS, pendingByYear, plain, moneyValue, pageTotalModes, pageTotals, slug, exportModel, addMonths, monthLong, creditCoverage, isOpeningCredit, paymentHistory, HISTORY_KINDS, receiptControl, receiptNumber, annulledList, daysLabel };
 });

@@ -3800,6 +3800,98 @@ async function run() {
             record('una cuenta desactivada ya no sale', !banks.off.registered && banks.off.otro, JSON.stringify(banks.off));
         }
 
+        console.log('\nBancos: movimientos anteriores a la cuenta, con boleta y factura (2026-12-15, Delco II)');
+        {
+            // Una cuenta de verdad (va a la nube): se abre hoy, asi lo registrado antes no esta en ninguna cuenta hasta incluirlo
+            const opened = await inside(`
+                const b = window.sisdelBancos;
+                const waitFor = async (test) => { for (let i = 0; i < 80 && !test(); i++) await new Promise((r) => setTimeout(r, 100)); };
+                const account = await b.createAccount({ bankName: 'Banco Historial', accountName: 'Prueba', accountNumber: '777', accountType: 'monetaria', currency: 'GTQ', openingBalance: 0 });
+                await waitFor(() => b.state.accounts.some((a) => a.id === account.id));
+                return account.id;
+            `);
+            const hb = await oikos(`(async () => {
+                const id = ${JSON.stringify(opened)};
+                const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+                const acc = () => bankData().accounts.find((a) => a.id === id);
+                navigate('banks'); await sleep(200);
+                document.getElementById('bank-from').value = '2000-01-01';
+                openBankAccount(id);
+                const out = { heads: [...document.querySelectorAll('#bank-detail-pane thead th')].map((t) => t.textContent.trim()).filter(Boolean) };
+                out.note = document.getElementById('bank-detail-history').textContent;
+                out.loose = SisdelBancos.unassigned(bankData().accounts, bankData().favorites, bankData().txs, { dayKey: localDayKey });
+                out.before = bankLedgerNow().book.balance;
+                openBankHistory();
+                out.modal = !document.getElementById('modal-bank-history').classList.contains('hidden-section');
+                out.defaultFrom = document.getElementById('bank-hist-from').value;
+                out.removeHidden = document.getElementById('bank-hist-remove').classList.contains('hidden');
+                document.getElementById('bank-hist-from').value = '2000-01-01';
+                bankHistoryPreview();
+                out.preview = document.getElementById('bank-hist-preview').textContent;
+                const asked = [], alerts = [];
+                const real = { confirm: window.confirm, alert: window.alert };
+                window.confirm = (m) => { asked.push(String(m)); return true; };
+                window.alert = (m) => { alerts.push(String(m)); };
+                try {
+                    await saveBankHistory({ preventDefault() {} });
+                    out.noReason = [alerts.slice(), asked.length, SisdelBancos.historyFromOf(acc())];
+                    document.getElementById('bank-hist-reason').value = 'Pagos y gastos registrados antes de abrir la cuenta';
+                    await saveBankHistory({ preventDefault() {} });
+                    for (let i = 0; i < 80 && !SisdelBancos.historyFromOf(acc()); i++) await sleep(100);
+                    out.asked = asked.slice();
+                    const a = acc();
+                    out.saved = [a.historyFrom, a.historyReason, !!a.historyChangedBy, !!a.historyChangedAt];
+                    renderBankDetail();
+                    const now = bankLedgerNow();
+                    out.after = now.book.balance;
+                    out.prevRows = now.book.rows.filter((r) => r.previous).length;
+                    out.withDoc = { in: now.book.rows.filter((r) => r.in && r.doc).length, out: now.book.rows.filter((r) => r.out && r.doc).length };
+                    const rowIn = [...document.querySelectorAll('#bank-rows tr')].find((tr) => tr.querySelector('.bank-doc-in') && tr.querySelector('.bank-doc-in').textContent.trim());
+                    out.cellIn = rowIn ? rowIn.querySelector('.bank-doc-in').textContent.trim() : '';
+                    const rep = bankReportData();
+                    out.report = { headers: rep.headers, numeric: rep.numericCols, totals: rep.totals.length };
+                    out.noteAfter = document.getElementById('bank-detail-history').textContent;
+                    out.openingLine = document.getElementById('bank-detail-opening').textContent;
+                    showBankList();
+                    out.card = !!document.querySelector('#bank-cards [data-id="' + id + '"] .bank-history-on');
+                    // Una cuenta igual se pregunta antes de abrirla
+                    openBankAccountForm();
+                    document.getElementById('bank-acc-bank').value = 'Banco Historial';
+                    document.getElementById('bank-acc-name').value = 'Prueba';
+                    document.getElementById('bank-acc-number').value = '777';
+                    const count = bankData().accounts.length;
+                    const twinAsked = [];
+                    window.confirm = (m) => { twinAsked.push(String(m)); return false; };
+                    await saveBankAccount({ preventDefault() {} });
+                    out.twin = [twinAsked.some((m) => /Ya hay una cuenta igual/.test(m)), bankData().accounts.length === count];
+                    closeModal('modal-bank-account');
+                    // Dejar de incluirlos
+                    window.confirm = (m) => { asked.push(String(m)); return true; };
+                    bankCurrentId = id;
+                    openBankHistory();
+                    out.removeShown = !document.getElementById('bank-hist-remove').classList.contains('hidden');
+                    document.getElementById('bank-hist-reason').value = 'Prueba terminada';
+                    await saveBankHistory({ preventDefault() {} }, true);
+                    for (let i = 0; i < 80 && SisdelBancos.historyFromOf(acc()); i++) await sleep(100);
+                    out.removed = [acc().historyFrom, SisdelBancos.ledger(acc(), { accounts: bankData().accounts, favorites: bankData().favorites, txs: bankData().txs, manual: bankData().manual }, { dayKey: localDayKey }).balance];
+                } finally { window.confirm = real.confirm; window.alert = real.alert; }
+                return out;
+            })()`);
+            equal('el libro tiene las columnas pedidas', hb.heads, ['Fecha', 'Recibo', 'Detalle', 'No. de boleta', 'Depositado', 'No. de factura', 'Gastado', 'Saldo']);
+            record('la cuenta recien abierta avisa de los pagos y gastos que no estan en ningun banco', hb.loose.incomes + hb.loose.expenses > 0 && /No están en ningún banco .* pagos? por .*Movimientos anteriores/.test(hb.note), hb.note);
+            record('la ventana propone el 1 de enero del primer ano sin cuenta y no ofrece "Ya no incluirlos"', hb.modal && hb.defaultFrom === hb.loose.first.slice(0, 4) + '-01-01' && hb.removeHidden, JSON.stringify([hb.defaultFrom, hb.loose.first]));
+            record('la vista previa dice cuanto entraria y el saldo de hoy', /Entrarían a esta cuenta .* pagos? por/.test(hb.preview) && /Saldo de hoy de la cuenta/.test(hb.preview), hb.preview);
+            record('sin motivo no se guarda (ni pregunta)', hb.noReason[0].length === 1 && /motivo/.test(hb.noReason[0][0]) && hb.noReason[1] === 0 && hb.noReason[2] === '', JSON.stringify(hb.noReason));
+            record('pregunta antes y queda en la nube con la fecha, el motivo, quien y cuando', hb.asked.length === 1 && /desde el .*Su saldo de hoy quedará en/s.test(hb.asked[0]) && JSON.stringify(hb.saved) === JSON.stringify(['2000-01-01', 'Pagos y gastos registrados antes de abrir la cuenta', true, true]), JSON.stringify([hb.asked, hb.saved]));
+            record('entran los movimientos anteriores y el saldo cambia (con la boleta de cada pago que la tiene)', hb.prevRows === hb.loose.incomes + hb.loose.expenses && Math.round((hb.after - hb.before) * 100) === Math.round((hb.loose.totalIn - hb.loose.totalOut) * 100) && hb.withDoc.in > 0 && !!hb.cellIn, JSON.stringify([hb.prevRows, hb.loose, hb.before, hb.after, hb.withDoc, hb.cellIn]));
+            equal('Imprimir, PDF, Excel y WhatsApp salen con las mismas columnas', [hb.report.headers, hb.report.numeric, hb.report.totals], [['Fecha', 'Recibo', 'Detalle', 'No. de boleta', 'Depositado', 'No. de factura', 'Gastado', 'Saldo'], [4, 6, 7], 8]);
+            record('la cuenta y su tarjeta dicen desde cuando incluye, y el saldo de inicio cuenta desde ese dia', /Incluye los pagos y gastos registrados antes de abrir la cuenta, con fecha desde el 1\/1\/2000/.test(hb.noteAfter) && /al 1\/1\/2000/.test(hb.openingLine) && hb.card, JSON.stringify([hb.noteAfter, hb.openingLine, hb.card]));
+            record('abrir una cuenta igual pregunta antes y, si no se acepta, no se abre', hb.twin[0] && hb.twin[1], JSON.stringify(hb.twin));
+            record('"Ya no incluirlos" los quita (con su motivo) y el saldo vuelve', hb.removeShown && hb.removed[0] === '' && Math.round(hb.removed[1] * 100) === Math.round(hb.before * 100), JSON.stringify([hb.removeShown, hb.removed, hb.before]));
+            await inside(`const b = window.sisdelBancos; await b.updateAccount(${JSON.stringify(opened)}, { active: false }); return true;`);
+            await oikos(`(() => { showBankList(); navigate('dashboard'); })()`);
+        }
+
         console.log('\nAvisos de SISDEL: flotan y no le quitan lugar a OIKOS');
         {
             // Antes no tenian estilo: el aviso iba al final de la pagina con el icono a todo el ancho y OIKOS se quedaba sin alto

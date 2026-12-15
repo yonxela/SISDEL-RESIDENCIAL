@@ -455,6 +455,17 @@ async function run() {
     await allowed('admin lo vuelve a corregir (otro motivo, otra hora)', () => updateDoc(finRef('finanzas_bancos', 'banco-1')(admin), opening({ openingBalance: 12500.5, openingReason: 'Faltaba un deposito' })));
     await denied('cambiar solo el motivo sin registrar la hora del cambio', () => updateDoc(finRef('finanzas_bancos', 'banco-1')(admin), { openingReason: 'Otro motivo', updated_at: nowIso() }));
     equal('el saldo de inicio queda con su motivo y quien lo cambio', await getDoc(finRef('finanzas_bancos', 'banco-1')(admin)).then((d) => [d.data().openingBalance, d.data().openingReason, d.data().openingChangedBy === adminUid]), [12500.5, 'Faltaba un deposito', true]);
+    // Movimientos anteriores a la cuenta (2026-12-15): desde que dia recibe lo registrado antes de abrirla, con motivo, quien y cuando
+    const hist = (extra) => ({ historyFrom: '2026-01-01', historyReason: 'Pagos y gastos del ano registrados antes de abrir la cuenta', historyChangedAt: nowIso(), historyChangedBy: adminUid, historyChangedByName: 'Admin', updated_at: nowIso(), ...(extra || {}) });
+    await denied('los movimientos anteriores no se incluyen sin motivo, quien y cuando', () => updateDoc(finRef('finanzas_bancos', 'banco-1')(admin), { historyFrom: '2026-01-01', updated_at: nowIso() }));
+    await denied('los movimientos anteriores no se incluyen con una fecha que no es AAAA-MM-DD', () => updateDoc(finRef('finanzas_bancos', 'banco-1')(admin), hist({ historyFrom: '01/01/2026' })));
+    await denied('los movimientos anteriores no quedan a nombre de otra persona', () => updateDoc(finRef('finanzas_bancos', 'banco-1')(admin), hist({ historyChangedBy: 'u-otro' })));
+    await denied('los movimientos anteriores no se cambian con una hora de antes', () => updateDoc(finRef('finanzas_bancos', 'banco-1')(admin), hist({ historyChangedAt: '2026-01-01T00:00:00.000Z' })));
+    await denied('los movimientos anteriores no se cambian con un motivo de menos de 3 letras', () => updateDoc(finRef('finanzas_bancos', 'banco-1')(admin), hist({ historyReason: 'no' })));
+    await denied('el auditor (sin "Abrir y editar cuentas") no incluye movimientos anteriores', () => updateDoc(finRef('finanzas_bancos', 'banco-1')(auditor), hist({ historyChangedBy: auditor.auth.currentUser.uid })));
+    await allowed('admin incluye los movimientos anteriores desde el 1 de enero', () => updateDoc(finRef('finanzas_bancos', 'banco-1')(admin), hist()));
+    await allowed('admin deja de incluirlos (fecha en blanco, con su motivo)', () => updateDoc(finRef('finanzas_bancos', 'banco-1')(admin), hist({ historyFrom: '', historyReason: 'Se incluyeron por error' })));
+    equal('la cuenta queda con su fecha, motivo y quien lo cambio', await getDoc(finRef('finanzas_bancos', 'banco-1')(admin)).then((d) => [d.data().historyFrom, d.data().historyReason, d.data().historyChangedBy === adminUid]), ['', 'Se incluyeron por error', true]);
     await denied('la fecha de apertura no se cambia', () => updateDoc(finRef('finanzas_bancos', 'banco-1')(admin), { openedAt: '2020-01-01T00:00:00.000Z', updated_at: nowIso() }));
     await denied('una cuenta no se borra', () => deleteDoc(finRef('finanzas_bancos', 'banco-2')(admin)));
     await allowed('auditor lee las cuentas', () => getDocs(collection(auditor.db, `condominios/${A}/finanzas_bancos`)));

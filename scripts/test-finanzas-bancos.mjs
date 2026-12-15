@@ -89,6 +89,42 @@ console.log('\nSaldo de inicio a partir del saldo de hoy (2026-12-02)');
     equal('centavos sin errores de redondeo y saldos negativos', [B.openingFromToday(0.3, { ...Z, openingBalance: 0.1 }, { accounts: [Z], favorites: [], txs: [], manual: [] }), B.openingFromToday(-50, Z, zData)], [0.3, -430]);
 }
 
+console.log('\nMovimientos anteriores a la cuenta (2026-12-15, Delco II)');
+{
+    // Cuenta abierta el 15/12; el ano se registro antes (cargas del 19 y 20/11 y pagos de diciembre): sin historyFrom no entra nada
+    const H = acc('H', '2026-12-15T12:37:42.000Z', 0);
+    const H2 = acc('H2', '2026-12-15T12:37:43.000Z', 0);
+    const year = [
+        pay('h1', '2026-11-19T12:00:00.000Z', 350, { date: '2026-01-15T18:00:00.000Z', docNum: '' }),
+        exp('h2', '2026-11-20T18:00:00.000Z', 120.5, { date: '2026-01-03T18:00:00.000Z', docNum: '7600', receiptNum: 'EG0001', notes: 'Proveedor: JERICO' }),
+        pay('h3', '2026-12-10T15:00:00.000Z', 390, { date: '2026-12-10T15:00:00.000Z', docNum: '28189876', receiptNum: 'ER0186', resiId: 'r19' }),
+        pay('h4', '2025-12-20T15:00:00.000Z', 500, { date: '2025-12-20T15:00:00.000Z' }),               // de otro ano: antes de la fecha
+        pay('h5', '2026-12-11T15:00:00.000Z', 80, { date: '2026-12-11T15:00:00.000Z', deleted: true }),  // anulado: nunca
+        pay('h6', '2026-12-15T13:00:00.000Z', 400, { date: '2026-12-15T13:00:00.000Z', docNum: 'B-77' })  // despues de abrir: entra solo
+    ];
+    const ids = (m, id) => (m.get(id) || []).map((t) => t.id);
+    equal('sin movimientos anteriores, solo entra lo registrado despues de abrir', ids(B.automaticByAccount([H, H2], [], year), 'H'), ['h6']);
+    const withHist = { ...H, historyFrom: '2026-01-01' };
+    const auto2 = B.automaticByAccount([withHist, H2], [], year);
+    equal('con historyFrom entran los registrados antes con fecha desde ese dia (no los de antes, ni anulados)', ids(auto2, 'H').sort(), ['h1', 'h2', 'h3', 'h6']);
+    equal('la otra cuenta (no favorita) no recibe nada', ids(auto2, 'H2'), []);
+    equal('lo que no entro a ninguna cuenta', B.unassigned([withHist, H2], [], year), { incomes: 1, expenses: 0, totalIn: 500, totalOut: 0, first: '2025-12-20', last: '2025-12-20' });
+    equal('sin movimientos anteriores: lo que esta sin cuenta, con su primer y ultimo dia', B.unassigned([H, H2], [], year), { incomes: 3, expenses: 1, totalIn: 1240, totalOut: 120.5, first: '2025-12-20', last: '2026-12-10' });
+    equal('un movimiento no cuenta en dos cuentas aunque las dos tengan movimientos anteriores', (() => {
+        const m = B.automaticByAccount([withHist, { ...H2, historyFrom: '2025-01-01' }], [], year);
+        return [ids(m, 'H').sort(), ids(m, 'H2')];
+    })(), [['h1', 'h2', 'h3', 'h6'], ['h4']]);
+    equal('una fecha que no es AAAA-MM-DD no hace nada', ids(B.automaticByAccount([{ ...H, historyFrom: '01/01/2026' }], [], year), 'H'), ['h6']);
+    equal('el dia de la fecha se toma con el dia local (opts.dayKey)', ids(B.automaticByAccount([{ ...H, historyFrom: '2026-12-11' }], [], [pay('lx', '2026-12-01T00:00:00.000Z', 10, { date: '2026-12-11T03:00:00.000Z' })], { dayKey: () => '2026-12-10' }), 'H'), []);
+    const book = B.ledger(withHist, { accounts: [withHist, H2], favorites: [], txs: year, manual: [{ id: 'hm', accountId: 'H', type: 'deposito', direction: 'in', amount: 25, concept: 'Intereses del mes', reference: 'DEP-9', date: '2026-12-15T20:00:00.000Z', created_at: '2026-12-15T20:00:00.000Z' }] }, { dayKey: day, residentName: (id) => (id === 'r19' ? '19 - Vecina' : '') });
+    equal('el libro en orden de fecha, con su saldo', book.rows.map((r) => [r.id, r.in, r.out, r.balance]), [['h2', 0, 120.5, -120.5], ['h1', 350, 0, 229.5], ['h3', 390, 0, 619.5], ['h6', 400, 0, 1019.5], ['hm', 25, 0, 1044.5]]);
+    equal('boleta del pago, factura del gasto, recibo y detalle (el gasto con su proveedor)', book.rows.map((r) => [r.doc, r.receipt, r.detail, r.previous]), [
+        ['7600', 'EG0001', 'Gasto · Proveedor: JERICO', true], ['', '', 'Pago', true], ['28189876', 'ER0186', 'Pago · 19 - Vecina', true], ['B-77', '', 'Pago', false], ['DEP-9', '', 'Depósito: Intereses del mes', false]]);
+    equal('el libro empieza el dia de los movimientos anteriores (o el dia en que se abrio)', [B.startDay(withHist), B.startDay(H), B.startDay({ ...H, historyFrom: '2027-01-01' })], ['2026-01-01', '2026-12-15', '2026-12-15']);
+    equal('el saldo de inicio desde el saldo de hoy tambien cuenta los anteriores', B.openingFromToday(10000, withHist, { accounts: [withHist, H2], favorites: [], txs: year, manual: [] }), Math.round((10000 - 1019.5) * 100) / 100);
+    equal('balances acepta el dia local', B.balances([withHist, H2], [], year, [], { dayKey: day }).get('H'), 1019.5);
+}
+
 const sandbox = { self: {} };
 vm.createContext(sandbox);
 vm.runInContext(read('finanzas/sisdel-bancos.js'), sandbox);

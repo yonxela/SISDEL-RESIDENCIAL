@@ -1275,10 +1275,10 @@ yes('admin.html carga la pantalla de privilegios', /privilegios-ui\.js/.test(rea
         const rulesTxt = read('firestore.rules');
         yes('Bancos: el saldo de inicio se corrige con motivo, quien y cuando (bankOpeningOk) y la fecha de apertura sigue sin cambiarse',
             /function bankOpeningOk\(d\)/.test(rulesTxt) && /d\.get\('openingChangedBy', ''\) == request\.auth\.uid/.test(rulesTxt) && /nearNow\(d\.get\('openingChangedAt', ''\)\)/.test(rulesTxt)
-            && /\|\| bankOpeningOk\(request\.resource\.data\)\);/.test(rulesTxt) && !/'openedAt', 'openingBalance', 'openingReason'/.test(rulesTxt.slice(rulesTxt.indexOf('allow update: if pFinanzasBancosCuentas'), rulesTxt.indexOf('allow update: if pFinanzasBancosCuentas') + 600)));
+            && /\|\| bankOpeningOk\(request\.resource\.data\)\)/.test(rulesTxt) && !/'openedAt', 'openingBalance', 'openingReason'/.test(rulesTxt.slice(rulesTxt.indexOf('allow update: if pFinanzasBancosCuentas'), rulesTxt.indexOf('allow update: if pFinanzasBancosCuentas') + 600)));
         yes('Bancos: OIKOS trae el boton y la ventana del saldo de inicio (con el de hoy o el del dia que se abrio), el aviso en la tarjeta y el modulo guarda con setOpening',
-            /id="btn-bank-opening"/.test(oikos) && /id="modal-bank-opening"/.test(oikos) && /SisdelBancos\.openingFromToday\(amount, x\.account, x\.data\)/.test(oikos) && /Falta el saldo de inicio/.test(oikos)
-            && /api\.setOpening\(c\.x\.account\.id, \{ amount: c\.opening, reason \}\)/.test(oikos) && /async function setOpening\(id, data\)/.test(read('finanzas-bancos.js')) && /function openingFromToday\(todayBalance, account, data\)/.test(read('finanzas/sisdel-bancos.js')));
+            /id="btn-bank-opening"/.test(oikos) && /id="modal-bank-opening"/.test(oikos) && /SisdelBancos\.openingFromToday\(amount, x\.account, x\.data(, \{ dayKey: localDayKey \})?\)/.test(oikos) && /Falta el saldo de inicio/.test(oikos)
+            && /api\.setOpening\(c\.x\.account\.id, \{ amount: c\.opening, reason \}\)/.test(oikos) && /async function setOpening\(id, data\)/.test(read('finanzas-bancos.js')) && /function openingFromToday\(todayBalance, account, data(, opts)?\)/.test(read('finanzas/sisdel-bancos.js')));
     }
     yes('finanzas.html arranca los bancos solo con el privilegio de verlos', /<script src="finanzas-bancos\.js\?v=\w+"><\/script>/.test(fin) && /SISDEL\.can\('finanzas\.bancos_ver'\) && typeof SisdelFinanzasBancos !== 'undefined'/.test(fin));
     yes('los pagos y gastos no se copian al banco: se leen (ningun set de movimientos de OIKOS en bancos)', !/finanzas_movimientos/.test(read('finanzas-bancos.js')));
@@ -2378,6 +2378,26 @@ console.log('\nNingun pago ni gasto se pierde en silencio');
             && /corregido: \['Corregido solo', /.test(oikos) && /'El mismo pago se registró como ' \+ r\.fix\.tx\.ref/.test(oikos) && /\['Revisados o corregidos', k\.reviewed \+ \(k\.fixed \|\| 0\)/.test(oikos));
     }
     yes('el programa que revisa los recibos de todos los condominios solo lee y usa el mismo calculo', /R\.receiptControl\(txs, \{/.test(read('scripts/auditar-recibos.mjs')) && !/\.(set|update|delete|create)\(/.test(read('scripts/auditar-recibos.mjs')));
+}
+
+// Bancos: movimientos anteriores a la cuenta y boleta y factura en el libro (pedido del usuario el 2026-12-15 con Delco II)
+console.log('\nBancos: movimientos anteriores a la cuenta, boleta y factura');
+{
+    const oikos = read('finanzas/index.html');
+    const fin = read('finanzas.html');
+    const rules = read('firestore.rules');
+    const bridge = read('finanzas-bancos.js');
+    yes('el libro tiene Fecha, Recibo, Detalle, No. de boleta, Depositado, No. de factura, Gastado y Saldo (pantalla y salidas)',
+        /<th[^>]*>No\. de boleta<\/th><th[^>]*>Depositado<\/th><th[^>]*>No\. de factura<\/th><th[^>]*>Gastado<\/th>/.test(oikos)
+        && oikos.includes("headers: ['Fecha', 'Recibo', 'Detalle', 'No. de boleta', 'Depositado', 'No. de factura', 'Gastado', 'Saldo']"));
+    yes('el boton y la ventana de movimientos anteriores, con su motivo y lo que entraria', oikos.includes('id="btn-bank-history"') && oikos.includes('id="modal-bank-history"')
+        && oikos.includes('id="bank-hist-reason"') && /function bankHistoryPreview\(\)/.test(oikos) && /api\.setHistory\(account\.id, \{ from, reason \}\)/.test(oikos));
+    yes('la ventana tiene su X de cerrar arriba a la derecha', /id="modal-bank-history"[\s\S]{0,800}fa-times sisdel-x-lg/.test(oikos));
+    yes('el puente guarda la fecha con motivo, quien y cuando', /async function setHistory\(id, data\)/.test(bridge) && /historyChangedBy: who\.uid/.test(bridge) && /setHistory, addMovement/.test(bridge));
+    yes('las reglas piden el privilegio de cuentas, la fecha AAAA-MM-DD, el motivo, la hora y quien', /function bankHistoryOk\(d\)/.test(rules) && /'historyFrom', 'historyReason', 'historyChangedAt', 'historyChangedBy', 'historyChangedByName'\]\)\s*\n\s*\|\| bankHistoryOk\(request\.resource\.data\)/.test(rules));
+    yes('abrir una cuenta igual a otra pregunta antes (Delco II abrio dos con un segundo de diferencia)', /Ya hay una cuenta igual:/.test(oikos) && /if \(button\.disabled\) return;/.test(oikos));
+    yes('el saldo de inicio cuenta desde el dia en que empieza el libro', /SisdelBancos\.startDay\(account, \{ dayKey: localDayKey \}\)/.test(oikos) && /openingFromToday\(amount, x\.account, x\.data, \{ dayKey: localDayKey \}\)/.test(oikos));
+    yes('las versiones subieron juntas', /sisdel-bancos\.js\?v=20261215a/.test(oikos) && /finanzas-bancos\.js\?v=20261215a/.test(fin) && /finanzas-sync\.js\?v=20261215a/.test(fin) && /finanzas-bloqueo\.js\?v=20261215a/.test(fin));
 }
 
 console.log(`\nResultado: ${passed} correctas, ${failures.length} fallas`);

@@ -11,6 +11,13 @@
      Un pago o gasto anulado deja de contar solo. Las cuotas y cargos no son dinero: no van al banco.
    - La favorita: la primera cuenta que se abrio, hasta que el administrador la cambia (cada cambio vale desde su fecha;
      lo de antes se queda en la cuenta donde entro).
+   - Movimientos ANTERIORES a la cuenta (pedido del usuario el 2026-12-15 con Delco II, que abrio su cuenta en diciembre y
+     tenia todo el ano registrado): una cuenta con `historyFrom` ('AAAA-MM-DD') recibe tambien los pagos y gastos que se
+     registraron ANTES de abrirla y que no entraron a ninguna cuenta, si su fecha (`date`) es de ese dia o despues. Asi un
+     movimiento nunca cuenta en dos cuentas. Lo de despues sigue entrando solo a la favorita.
+   - Cada linea del libro dice su No. de documento (`doc`: la boleta de un pago o la factura de un gasto; la referencia de un
+     movimiento hecho a mano), su comprobante de OIKOS (`receipt`) y su detalle (`detail`: concepto y residente de un pago,
+     concepto y observaciones de un gasto).
    ═══════════════════════════════════════════════════════════════ */
 
 (function (root, factory) {
@@ -74,26 +81,70 @@
         return timeline.length ? timeline[timeline.length - 1].accountId : null;
     };
 
-    // Los pagos y gastos de OIKOS que le tocan a cada cuenta: Map(accountId -> [movimiento])
-    function automaticByAccount(accounts, favorites, txs) {
-        const opened = new Map(byOpening(accounts).map((a) => [a.id, iso(a.openedAt)]));
+    // Fecha de inicio de los movimientos anteriores de una cuenta ('' si no tiene)
+    const HISTORY_DAY = /^\d{4}-\d{2}-\d{2}$/;
+    const historyFromOf = (account) => (account && HISTORY_DAY.test(String(account.historyFrom || '')) ? String(account.historyFrom) : '');
+    // Un pago o gasto de OIKOS que es dinero: el saldo a favor inicial de una carga de saldos (openingCredit) y un ajuste de
+    // saldo que baja lo que debe un residente (saldoAjuste, "Actualizar saldo") no son dinero que entro: no van al banco
+    const isBankTx = (t) => !!t && !t.deleted && (t.type === 'income' || t.type === 'expense') && !!t.created_at
+        && t.openingCredit !== true && t.saldoAjuste !== true;
+    const dayOf = (opts) => (opts && typeof opts.dayKey === 'function' ? opts.dayKey : (v) => iso(v).slice(0, 10));
+
+    // Los pagos y gastos de OIKOS que le tocan a cada cuenta: Map(accountId -> [movimiento]).
+    // opts: { dayKey } (el dia local de la fecha de un movimiento; sin el, el dia del texto ISO)
+    function automaticByAccount(accounts, favorites, txs, opts) {
+        const sorted = byOpening(accounts);
+        const opened = new Map(sorted.map((a) => [a.id, iso(a.openedAt)]));
+        const history = sorted.filter((a) => historyFromOf(a));
         const timeline = favoriteTimeline(accounts, favorites);
+        const dayKey = dayOf(opts);
         const out = new Map();
         if (!timeline.length) return out;
+        const add = (id, t) => { if (!out.has(id)) out.set(id, []); out.get(id).push(t); };
         (txs || []).forEach((t) => {
-            // El saldo a favor inicial de una carga de saldos (openingCredit) y un ajuste de saldo que baja lo que debe un residente
-            // (saldoAjuste, "Actualizar saldo") no son dinero que entro: no van al banco
-            if (!t || t.deleted || (t.type !== 'income' && t.type !== 'expense') || !t.created_at || t.openingCredit === true || t.saldoAjuste === true) return;
+            if (!isBankTx(t)) return;
             const when = iso(t.created_at);
             let accountId = null;
             for (let i = 0; i < timeline.length && iso(timeline[i].from) <= when; i++) accountId = timeline[i].accountId;
-            // Solo lo que se registro despues de abrir la cuenta que lo recibe
-            if (!accountId || !opened.has(accountId) || when < opened.get(accountId)) return;
-            if (!out.has(accountId)) out.set(accountId, []);
-            out.get(accountId).push(t);
+            // Lo que se registro despues de abrir la cuenta que lo recibe
+            if (accountId && opened.has(accountId) && when >= opened.get(accountId)) { add(accountId, t); return; }
+            // Lo que se registro antes y no entro a ninguna cuenta: a la primera cuenta con movimientos anteriores que lo cubra
+            if (!history.length) return;
+            const day = dayKey(t.date || t.created_at);
+            const target = history.find((a) => when < opened.get(a.id) && day >= historyFromOf(a));
+            if (target) add(target.id, t);
         });
         return out;
     }
+
+    // Los pagos y gastos que no estan en ninguna cuenta (registrados antes de abrirlas, sin movimientos anteriores que los
+    // cubran): { incomes, expenses, totalIn, totalOut, first, last } (first y last: el primer y el ultimo dia)
+    function unassigned(accounts, favorites, txs, opts) {
+        const inside = new Set();
+        automaticByAccount(accounts, favorites, txs, opts).forEach((list) => list.forEach((t) => inside.add(t)));
+        const dayKey = dayOf(opts);
+        const res = { incomes: 0, expenses: 0, totalIn: 0, totalOut: 0, first: '', last: '' };
+        (txs || []).forEach((t) => {
+            if (!isBankTx(t) || inside.has(t)) return;
+            const day = dayKey(t.date || t.created_at);
+            if (t.type === 'income') { res.incomes += 1; res.totalIn += cents(t.amount); } else { res.expenses += 1; res.totalOut += cents(t.amount); }
+            if (!res.first || day < res.first) res.first = day;
+            if (!res.last || day > res.last) res.last = day;
+        });
+        res.totalIn = fromCents(res.totalIn);
+        res.totalOut = fromCents(res.totalOut);
+        return res;
+    }
+
+    // El dia desde el que cuenta el libro de una cuenta: el de sus movimientos anteriores, o el dia en que se abrio
+    function startDay(account, opts) {
+        const opened = dayOf(opts)(account && account.openedAt);
+        const from = historyFromOf(account);
+        return from && from < opened ? from : opened;
+    }
+
+    // Texto corto de las observaciones de un gasto (una linea, hasta 100 letras)
+    const noteLine = (v) => String(v || '').replace(/\s+/g, ' ').trim().slice(0, 100);
 
     // Libro de una cuenta: saldo de apertura y cada movimiento (automatico o a mano) con su saldo despues.
     // opts: { from, to } ('AAAA-MM-DD', opcionales: el saldo anterior al rango se acumula en "Saldo anterior"),
@@ -103,25 +154,32 @@
         const dayKey = typeof options.dayKey === 'function' ? options.dayKey : (v) => iso(v).slice(0, 10);
         const from = options.from || '';
         const to = options.to || '';
-        const auto = (data.automatic || automaticByAccount(data.accounts, data.favorites, data.txs)).get(account.id) || [];
+        const auto = (data.automatic || automaticByAccount(data.accounts, data.favorites, data.txs, { dayKey })).get(account.id) || [];
+        const openedAt = iso(account.openedAt);
         const entries = [];
         auto.forEach((t) => {
             const isIn = t.type === 'income';
             const who = isIn && typeof options.residentName === 'function' ? options.residentName(t.resiId) : '';
+            const concept = [t.concept || (isIn ? 'Pago' : 'Gasto'), who].filter(Boolean).join(' · ');
             entries.push({
                 source: 'oikos', id: t.id, date: t.date || t.created_at, created_at: t.created_at,
                 type: isIn ? 'pago' : 'gasto', typeLabel: isIn ? 'Pago registrado' : 'Gasto registrado',
-                concept: [t.concept || (isIn ? 'Pago' : 'Gasto'), who].filter(Boolean).join(' · '),
-                reference: t.receiptNum ? String(t.receiptNum) : '', in: isIn ? cents(t.amount) : 0, out: isIn ? 0 : cents(t.amount)
+                concept, detail: isIn ? concept : [concept, noteLine(t.notes)].filter(Boolean).join(' · '),
+                reference: t.receiptNum ? String(t.receiptNum) : '', receipt: t.receiptNum ? String(t.receiptNum) : '',
+                doc: String(t.docNum || '').trim(), previous: iso(t.created_at) < openedAt,
+                in: isIn ? cents(t.amount) : 0, out: isIn ? 0 : cents(t.amount)
             });
         });
         (data.manual || []).forEach((m) => {
             if (!m || m.deleted || m.accountId !== account.id) return;
             const amount = cents(m.amount);
             if (amount <= 0) return;
+            const label = movementTypeLabel(m.type);
+            const concept = m.concept || label;
             entries.push({
-                source: 'banco', id: m.id, date: m.date, created_at: m.created_at, type: m.type, typeLabel: movementTypeLabel(m.type),
-                concept: m.concept || movementTypeLabel(m.type), reference: m.reference || '', transferId: m.transferId || '',
+                source: 'banco', id: m.id, date: m.date, created_at: m.created_at, type: m.type, typeLabel: label,
+                concept, detail: concept === label ? label : label + ': ' + concept,
+                reference: m.reference || '', receipt: '', doc: String(m.reference || '').trim(), transferId: m.transferId || '', previous: false,
                 in: m.direction === 'in' ? amount : 0, out: m.direction === 'out' ? amount : 0
             });
         });
@@ -150,8 +208,8 @@
     }
 
     // Saldo de hoy de cada cuenta: Map(accountId -> saldo)
-    function balances(accounts, favorites, txs, manual) {
-        const automatic = automaticByAccount(accounts, favorites, txs);
+    function balances(accounts, favorites, txs, manual, opts) {
+        const automatic = automaticByAccount(accounts, favorites, txs, opts);
         const out = new Map();
         byOpening(accounts).forEach((a) => { out.set(a.id, ledger(a, { automatic, manual }).balance); });
         return out;
@@ -160,13 +218,14 @@
     // Saldo de inicio a partir del saldo que tiene HOY el banco (pedido del usuario el 2026-12-02): lo que entro y salio desde que
     // se abrio la cuenta (pagos y gastos automaticos y movimientos a mano) ya esta en el libro, asi que el de inicio es el de hoy
     // menos eso: inicio = hoy - (saldo actual del libro - inicio actual). En centavos, para no arrastrar errores de redondeo.
-    function openingFromToday(todayBalance, account, data) {
-        const book = ledger(account, data || {});
+    function openingFromToday(todayBalance, account, data, opts) {
+        const book = ledger(account, data || {}, opts && opts.dayKey ? { dayKey: opts.dayKey } : undefined);
         return fromCents(cents(todayBalance) - (cents(book.balance) - cents(account.openingBalance)));
     }
 
     return {
         ACCOUNT_TYPES, MOVEMENT_TYPES, accountTypeLabel, movementTypeLabel, directionOf,
-        byOpening, favoriteTimeline, favoriteAt, currentFavorite, automaticByAccount, ledger, balances, openingFromToday
+        byOpening, favoriteTimeline, favoriteAt, currentFavorite, automaticByAccount, ledger, balances, openingFromToday,
+        historyFromOf, unassigned, startDay
     };
 });

@@ -1181,6 +1181,15 @@ service cloud.firestore {
           && nearNow(d.get('openingChangedAt', '')) && finChanged().hasAny(['openingChangedAt'])
           && d.get('openingChangedBy', '') == request.auth.uid && shortText(d, 'openingChangedByName', 80);
       }
+      // Movimientos anteriores a la cuenta (2026-12-15): desde que dia ('AAAA-MM-DD', o '' para ninguno) recibe los pagos y
+      // gastos que se registraron antes de abrirla; con su motivo, quien y cuando (lo de antes queda en la bitacora)
+      function bankHistoryOk(d) {
+        return d.get('historyFrom', '') is string
+          && (d.get('historyFrom', '').size() == 0 || d.get('historyFrom', '').matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$'))
+          && d.get('historyReason', '') is string && d.get('historyReason', '').size() >= 3 && d.get('historyReason', '').size() <= 200
+          && nearNow(d.get('historyChangedAt', '')) && finChanged().hasAny(['historyChangedAt'])
+          && d.get('historyChangedBy', '') == request.auth.uid && shortText(d, 'historyChangedByName', 80);
+      }
       function bankAccountOk(d) {
         return d.id is string && d.bankName is string && d.bankName.size() > 0 && d.bankName.size() <= 80
           && d.accountNumber is string && d.accountNumber.size() <= 40 && shortText(d, 'accountName', 80)
@@ -1196,9 +1205,12 @@ service cloud.firestore {
           && nearNow(request.resource.data.openedAt) && request.resource.data.get('created_by', '') == request.auth.uid;
         allow update: if pFinanzasBancosCuentas(condoId) && bankAccountOk(request.resource.data)
           && finChanged().hasOnly(['bankName', 'accountName', 'accountNumber', 'accountType', 'accountTypeCustom', 'currency', 'active', 'notes', 'updated_at',
-                                   'openingBalance', 'openingReason', 'openingChangedAt', 'openingChangedBy', 'openingChangedByName'])
+                                   'openingBalance', 'openingReason', 'openingChangedAt', 'openingChangedBy', 'openingChangedByName',
+                                   'historyFrom', 'historyReason', 'historyChangedAt', 'historyChangedBy', 'historyChangedByName'])
           && (!finChanged().hasAny(['openingBalance', 'openingReason', 'openingChangedAt', 'openingChangedBy', 'openingChangedByName'])
-              || bankOpeningOk(request.resource.data));
+              || bankOpeningOk(request.resource.data))
+          && (!finChanged().hasAny(['historyFrom', 'historyReason', 'historyChangedAt', 'historyChangedBy', 'historyChangedByName'])
+              || bankHistoryOk(request.resource.data));
         allow delete: if false;
       }
       // Movimientos hechos a mano (depositos, retiros, transferencias, cheques, comisiones, intereses, ajustes). Los pagos y

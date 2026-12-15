@@ -87,6 +87,7 @@
         [/^(openBankAccountForm|saveBankAccount)\(/, ['bancos_cuentas']],
         // Saldo de inicio de una cuenta (2026-12-02): lo corrige quien abre y edita cuentas
         [/^(openBankOpening|saveBankOpening)\(/, ['bancos_cuentas']],
+        [/^(openBankHistory|saveBankHistory|bankHistoryPreview)\(/, ['bancos_cuentas']],
         [/^(openBankMovement|saveBankMovement|openBankTransfer|saveBankTransfer)\(/, ['bancos_movimientos']],
         [/^(openBankAnnul|saveBankAnnul)\(/, ['bancos_anular']],
         [/^(openBankFavorite|saveBankFavorite)\(/, ['bancos_cuentas']],
@@ -280,7 +281,7 @@
         [CONFIG_WRITE_KEYS, ['#btn-save-cfg']],
         [['config_general'], ['#rem-msg-save']],
         [['bancos_ver'], ['#dash-bank']],
-        [['bancos_cuentas'], ['#btn-bank-new', '#btn-bank-edit', '#btn-bank-favorite', '#btn-bank-opening', '#modal-bank-account', '#modal-bank-favorite', '#modal-bank-opening']],
+        [['bancos_cuentas'], ['#btn-bank-new', '#btn-bank-edit', '#btn-bank-favorite', '#btn-bank-opening', '#btn-bank-history', '#modal-bank-account', '#modal-bank-favorite', '#modal-bank-opening', '#modal-bank-history']],
         [['bancos_movimientos'], ['#btn-bank-move', '#btn-bank-transfer', '#modal-bank-move', '#modal-bank-transfer']],
         [['bancos_anular'], ['#bank-rows button[onclick^="openBankAnnul("]', '#modal-bank-annul']],
         [['reportes_exportar'], ['#view-banks button[onclick^="bankExport("]']]

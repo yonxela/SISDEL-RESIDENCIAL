@@ -30,7 +30,7 @@
          reportes de SISDEL (reportes-export.js, el mismo del panel Reportes) -->
     <script src="./sisdel-reportes.js?v=20261214a"></script>
     <!-- SISDEL: bancos (que le toca a cada cuenta, libro y saldos) -->
-    <script src="./sisdel-bancos.js?v=20261202a"></script>
+    <script src="./sisdel-bancos.js?v=20261215a"></script>
     <script src="./sisdel-presupuesto.js?v=20261130a"></script>
     <script src="../reportes-export.js?v=20261115a"></script>
     <!-- SISDEL: el QR del boton de panico de cada vecino (el mismo modulo de Reportes > QR de panico y de panico.html) -->
@@ -994,19 +994,20 @@
                             <div class="flex flex-wrap items-start justify-between gap-3">
                                 <div class="flex items-start gap-3">
                                     <button type="button" onclick="showBankList()" class="px-3 py-2 rounded-lg text-sm font-semibold bg-slate-100 dark:bg-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-600 border border-slate-200 dark:border-slate-600 transition"><i class="fas fa-arrow-left mr-1.5"></i>Volver a las cuentas</button>
-                                    <div><h3 id="bank-detail-title" class="text-lg font-bold dark:text-white"></h3><p id="bank-detail-sub" class="text-xs text-slate-500 dark:text-slate-400"></p><p id="bank-detail-opening" class="text-xs mt-1 text-slate-600 dark:text-slate-300"></p></div>
+                                    <div><h3 id="bank-detail-title" class="text-lg font-bold dark:text-white"></h3><p id="bank-detail-sub" class="text-xs text-slate-500 dark:text-slate-400"></p><p id="bank-detail-opening" class="text-xs mt-1 text-slate-600 dark:text-slate-300"></p><p id="bank-detail-history" class="hidden text-xs mt-1"></p></div>
                                 </div>
                                 <div class="text-right"><p class="text-xs uppercase font-semibold text-slate-500 dark:text-slate-400">Saldo actual</p><p id="bank-detail-balance" class="text-2xl font-black font-mono"></p></div>
                             </div>
                             <div class="flex flex-wrap gap-2">
                                 <button type="button" onclick="openBankMovement()" id="btn-bank-move" class="px-4 py-2 rounded-lg text-sm font-semibold bg-blue-600 hover:bg-blue-700 text-white transition"><i class="fas fa-plus mr-1.5"></i>Registrar movimiento</button>
                                 <button type="button" onclick="openBankOpening()" id="btn-bank-opening" class="px-4 py-2 rounded-lg text-sm font-semibold border border-emerald-300 dark:border-emerald-700 bg-emerald-50 dark:bg-emerald-900/30 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 transition"><i class="fas fa-flag-checkered mr-1.5"></i>Saldo de inicio</button>
+                                <button type="button" onclick="openBankHistory()" id="btn-bank-history" class="px-4 py-2 rounded-lg text-sm font-semibold border border-blue-300 dark:border-blue-700 bg-blue-50 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300 hover:bg-blue-100 dark:hover:bg-blue-900/50 transition"><i class="fas fa-history mr-1.5"></i>Movimientos anteriores</button>
                                 <button type="button" onclick="openBankAccountForm(bankCurrentId)" id="btn-bank-edit" class="px-4 py-2 rounded-lg text-sm font-semibold border border-slate-200 dark:border-slate-600 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 transition"><i class="fas fa-edit mr-1.5"></i>Editar cuenta</button>
                             </div>
                             <div class="flex flex-wrap items-end gap-3 border-t border-slate-100 dark:border-slate-700 pt-4">
                                 <div><label class="block text-[11px] font-semibold uppercase text-slate-500 dark:text-slate-400 mb-1">Desde</label><input type="date" id="bank-from" class="px-3 py-2 bg-slate-50 dark:bg-slate-700 dark:text-white border border-slate-200 dark:border-slate-600 rounded-lg outline-none text-sm"></div>
                                 <div><label class="block text-[11px] font-semibold uppercase text-slate-500 dark:text-slate-400 mb-1">Hasta</label><input type="date" id="bank-to" class="px-3 py-2 bg-slate-50 dark:bg-slate-700 dark:text-white border border-slate-200 dark:border-slate-600 rounded-lg outline-none text-sm"></div>
-                                <div class="relative flex-1 min-w-[12rem] max-w-xs"><i class="fas fa-search absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-sm"></i><input type="text" id="bank-search" autocomplete="off" oninput="renderBankDetail()" class="w-full pl-9 pr-3 py-2 bg-slate-50 dark:bg-slate-700 dark:text-white border border-slate-200 dark:border-slate-600 rounded-lg outline-none text-sm" placeholder="Buscar concepto o referencia..."></div>
+                                <div class="relative flex-1 min-w-[12rem] max-w-xs"><i class="fas fa-search absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-sm"></i><input type="text" id="bank-search" autocomplete="off" oninput="renderBankDetail()" class="w-full pl-9 pr-3 py-2 bg-slate-50 dark:bg-slate-700 dark:text-white border border-slate-200 dark:border-slate-600 rounded-lg outline-none text-sm" placeholder="Buscar detalle, boleta, factura o recibo..."></div>
                                 <button type="button" onclick="renderBankDetail()" class="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg font-semibold text-sm transition"><i class="fas fa-sync-alt mr-1.5"></i>Actualizar</button>
                                 <div class="ml-auto flex gap-2 flex-wrap">
                                     <button type="button" onclick="toggleBankChart()" class="px-4 py-2 bg-violet-600 hover:bg-violet-700 text-white rounded-lg font-semibold text-sm transition"><i class="fas fa-chart-bar mr-1.5"></i><span id="bank-chart-label">Ver gráfica</span></button>
@@ -1025,7 +1026,7 @@
                         <div class="bg-white dark:bg-slate-800 rounded-2xl shadow-sm border border-slate-100 dark:border-slate-700 overflow-hidden">
                             <div class="overflow-x-auto">
                                 <table class="w-full text-sm">
-                                    <thead class="bg-slate-50 dark:bg-slate-700/50 text-[11px] uppercase tracking-wider text-slate-600 dark:text-slate-300"><tr><th class="px-4 py-3 text-left">Fecha</th><th class="px-4 py-3 text-left">Tipo</th><th class="px-4 py-3 text-left">Concepto</th><th class="px-4 py-3 text-left">Referencia</th><th class="px-4 py-3 text-right">Ingresos</th><th class="px-4 py-3 text-right">Egresos</th><th class="px-4 py-3 text-right">Saldo</th><th class="px-2 py-3"></th></tr></thead>
+                                    <thead class="bg-slate-50 dark:bg-slate-700/50 text-[11px] uppercase tracking-wider text-slate-600 dark:text-slate-300"><tr><th class="px-3 py-3 text-left">Fecha</th><th class="px-3 py-3 text-left">Recibo</th><th class="px-3 py-3 text-left">Detalle</th><th class="px-3 py-3 text-left whitespace-nowrap">No. de boleta</th><th class="px-3 py-3 text-right">Depositado</th><th class="px-3 py-3 text-left whitespace-nowrap">No. de factura</th><th class="px-3 py-3 text-right">Gastado</th><th class="px-3 py-3 text-right">Saldo</th><th class="px-2 py-3"></th></tr></thead>
                                     <tbody id="bank-rows" class="divide-y divide-slate-200 dark:divide-slate-600 text-slate-700 dark:text-slate-200"></tbody>
                                 </table>
                             </div>
@@ -1768,6 +1769,20 @@
                 <div><label class="block text-xs font-bold uppercase text-slate-500 dark:text-slate-400 mb-1" for="bank-op-reason">Motivo</label><input id="bank-op-reason" required minlength="3" maxlength="200" class="w-full px-3 py-2 bg-slate-50 dark:bg-slate-700 dark:text-white border border-slate-200 dark:border-slate-600 rounded-lg outline-none text-sm focus:ring-2 focus:ring-blue-500" placeholder="Ej. Saldo del estado de cuenta del banco al 01/12/2026"></div>
                 <p class="text-xs text-slate-500 dark:text-slate-400">Desde aquí el saldo se sigue actualizando solo con los pagos y gastos que se registren. El saldo anterior, quién lo cambió y cuándo quedan guardados.</p>
                 <div class="flex justify-end gap-2 pt-2"><button type="button" onclick="closeModal('modal-bank-opening')" class="px-4 py-2 rounded-lg text-sm bg-slate-100 dark:bg-slate-700 text-slate-700 dark:text-white">Cancelar</button><button type="submit" id="bank-op-save" class="px-4 py-2 rounded-lg text-sm font-semibold bg-emerald-600 hover:bg-emerald-700 text-white">Guardar saldo de inicio</button></div>
+            </form>
+        </div>
+    </div>
+    <!-- SISDEL (2026-12-15): movimientos anteriores a la cuenta. Desde que dia recibe los pagos y gastos registrados antes de abrirla -->
+    <div id="modal-bank-history" class="fixed inset-0 z-50 flex items-center justify-center glass-overlay hidden-section opacity-0">
+        <div class="bg-white dark:bg-slate-800 rounded-2xl shadow-xl w-full max-w-lg p-8 max-h-[90vh] overflow-y-auto border-t-4 border-blue-500">
+            <div class="flex items-start mb-4"><h3 class="text-xl font-bold dark:text-white"><i class="fas fa-history text-blue-500 mr-2"></i>Movimientos anteriores a la cuenta</h3><button type="button" onclick="closeModal('modal-bank-history')" class="ml-auto -mr-2 -mt-1 shrink-0 text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 p-2 rounded-lg transition" title="Cerrar" aria-label="Cerrar"><i class="fas fa-times sisdel-x-lg"></i></button></div>
+            <form onsubmit="saveBankHistory(event)" class="space-y-3">
+                <div id="bank-hist-info" class="text-sm text-slate-600 dark:text-slate-300 space-y-1"></div>
+                <div><label class="block text-xs font-bold uppercase text-slate-500 dark:text-slate-400 mb-1" for="bank-hist-from">Incluir los pagos y gastos con fecha desde</label><input id="bank-hist-from" type="date" required oninput="bankHistoryPreview()" class="w-full px-3 py-2 bg-slate-50 dark:bg-slate-700 dark:text-white border border-slate-200 dark:border-slate-600 rounded-lg outline-none text-sm focus:ring-2 focus:ring-blue-500"></div>
+                <div id="bank-hist-preview" class="hidden text-sm p-3 rounded-lg border border-blue-200 bg-blue-50 text-blue-900 dark:border-blue-700/50 dark:bg-blue-900/20 dark:text-blue-200 space-y-1"></div>
+                <div><label class="block text-xs font-bold uppercase text-slate-500 dark:text-slate-400 mb-1" for="bank-hist-reason">Motivo</label><input id="bank-hist-reason" required minlength="3" maxlength="200" class="w-full px-3 py-2 bg-slate-50 dark:bg-slate-700 dark:text-white border border-slate-200 dark:border-slate-600 rounded-lg outline-none text-sm focus:ring-2 focus:ring-blue-500" placeholder="Ej. Pagos y gastos del año registrados antes de abrir la cuenta"></div>
+                <p class="text-xs text-slate-500 dark:text-slate-400">Solo entran los pagos y gastos que no están en otra cuenta; un pago o gasto anulado deja de contar solo. Los que se registren desde hoy siguen entrando solos a la cuenta favorita. El cambio, quién lo hizo y cuándo quedan guardados.</p>
+                <div class="flex justify-end gap-2 pt-2 flex-wrap"><button type="button" id="bank-hist-remove" onclick="saveBankHistory(event, true)" class="hidden mr-auto px-4 py-2 rounded-lg text-sm font-semibold border border-rose-300 text-rose-700 dark:border-rose-700 dark:text-rose-300 hover:bg-rose-50 dark:hover:bg-rose-900/30">Ya no incluirlos</button><button type="button" onclick="closeModal('modal-bank-history')" class="px-4 py-2 rounded-lg text-sm bg-slate-100 dark:bg-slate-700 text-slate-700 dark:text-white">Cancelar</button><button type="submit" id="bank-hist-save" class="px-4 py-2 rounded-lg text-sm font-semibold bg-blue-600 hover:bg-blue-700 text-white">Incluir en esta cuenta</button></div>
             </form>
         </div>
     </div>
@@ -5711,8 +5726,10 @@
                 cards.innerHTML = d.ready ? '<div class="md:col-span-2 xl:col-span-3 text-center py-12 text-slate-500 dark:text-slate-400"><i class="fas fa-university text-4xl opacity-40 mb-3 block"></i>Todavía no hay cuentas. La primera que abra será la favorita: desde ese momento los pagos y gastos que se registren entran solos a ella.</div>' : '';
                 return;
             }
-            const balances = SisdelBancos.balances(d.accounts, d.favorites, d.txs, d.manual);
+            const balances = SisdelBancos.balances(d.accounts, d.favorites, d.txs, d.manual, { dayKey: localDayKey });
             const favorite = SisdelBancos.currentFavorite(d.accounts, d.favorites);
+            // SISDEL: pagos y gastos registrados antes de abrir las cuentas que no estan en ninguna (2026-12-15)
+            const loose = SisdelBancos.unassigned(d.accounts, d.favorites, d.txs, { dayKey: localDayKey });
             const byCurrency = new Map();
             d.accounts.forEach(a => { if (a.active === false) return; byCurrency.set(a.currency, (byCurrency.get(a.currency) || 0) + (balances.get(a.id) || 0)); });
             totalEl.innerHTML = `<div class="bg-white dark:bg-slate-800 rounded-2xl shadow-sm border border-slate-100 dark:border-slate-700 p-5 flex flex-wrap items-center justify-between gap-3"><p class="text-sm font-semibold uppercase text-slate-500 dark:text-slate-400">Saldo total en bancos (cuentas activas)</p><p class="text-2xl font-black font-mono text-slate-900 dark:text-white">${[...byCurrency.entries()].map(([c, v]) => bankEsc(bankMoney(v, c))).join(' · ') || '—'}</p></div>`;
@@ -5724,6 +5741,8 @@
                     <p class="text-xs text-slate-500 dark:text-slate-400 mt-2">${bankEsc(SisdelBancos.accountTypeLabel(a.accountType, a.accountTypeCustom))} · ${bankEsc(a.currency)}</p>
                     <p class="text-2xl font-black font-mono mt-3 ${bal < 0 ? 'text-rose-600 dark:text-rose-400' : 'text-emerald-600 dark:text-emerald-400'}">${bankEsc(bankMoney(bal, a.currency))}</p>
                     ${!a.openingChangedAt && !(Math.abs(parseFloat(a.openingBalance) || 0) > 0.004) ? '<p class="bank-no-opening text-xs font-semibold text-amber-600 dark:text-amber-400 mt-2"><i class="fas fa-flag-checkered mr-1"></i>Falta el saldo de inicio</p>' : ''}
+                    ${SisdelBancos.historyFromOf(a) ? `<p class="bank-history-on text-xs text-slate-600 dark:text-slate-300 mt-2"><i class="fas fa-history mr-1"></i>Incluye los pagos y gastos desde el ${bankEsc(bankDayLabel(SisdelBancos.historyFromOf(a)))}</p>` : ''}
+                    ${fav && (loose.incomes + loose.expenses) ? `<p class="bank-loose text-xs font-semibold text-amber-600 dark:text-amber-400 mt-2"><i class="fas fa-history mr-1"></i>${(loose.incomes + loose.expenses).toLocaleString('es-GT')} pagos y gastos registrados antes de abrir la cuenta no están en ningún banco</p>` : ''}
                     <p class="text-xs font-semibold text-blue-600 dark:text-blue-400 mt-2">Ver movimientos, ingresos y egresos &rsaquo;</p>
                 </button>`;
             }).join('');
@@ -5748,7 +5767,7 @@
             const to = document.getElementById('bank-to').value || '';
             const book = SisdelBancos.ledger(account, { accounts: d.accounts, favorites: d.favorites, txs: d.txs, manual: d.manual }, { from, to, dayKey: localDayKey, residentName: bankResidentName });
             const text = (document.getElementById('bank-search')?.value || '').trim();
-            const rows = text ? SisdelBusqueda.filter(book.rows, text, r => [r.concept, r.reference, r.typeLabel]) : book.rows;
+            const rows = text ? SisdelBusqueda.filter(book.rows, text, r => [r.detail || r.concept, r.doc, r.receipt, r.typeLabel]) : book.rows;
             return { d, account, book, rows, from, to, favorite: SisdelBancos.currentFavorite(d.accounts, d.favorites) === account.id };
         }
         function renderBankDetail() {
@@ -5760,25 +5779,28 @@
             document.getElementById('bank-detail-sub').textContent = [account.accountName, account.accountNumber ? 'Cuenta ' + account.accountNumber : '', SisdelBancos.accountTypeLabel(account.accountType, account.accountTypeCustom), cur, 'abierta el ' + new Date(account.openedAt).toLocaleDateString('es-GT')].filter(Boolean).join(' · ');
             // SISDEL: el saldo de inicio y, si se corrigio, cuando, quien y por que (todo con textContent)
             const opEl = document.getElementById('bank-detail-opening');
-            if (opEl) opEl.textContent = 'Saldo de inicio: ' + bankMoney(account.openingBalance, cur) + ' al ' + new Date(account.openedAt).toLocaleDateString('es-GT')
+            if (opEl) opEl.textContent = 'Saldo de inicio: ' + bankMoney(account.openingBalance, cur) + ' al ' + bankDayLabel(SisdelBancos.startDay(account, { dayKey: localDayKey }))
                 + (account.openingChangedAt ? ' · corregido el ' + new Date(account.openingChangedAt).toLocaleDateString('es-GT') + (account.openingChangedByName ? ' por ' + account.openingChangedByName : '') + (account.openingReason ? ': «' + account.openingReason + '»' : '') : '');
+            paintBankHistoryNote(now);
             const balEl = document.getElementById('bank-detail-balance');
             balEl.textContent = bankMoney(book.balance, cur);
             balEl.className = 'text-2xl font-black font-mono ' + (book.balance < 0 ? 'text-rose-600 dark:text-rose-400' : 'text-emerald-600 dark:text-emerald-400');
             const box = (label, value, cls) => `<div class="p-3 rounded-xl border border-slate-200 dark:border-slate-600 bg-slate-50 dark:bg-slate-700/40"><p class="text-[11px] font-semibold uppercase text-slate-500 dark:text-slate-400">${label}</p><p class="text-lg font-bold font-mono ${cls}">${bankEsc(bankMoney(value, cur))}</p></div>`;
-            document.getElementById('bank-summary').innerHTML = box('Saldo anterior', book.previous, 'text-slate-800 dark:text-white') + box('Ingresos', book.totalIn, 'text-emerald-600 dark:text-emerald-400') + box('Egresos', book.totalOut, 'text-rose-600 dark:text-rose-400') + box('Saldo al cierre', book.closing, 'text-indigo-600 dark:text-indigo-300');
+            document.getElementById('bank-summary').innerHTML = box('Saldo anterior', book.previous, 'text-slate-800 dark:text-white') + box('Total depositado', book.totalIn, 'text-emerald-600 dark:text-emerald-400') + box('Total gastado', book.totalOut, 'text-rose-600 dark:text-rose-400') + box('Saldo al cierre', book.closing, 'text-indigo-600 dark:text-indigo-300');
             const canAnnul = !!sisdelBanks();
             const tbody = document.getElementById('bank-rows');
             if (!rows.length) {
-                tbody.innerHTML = `<tr><td colspan="8" class="px-4 py-10 text-center text-slate-500 dark:text-slate-400">${(document.getElementById('bank-search')?.value || '').trim() ? 'Ningún movimiento coincide con la búsqueda.' : 'No hay movimientos en este período. Los pagos y gastos que se registren después de abrir la cuenta aparecerán aquí si es la favorita.'}</td></tr>`;
+                tbody.innerHTML = `<tr><td colspan="9" class="px-4 py-10 text-center text-slate-500 dark:text-slate-400">${(document.getElementById('bank-search')?.value || '').trim() ? 'Ningún movimiento coincide con la búsqueda.' : 'No hay movimientos en este período. Los pagos y gastos que se registren después de abrir la cuenta aparecerán aquí si es la favorita.'}</td></tr>`;
             } else {
+                // SISDEL (2026-12-15): Fecha, Recibo, Detalle, No. de boleta y Depositado, No. de factura y Gastado, Saldo
                 tbody.innerHTML = rows.map(r => {
                     const auto = r.source === 'oikos';
-                    const tag = auto ? `<span class="text-[10px] font-bold uppercase px-1.5 py-0.5 rounded ${r.in ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300' : 'bg-rose-100 text-rose-700 dark:bg-rose-900/40 dark:text-rose-300'}">Automático</span> ` : '';
+                    const tag = auto ? '' : `<span class="text-[10px] font-bold uppercase px-1.5 py-0.5 rounded bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300">${bankEsc(r.typeLabel)}</span> `;
                     const action = auto
                         ? `<button type="button" onclick="openTxDetail(this.dataset.id)" data-id="${bankEsc(r.id)}" class="text-slate-400 hover:text-blue-600 px-1" title="Ver el detalle del movimiento"><i class="fas fa-eye"></i></button>`
                         : (canAnnul ? `<button type="button" onclick="openBankAnnul(this.dataset.id)" data-id="${bankEsc(r.id)}" class="text-slate-400 hover:text-rose-600 px-1" title="Anular"><i class="fas fa-ban"></i></button>` : '');
-                    return `<tr class="hover:bg-slate-50 dark:hover:bg-slate-700/30"><td class="px-4 py-2.5 whitespace-nowrap">${bankEsc(new Date(r.date).toLocaleDateString('es-GT'))}</td><td class="px-4 py-2.5 whitespace-nowrap">${tag}${bankEsc(r.typeLabel)}</td><td class="px-4 py-2.5">${bankEsc(r.concept)}</td><td class="px-4 py-2.5 font-mono text-xs">${bankEsc(r.reference || '')}</td><td class="px-4 py-2.5 text-right font-mono text-emerald-600 dark:text-emerald-400">${r.in ? bankEsc(bankMoney(r.in, cur)) : ''}</td><td class="px-4 py-2.5 text-right font-mono text-rose-600 dark:text-rose-400">${r.out ? bankEsc(bankMoney(r.out, cur)) : ''}</td><td class="px-4 py-2.5 text-right font-mono font-semibold ${r.balance < 0 ? 'text-rose-600 dark:text-rose-400' : ''}">${bankEsc(bankMoney(r.balance, cur))}</td><td class="px-2 py-2.5 text-center">${action}</td></tr>`;
+                    const detail = auto ? (r.detail || r.concept) : (r.concept || r.typeLabel);
+                    return `<tr class="hover:bg-slate-50 dark:hover:bg-slate-700/30"><td class="px-3 py-2.5 whitespace-nowrap">${bankEsc(new Date(r.date).toLocaleDateString('es-GT'))}</td><td class="px-3 py-2.5 whitespace-nowrap font-mono text-xs text-slate-500 dark:text-slate-400">${bankEsc(r.receipt || '')}</td><td class="px-3 py-2.5 min-w-[14rem]">${tag}${bankEsc(detail)}</td><td class="bank-doc-in px-3 py-2.5 font-mono text-xs whitespace-nowrap">${r.in ? bankEsc(r.doc || '') : ''}</td><td class="px-3 py-2.5 text-right font-mono whitespace-nowrap text-emerald-600 dark:text-emerald-400">${r.in ? bankEsc(bankMoney(r.in, cur)) : ''}</td><td class="bank-doc-out px-3 py-2.5 font-mono text-xs whitespace-nowrap">${r.out ? bankEsc(r.doc || '') : ''}</td><td class="px-3 py-2.5 text-right font-mono whitespace-nowrap text-rose-600 dark:text-rose-400">${r.out ? bankEsc(bankMoney(r.out, cur)) : ''}</td><td class="px-3 py-2.5 text-right font-mono whitespace-nowrap font-semibold ${r.balance < 0 ? 'text-rose-600 dark:text-rose-400' : ''}">${bankEsc(bankMoney(r.balance, cur))}</td><td class="px-2 py-2.5 text-center">${action}</td></tr>`;
                 }).join('');
             }
             if (bankChartVisible) paintBankChart(now);
@@ -5817,10 +5839,11 @@
             return {
                 title: 'Banco: ' + [account.bankName, account.accountNumber].filter(Boolean).join(' ') ,
                 summary: [now.from && now.to ? now.from + ' → ' + now.to : '', 'saldo anterior ' + bankMoney(book.previous, cur), 'saldo al cierre ' + bankMoney(book.closing, cur)].filter(Boolean).join(' · '),
-                headers: ['Fecha', 'Tipo', 'Concepto', 'Referencia', 'Ingresos', 'Egresos', 'Saldo'],
-                rows: rows.map(r => [new Date(r.date).toLocaleDateString('es-GT'), (r.source === 'oikos' ? 'Automático · ' : '') + r.typeLabel, bankEsc(r.concept), bankEsc(r.reference || ''), r.in ? bankMoney(r.in, cur) : '', r.out ? bankMoney(r.out, cur) : '', bankMoney(r.balance, cur)]),
-                totals: ['TOTAL', '', '', '', bankMoney(book.totalIn, cur), bankMoney(book.totalOut, cur), bankMoney(book.closing, cur)],
-                numericCols: [4, 5, 6]
+                // SISDEL (2026-12-15): con la boleta de cada deposito y la factura de cada gasto
+                headers: ['Fecha', 'Recibo', 'Detalle', 'No. de boleta', 'Depositado', 'No. de factura', 'Gastado', 'Saldo'],
+                rows: rows.map(r => [new Date(r.date).toLocaleDateString('es-GT'), bankEsc(r.receipt || ''), bankEsc(r.source === 'oikos' ? (r.detail || r.concept) : (r.detail || r.typeLabel)), r.in ? bankEsc(r.doc || '') : '', r.in ? bankMoney(r.in, cur) : '', r.out ? bankEsc(r.doc || '') : '', r.out ? bankMoney(r.out, cur) : '', bankMoney(r.balance, cur)]),
+                totals: ['TOTAL', '', '', '', bankMoney(book.totalIn, cur), '', bankMoney(book.totalOut, cur), bankMoney(book.closing, cur)],
+                numericCols: [4, 6, 7]
             };
         }
         function bankExport(kind) {
@@ -5845,7 +5868,7 @@
             // Suscrito siempre que haya bancos: al abrir OIKOS las cuentas todavia no llegaron y la tarjeta aparece cuando llegan
             if (d.api) ensureBankSubscription();
             if (!d.api || !d.accounts.length) { el.classList.add('hidden'); el.innerHTML = ''; return; }
-            const balances = SisdelBancos.balances(d.accounts, d.favorites, d.txs, d.manual);
+            const balances = SisdelBancos.balances(d.accounts, d.favorites, d.txs, d.manual, { dayKey: localDayKey });
             const favorite = d.accounts.find(a => a.id === SisdelBancos.currentFavorite(d.accounts, d.favorites));
             const byCurrency = new Map();
             d.accounts.forEach(a => { if (a.active === false) return; byCurrency.set(a.currency, (byCurrency.get(a.currency) || 0) + (balances.get(a.id) || 0)); });
@@ -5892,7 +5915,14 @@
                 accountTypeCustom: document.getElementById('bank-acc-custom').value, currency: document.getElementById('bank-acc-currency').value,
                 notes: document.getElementById('bank-acc-notes').value
             };
+            // SISDEL (2026-12-15): Delco II abrio dos cuentas iguales con un segundo de diferencia. Una cuenta repetida se pregunta.
+            if (!id) {
+                const fold = (v) => String(v || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]/gi, '').toLowerCase();
+                const twin = bankData().accounts.find(a => a.active !== false && fold(a.bankName) === fold(data.bankName) && fold(a.accountNumber) === fold(data.accountNumber) && fold(a.accountName) === fold(data.accountName));
+                if (twin && !confirm('Ya hay una cuenta igual: ' + [twin.bankName, twin.accountName, twin.accountNumber].filter(Boolean).join(' · ') + ', abierta el ' + new Date(twin.openedAt).toLocaleDateString('es-GT') + '.\n¿Abrir otra cuenta igual?')) return;
+            }
             const button = document.getElementById('bank-acc-save');
+            if (button.disabled) return;
             button.disabled = true;
             try {
                 if (id) await api.updateAccount(id, { ...data, active: document.getElementById('bank-acc-active').checked });
@@ -5918,22 +5948,22 @@
             const account = d.accounts.find(a => a.id === bankCurrentId);
             if (!account) return null;
             const data = { accounts: d.accounts, favorites: d.favorites, txs: d.txs, manual: d.manual };
-            return { d, account, data, book: SisdelBancos.ledger(account, data) };
+            return { d, account, data, book: SisdelBancos.ledger(account, data, { dayKey: localDayKey }) };
         }
         function openBankOpening() {
             const x = bankOpeningData();
             if (!x) return;
             const { account, book } = x;
             const cur = account.currency;
-            const opened = new Date(account.openedAt).toLocaleDateString('es-GT');
+            const opened = bankDayLabel(SisdelBancos.startDay(account, { dayKey: localDayKey }));
             let inSum = 0, outSum = 0;
             book.rows.forEach(r => { inSum += Math.round(r.in * 100); outSum += Math.round(r.out * 100); });
             const line = (html) => '<p>' + html + '</p>';
             document.getElementById('bank-op-info').innerHTML = line('<b>' + bankEsc([account.bankName, account.accountNumber].filter(Boolean).join(' · ')) + '</b>')
-                + line('Abierta en el sistema el <b>' + bankEsc(opened) + '</b>. Saldo de inicio de ahora: <b class="font-mono">' + bankEsc(bankMoney(account.openingBalance, cur)) + '</b>.')
+                + line((SisdelBancos.historyFromOf(account) ? 'Su libro empieza el <b>' + bankEsc(opened) + '</b> (incluye los pagos y gastos desde ese día)' : 'Abierta en el sistema el <b>' + bankEsc(opened) + '</b>') + '. Saldo de inicio de ahora: <b class="font-mono">' + bankEsc(bankMoney(account.openingBalance, cur)) + '</b>.')
                 + line('Desde entonces entró <b class="font-mono text-emerald-600 dark:text-emerald-400">' + bankEsc(bankMoney(inSum / 100, cur)) + '</b> y salió <b class="font-mono text-rose-600 dark:text-rose-400">' + bankEsc(bankMoney(outSum / 100, cur)) + '</b> (pagos, gastos y movimientos registrados). Saldo de hoy en el sistema: <b class="font-mono">' + bankEsc(bankMoney(book.balance, cur)) + '</b>.')
                 + (account.openingChangedAt ? '<p class="text-xs text-slate-500 dark:text-slate-400">Último cambio: ' + bankEsc(new Date(account.openingChangedAt).toLocaleDateString('es-GT')) + (account.openingChangedByName ? ' por ' + bankEsc(account.openingChangedByName) : '') + (account.openingReason ? ': «' + bankEsc(account.openingReason) + '»' : '') + '</p>' : '');
-            document.getElementById('bank-op-opening-label').textContent = 'El que tenía el banco el ' + opened + ' (cuando se abrió la cuenta)';
+            document.getElementById('bank-op-opening-label').textContent = 'El que tenía el banco el ' + opened + (SisdelBancos.historyFromOf(account) ? ' (donde empieza su libro)' : ' (cuando se abrió la cuenta)');
             document.getElementById('bank-op-mode-today').checked = true;
             document.getElementById('bank-op-amount').value = '';
             document.getElementById('bank-op-reason').value = '';
@@ -5950,14 +5980,14 @@
             const amount = Math.round(value * 100) / 100;
             const mode = document.getElementById('bank-op-mode-opening').checked ? 'opening' : 'today';
             const moved = Math.round(x.book.balance * 100) - Math.round((parseFloat(x.account.openingBalance) || 0) * 100);
-            const opening = mode === 'today' ? SisdelBancos.openingFromToday(amount, x.account, x.data) : amount;
+            const opening = mode === 'today' ? SisdelBancos.openingFromToday(amount, x.account, x.data, { dayKey: localDayKey }) : amount;
             const today = mode === 'today' ? amount : (Math.round(amount * 100) + moved) / 100;
             return { x, mode, opening, today };
         }
         function bankOpeningPreview() {
             const x = bankOpeningData();
             const mode = document.getElementById('bank-op-mode-opening').checked ? 'opening' : 'today';
-            document.getElementById('bank-op-amount-label').textContent = mode === 'today' ? 'Saldo de hoy en el banco' : 'Saldo que tenía el banco el ' + (x ? new Date(x.account.openedAt).toLocaleDateString('es-GT') : '');
+            document.getElementById('bank-op-amount-label').textContent = mode === 'today' ? 'Saldo de hoy en el banco' : 'Saldo que tenía el banco el ' + (x ? bankDayLabel(SisdelBancos.startDay(x.account, { dayKey: localDayKey })) : '');
             const box = document.getElementById('bank-op-preview');
             const c = bankOpeningComputed();
             if (!c) { box.classList.add('hidden'); box.textContent = ''; return; }
@@ -5985,6 +6015,117 @@
                 alert(bankErrorText(error));
             } finally {
                 button.disabled = false;
+            }
+        }
+        // ── SISDEL: movimientos anteriores a la cuenta (pedido del usuario el 2026-12-15 con Delco II) ──
+        // Una cuenta abierta despues de registrar pagos y gastos no los tenia: entraban solos solo los de despues. Aqui se elige
+        // desde que fecha recibe tambien los que se registraron antes (los que no estan en ninguna otra cuenta).
+        function bankDayLabel(day) {
+            const [y, m, d] = String(day || '').split('-').map(Number);
+            return y ? new Date(y, (m || 1) - 1, d || 1).toLocaleDateString('es-GT') : '';
+        }
+        function bankLooseText(loose, cur) {
+            const parts = [];
+            if (loose.incomes) parts.push(loose.incomes.toLocaleString('es-GT') + (loose.incomes === 1 ? ' pago' : ' pagos') + ' por ' + bankMoney(loose.totalIn, cur));
+            if (loose.expenses) parts.push(loose.expenses.toLocaleString('es-GT') + (loose.expenses === 1 ? ' gasto' : ' gastos') + ' por ' + bankMoney(loose.totalOut, cur));
+            return parts.join(' y ') + (loose.first ? ', con fecha del ' + bankDayLabel(loose.first) + ' al ' + bankDayLabel(loose.last) : '');
+        }
+        function paintBankHistoryNote(now) {
+            const el = document.getElementById('bank-detail-history');
+            if (!el || !now) return;
+            const { d, account } = now;
+            const from = SisdelBancos.historyFromOf(account);
+            const loose = SisdelBancos.unassigned(d.accounts, d.favorites, d.txs, { dayKey: localDayKey });
+            let text = '';
+            if (from) text = 'Incluye los pagos y gastos registrados antes de abrir la cuenta, con fecha desde el ' + bankDayLabel(from)
+                + (account.historyChangedAt ? ' (lo dispuso ' + (account.historyChangedByName || 'la administración') + ' el ' + new Date(account.historyChangedAt).toLocaleDateString('es-GT') + (account.historyReason ? ': «' + account.historyReason + '»' : '') + ')' : '') + '.';
+            if (loose.incomes + loose.expenses) text += (text ? ' ' : '') + 'No están en ningún banco ' + bankLooseText(loose, account.currency) + ' (registrados antes de abrir la cuenta): use «Movimientos anteriores» para incluirlos.';
+            el.textContent = text;
+            el.classList.toggle('hidden', !text);
+            el.className = (text ? '' : 'hidden ') + 'text-xs mt-1 ' + (loose.incomes + loose.expenses ? 'font-semibold text-amber-600 dark:text-amber-400' : 'text-slate-600 dark:text-slate-300');
+        }
+        // Lo que tendria la cuenta abierta con otra fecha de inicio (sin guardar nada)
+        function bankHistorySim(from) {
+            const d = bankData();
+            const account = d.accounts.find(a => a.id === bankCurrentId);
+            if (!account) return null;
+            const sim = { ...account, historyFrom: from || '' };
+            const accounts = d.accounts.map(a => a.id === account.id ? sim : a);
+            const data = { accounts, favorites: d.favorites, txs: d.txs, manual: d.manual };
+            const book = SisdelBancos.ledger(sim, data, { dayKey: localDayKey });
+            const now = SisdelBancos.ledger(account, { accounts: d.accounts, favorites: d.favorites, txs: d.txs, manual: d.manual }, { dayKey: localDayKey });
+            const prev = { incomes: 0, expenses: 0, totalIn: 0, totalOut: 0, first: '', last: '' };
+            book.rows.forEach(r => {
+                if (!r.previous) return;
+                if (r.in) { prev.incomes += 1; prev.totalIn += Math.round(r.in * 100); } else { prev.expenses += 1; prev.totalOut += Math.round(r.out * 100); }
+                if (!prev.first || r.day < prev.first) prev.first = r.day;
+                if (!prev.last || r.day > prev.last) prev.last = r.day;
+            });
+            prev.totalIn /= 100; prev.totalOut /= 100;
+            return { d, account, book, now, prev, loose: SisdelBancos.unassigned(accounts, d.favorites, d.txs, { dayKey: localDayKey }) };
+        }
+        function openBankHistory() {
+            const d = bankData();
+            const account = d.accounts.find(a => a.id === bankCurrentId);
+            if (!account) return;
+            const cur = account.currency;
+            const from = SisdelBancos.historyFromOf(account);
+            const loose = SisdelBancos.unassigned(d.accounts, d.favorites, d.txs, { dayKey: localDayKey });
+            const line = (html) => '<p>' + html + '</p>';
+            document.getElementById('bank-hist-info').innerHTML = line('<b>' + bankEsc([account.bankName, account.accountName, account.accountNumber].filter(Boolean).join(' · ')) + '</b>')
+                + line('Abierta en el sistema el <b>' + bankEsc(new Date(account.openedAt).toLocaleDateString('es-GT')) + '</b>. Los pagos y gastos entran solos a la cuenta favorita desde que se registran; los que se registraron antes de abrir la cuenta no están en ningún banco.')
+                + line(loose.incomes + loose.expenses ? 'Sin cuenta ahora: <b>' + bankEsc(bankLooseText(loose, cur)) + '</b>.' : 'Ahora no hay pagos ni gastos sin cuenta.')
+                + line(from ? 'Esta cuenta ya incluye los de fecha desde el <b>' + bankEsc(bankDayLabel(from)) + '</b>' + (account.historyReason ? ' («' + bankEsc(account.historyReason) + '»)' : '') + '.' : 'Esta cuenta todavía no incluye movimientos anteriores.');
+            document.getElementById('bank-hist-from').value = from || (loose.first ? loose.first.slice(0, 4) + '-01-01' : localDayKey(new Date(account.openedAt)));
+            document.getElementById('bank-hist-from').max = localDayKey(new Date());
+            document.getElementById('bank-hist-reason').value = '';
+            document.getElementById('bank-hist-remove').classList.toggle('hidden', !from);
+            bankHistoryPreview();
+            openModal('modal-bank-history');
+        }
+        function bankHistoryPreview() {
+            const box = document.getElementById('bank-hist-preview');
+            const from = document.getElementById('bank-hist-from').value;
+            const x = /^\d{4}-\d{2}-\d{2}$/.test(from) ? bankHistorySim(from) : null;
+            if (!x) { box.classList.add('hidden'); box.textContent = ''; return; }
+            const cur = x.account.currency;
+            const p = x.prev;
+            box.classList.remove('hidden');
+            box.innerHTML = (p.incomes + p.expenses
+                ? '<p>Entrarían a esta cuenta <b>' + bankEsc(bankLooseText(p, cur)) + '</b>.</p>'
+                : '<p>Con esa fecha no entra ningún pago ni gasto anterior.</p>')
+                + '<p>Saldo de hoy de la cuenta: <b class="font-mono">' + bankEsc(bankMoney(x.book.balance, cur)) + '</b> (ahora ' + bankEsc(bankMoney(x.now.balance, cur)) + ').</p>'
+                + (x.loose.incomes + x.loose.expenses ? '<p class="text-amber-700 dark:text-amber-300">Seguirían sin cuenta ' + bankEsc(bankLooseText(x.loose, cur)) + '.</p>' : '')
+                + '<p class="text-xs">El saldo de inicio (' + bankEsc(bankMoney(x.account.openingBalance, cur)) + ') pasa a ser el saldo que tenía el banco el ' + bankEsc(bankDayLabel(SisdelBancos.startDay(Object.assign({}, x.account, { historyFrom: from }), { dayKey: localDayKey }))) + ': si no era ese, corríjalo con «Saldo de inicio».</p>';
+        }
+        async function saveBankHistory(event, remove) {
+            if (event && event.preventDefault) event.preventDefault();
+            const api = sisdelBanks();
+            if (!api || typeof api.setHistory !== 'function') return alert('No se pudo guardar: recargue la página e intente de nuevo.');
+            const d = bankData();
+            const account = d.accounts.find(a => a.id === bankCurrentId);
+            if (!account) return;
+            const from = remove ? '' : document.getElementById('bank-hist-from').value;
+            if (!remove && !/^\d{4}-\d{2}-\d{2}$/.test(from)) return alert('Elija la fecha desde la que se incluyen.');
+            const reason = document.getElementById('bank-hist-reason').value.trim();
+            if (reason.length < 3) { document.getElementById('bank-hist-reason').focus(); return alert('Escriba el motivo (por ejemplo: pagos y gastos del año registrados antes de abrir la cuenta).'); }
+            const x = bankHistorySim(from);
+            const cur = account.currency;
+            const question = remove
+                ? '¿Quitar de ' + account.bankName + ' los pagos y gastos registrados antes de abrir la cuenta?\nSu saldo de hoy quedará en ' + bankMoney(x.book.balance, cur) + '.'
+                : '¿Incluir en ' + account.bankName + ' los pagos y gastos registrados antes de abrir la cuenta, con fecha desde el ' + bankDayLabel(from) + '?\n'
+                    + (x.prev.incomes + x.prev.expenses ? 'Entran ' + bankLooseText(x.prev, cur) + '.\n' : '') + 'Su saldo de hoy quedará en ' + bankMoney(x.book.balance, cur) + '.';
+            if (!confirm(question)) return;
+            const buttons = ['bank-hist-save', 'bank-hist-remove'].map(id => document.getElementById(id));
+            buttons.forEach(b => { if (b) b.disabled = true; });
+            try {
+                await api.setHistory(account.id, { from, reason });
+                closeModal('modal-bank-history');
+                showToast(remove ? 'La cuenta ya no incluye los movimientos anteriores.' : 'Listo: la cuenta incluye los pagos y gastos desde el ' + bankDayLabel(from) + '.');
+            } catch (error) {
+                alert(bankErrorText(error));
+            } finally {
+                buttons.forEach(b => { if (b) b.disabled = false; });
             }
         }
         function openBankMovement() {

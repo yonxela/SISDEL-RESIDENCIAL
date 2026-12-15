@@ -7,6 +7,7 @@
    - abrir una cuenta (la fecha de apertura es la de ahora: desde ahi entran los pagos y gastos a la favorita),
    - cambiar sus datos (nunca su fecha de apertura) o desactivarla,
    - corregir su saldo de inicio, con su motivo, quien y cuando (setOpening; lo de antes queda en la bitacora),
+   - incluir los pagos y gastos registrados antes de abrirla, desde un dia (setHistory, con su motivo, quien y cuando),
    - registrar un movimiento o una transferencia entre cuentas (dos movimientos con el mismo transferId),
    - anular un movimiento con su motivo (una transferencia se anula entera).
    Nada se borra. La cuenta favorita solo la cambia el servidor (setFavoriteBank) con el codigo del administrador.
@@ -115,6 +116,21 @@ const SisdelFinanzasBancos = (() => {
             });
         }
 
+        // Movimientos anteriores a la cuenta (pedido del usuario el 2026-12-15): desde que dia entran a esta cuenta los pagos y
+        // gastos que se registraron antes de abrirla ('' = ninguno). Con su motivo, quien y cuando (las reglas lo exigen); el
+        // valor de antes queda en la bitacora.
+        async function setHistory(id, data) {
+            const from = String((data && data.from) || '').trim();
+            if (from && !/^\d{4}-\d{2}-\d{2}$/.test(from)) throw new Error('Elija una fecha válida.');
+            const reason = text(data && data.reason, 200);
+            if (reason.length < 3) throw new Error('Escriba el motivo (por ejemplo: movimientos del año registrados antes de abrir la cuenta).');
+            const now = new Date().toISOString();
+            await col.accounts.doc(String(id)).update({
+                historyFrom: from, historyReason: reason, historyChangedAt: now, historyChangedBy: who.uid,
+                historyChangedByName: text(who.name, 80), updated_at: now
+            });
+        }
+
         async function addMovement(data) {
             const now = new Date().toISOString();
             const doc = movementDoc(data, col.movements.doc().id, who, now);
@@ -167,7 +183,7 @@ const SisdelFinanzasBancos = (() => {
             state,
             isAdmin: opts.role === 'admin',
             subscribe(cb) { listeners.add(cb); cb(state); return () => listeners.delete(cb); },
-            createAccount, updateAccount, setOpening, addMovement, addTransfer, annulMovement, setFavorite,
+            createAccount, updateAccount, setOpening, setHistory, addMovement, addTransfer, annulMovement, setFavorite,
             stop() { stops.forEach((s) => { try { s(); } catch (e) { /* ya detenido */ } }); listeners.clear(); }
         };
     }

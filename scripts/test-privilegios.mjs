@@ -758,6 +758,10 @@ yes('admin.html carga la pantalla de privilegios', /privilegios-ui\.js/.test(rea
     }
     // Estado de cuenta de un residente: WhatsApp, Excel, imprimir y PDF, con los mismos datos y la misma mora que la pantalla
     const ecButtons = oikos.slice(oikos.indexOf('id="modal-estado-cuenta"'), oikos.indexOf('<!-- RECEIPT IMAGE VIEWER -->'));
+    // Pedido del usuario el 2026-12-15: un icono de descargar el estado de cuenta, pegado a Enviar por WhatsApp
+    yes('el icono de descargar el estado de cuenta va justo antes de Enviar por WhatsApp (el ultimo boton), con su titulo para quien no ve el texto',
+        /<button id="ec-download" onclick="downloadEstadoCuentaPDF\(\)" title="Descargar el estado de cuenta en PDF \(la vista elegida\)" aria-label="Descargar estado de cuenta en PDF"[^>]*><i class="fas fa-download"><\/i><\/button>\s*<button onclick="shareEstadoCuentaWhatsApp\(\)"[^\n]*<\/button>\s*<\/div>/.test(ecButtons)
+        && ecButtons.indexOf('onclick="printEstadoCuenta()"') < ecButtons.indexOf('id="ec-download"') && !/Descargar PDF<\/button>/.test(ecButtons));
     yes('el Estado de cuenta ofrece Enviar por WhatsApp, Exportar a Excel, Imprimir y Descargar PDF', ['shareEstadoCuentaWhatsApp()', 'exportEstadoCuentaExcel()', 'printEstadoCuenta()', 'downloadEstadoCuentaPDF()'].every((a) => ecButtons.includes(`onclick="${a}"`)) && /Enviar por WhatsApp/.test(ecButtons) && /Exportar a Excel/.test(ecButtons));
     {
         // 2026-12-11 (pedido del usuario): Enviar por WhatsApp sale por el WhatsApp institucional de garita.app (el PDF con la plantilla
@@ -2397,7 +2401,7 @@ console.log('\nBancos: movimientos anteriores a la cuenta, boleta y factura');
     yes('las reglas piden el privilegio de cuentas, la fecha AAAA-MM-DD, el motivo, la hora y quien', /function bankHistoryOk\(d\)/.test(rules) && /'historyFrom', 'historyRule', 'historyReason', 'historyChangedAt', 'historyChangedBy', 'historyChangedByName'\]\)\s*\n\s*\|\| bankHistoryOk\(request\.resource\.data\)/.test(rules));
     yes('abrir una cuenta igual a otra pregunta antes (Delco II abrio dos con un segundo de diferencia)', /Ya hay una cuenta igual:/.test(oikos) && /if \(button\.disabled\) return;/.test(oikos));
     yes('el saldo de inicio cuenta desde el dia en que empieza el libro', /SisdelBancos\.startDay\(account, \{ dayKey: localDayKey \}\)/.test(oikos) && /openingFromToday\(amount, x\.account, x\.data, \{ dayKey: localDayKey \}\)/.test(oikos));
-    yes('las versiones subieron juntas', /sisdel-bancos\.js\?v=20261215b/.test(oikos) && /finanzas-bancos\.js\?v=20261215b/.test(fin) && /finanzas-sync\.js\?v=20261215b/.test(fin) && /finanzas-bloqueo\.js\?v=20261215b/.test(fin));
+    yes('las versiones subieron juntas', /sisdel-bancos\.js\?v=20261215b/.test(oikos) && /finanzas-bancos\.js\?v=20261215b/.test(fin) && /finanzas-sync\.js\?v=20261215c/.test(fin) && /finanzas-bloqueo\.js\?v=20261215c/.test(fin));
     yes('la ventana elige que entra (pagos, gastos, solo lo registrado en Finanzas, solo con foto) y lo guarda con la regla',
         ['bank-hist-in', 'bank-hist-out', 'bank-hist-manual', 'bank-hist-photo'].every((id) => oikos.includes('id="' + id + '"')) && /api\.setHistory\(account\.id, \{ from, reason, rule \}\)/.test(oikos)
         && /historyRule = \{ income: r\.income !== false/.test(bridge) && /'historyRule', \{\}\)\.keys\(\)\.hasOnly\(\['income', 'expense', 'manualOnly', 'withPhoto'\]\)/.test(rules));

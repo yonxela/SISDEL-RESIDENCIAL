@@ -170,9 +170,10 @@
         [/^(openDashExpenseReport|dashExpRangeSet)\(/, ['reportes_gastos']],
         [/^openResidentStatusReport\(/, ['reportes_morosos']],
         [/^(openReportModal|shareReportWhatsApp|setReportMode)\(/, ['reportes_resumen']],
-        [/^(printReport|downloadReportPDF|exportReportCSV|exportReportExcel|printCurrentReport|downloadCurrentReportPDF|exportCurrentReportExcel|shareCurrentReportWhatsApp|exportResStatusPDF|exportResStatusExcel|printEstadoCuenta|downloadEstadoCuentaPDF|exportEstadoCuentaExcel|exportCSV)\(/, ['reportes_exportar']],
-        // Enviar el estado de cuenta por WhatsApp: lo puede quien exporta o quien contacta a los residentes
-        [/^shareEstadoCuentaWhatsApp\(/, ['reportes_exportar', 'residentes_contactar']],
+        [/^(printReport|downloadReportPDF|exportReportCSV|exportReportExcel|printCurrentReport|downloadCurrentReportPDF|exportCurrentReportExcel|shareCurrentReportWhatsApp|exportResStatusPDF|exportResStatusExcel|printEstadoCuenta|exportEstadoCuentaExcel|exportCSV)\(/, ['reportes_exportar']],
+        // Enviar el estado de cuenta por WhatsApp: lo puede quien exporta o quien contacta a los residentes.
+        // Descargar su PDF (el icono junto a WhatsApp, 2026-12-15) tambien: es el mismo PDF que recibe el residente
+        [/^(shareEstadoCuentaWhatsApp|downloadEstadoCuentaPDF)\(/, ['reportes_exportar', 'residentes_contactar']],
         // El estado de cuenta desde el pago (boton del Ingreso y bloque del comprobante): todo pide ver estados de cuenta y
         // cada salida su privilegio, el mismo de la ventana Estado de cuenta
         [/^(toggleEcQuickMenu|ecQuickView|ecQuickWhatsApp|ecQuickPrint|ecQuickPDF)\(/, ['residentes_estado']],
@@ -271,12 +272,12 @@
             '#view-reports button[onclick="exportCurrentReportExcel()"]', '#view-reports button[onclick="shareCurrentReportWhatsApp()"]',
             '#modal-report button[onclick="downloadReportPDF()"]', '#modal-report button[onclick="exportReportExcel()"]', '#modal-report button[onclick="printReport()"]',
             '#modal-res-status button[onclick="exportResStatusPDF()"]', '#modal-res-status button[onclick="exportResStatusExcel()"]',
-            '#modal-estado-cuenta button[onclick="printEstadoCuenta()"]', '#modal-estado-cuenta button[onclick="downloadEstadoCuentaPDF()"]', '#modal-estado-cuenta button[onclick="exportEstadoCuentaExcel()"]',
+            '#modal-estado-cuenta button[onclick="printEstadoCuenta()"]', '#modal-estado-cuenta button[onclick="exportEstadoCuentaExcel()"]',
             'button[onclick^="ecQuickPrint("]', 'button[onclick^="ecQuickPDF("]',
             '#rep-marbetes-print',
             '#btn-export', 'button[onclick="exportCSV()"]'
         ]],
-        [['reportes_exportar', 'residentes_contactar'], ['#modal-estado-cuenta button[onclick="shareEstadoCuentaWhatsApp()"]', 'button[onclick^="ecQuickWhatsApp("]']],
+        [['reportes_exportar', 'residentes_contactar'], ['#modal-estado-cuenta button[onclick="shareEstadoCuentaWhatsApp()"]', '#modal-estado-cuenta button[onclick="downloadEstadoCuentaPDF()"]', 'button[onclick^="ecQuickWhatsApp("]']],
         [['config_conceptos'], ['#view-settings div:has(> #lbl-set-concepts)']],
         [CONFIG_WRITE_KEYS, ['#btn-save-cfg']],
         [['config_general'], ['#rem-msg-save']],

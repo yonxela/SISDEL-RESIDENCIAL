@@ -2867,13 +2867,16 @@
             </div>
             <div class="flex flex-wrap justify-between items-center gap-3 pt-4 border-t border-slate-200 dark:border-slate-700">
                 <p class="text-xs text-slate-400"><i class="fas fa-info-circle mr-1"></i>Generado el <span id="ec-gen-date"></span></p>
-                <!-- SISDEL: las cuatro salidas del estado de cuenta, como los demas reportes: WhatsApp al residente (con su telefono),
-                     Excel de verdad (.xlsx), imprimir y PDF. Ver shareEstadoCuentaWhatsApp y exportEstadoCuentaExcel -->
-                <div class="flex flex-wrap justify-end gap-2 ml-auto">
-                    <button onclick="shareEstadoCuentaWhatsApp()" title="Envía el estado de cuenta en PDF (la vista elegida) desde el WhatsApp oficial de garita.app al teléfono del residente" class="px-4 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg font-semibold text-sm transition shadow-md"><i class="fab fa-whatsapp mr-2"></i>Enviar por WhatsApp</button>
+                <!-- SISDEL: las salidas del estado de cuenta, como los demas reportes: Excel de verdad (.xlsx), imprimir, descargar el PDF y
+                     WhatsApp al residente. Ver shareEstadoCuentaWhatsApp y exportEstadoCuentaExcel.
+                     SISDEL (2026-12-15, pedido del usuario: "a la par de enviar por whatsapp que este un icono de descargar estado de cuenta"):
+                     Descargar es un icono pegado a WhatsApp y lo ve quien puede enviarlo por WhatsApp (exportar o contactar residentes):
+                     es el mismo PDF que recibe el residente. Antes era "Descargar PDF" y solo lo veia quien exporta reportes. -->
+                <div class="flex flex-wrap justify-end items-center gap-2 ml-auto">
                     <button onclick="exportEstadoCuentaExcel()" class="px-4 py-2.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:hover:bg-emerald-900/50 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 rounded-lg font-semibold text-sm transition"><i class="fas fa-file-excel mr-2"></i>Exportar a Excel</button>
                     <button onclick="printEstadoCuenta()" class="px-4 py-2.5 bg-slate-100 hover:bg-slate-200 dark:bg-slate-700 dark:hover:bg-slate-600 text-slate-700 dark:text-white rounded-lg font-semibold text-sm transition"><i class="fas fa-print mr-2"></i>Imprimir</button>
-                    <button onclick="downloadEstadoCuentaPDF()" class="px-4 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg font-semibold text-sm transition shadow-md"><i class="fas fa-file-pdf mr-2"></i>Descargar PDF</button>
+                    <button id="ec-download" onclick="downloadEstadoCuentaPDF()" title="Descargar el estado de cuenta en PDF (la vista elegida)" aria-label="Descargar estado de cuenta en PDF" class="w-[42px] h-[42px] inline-flex items-center justify-center bg-white hover:bg-slate-50 dark:bg-slate-700 dark:hover:bg-slate-600 text-slate-600 hover:text-slate-900 dark:text-white border border-slate-300 dark:border-slate-600 rounded-lg transition"><i class="fas fa-download"></i></button>
+                    <button onclick="shareEstadoCuentaWhatsApp()" title="Envía el estado de cuenta en PDF (la vista elegida) desde el WhatsApp oficial de garita.app al teléfono del residente" class="px-4 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg font-semibold text-sm transition shadow-md"><i class="fab fa-whatsapp mr-2"></i>Enviar por WhatsApp</button>
                 </div>
             </div>
         </div>

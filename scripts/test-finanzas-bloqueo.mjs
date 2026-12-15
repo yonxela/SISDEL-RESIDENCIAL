@@ -57,6 +57,16 @@ equal('los reportes exigen el de cada uno', [
     blocked("selectReport('account-statement')", only('reportes_libro')), blocked("openReportModal()", only('reportes_resumen'))
 ], [false, true, false, false, false, false]);
 equal('imprimir y exportar exigen reportes_exportar', ['printReport()', 'downloadReportPDF()', 'exportReportCSV()', 'exportReportExcel()', 'exportResStatusPDF()', 'exportResStatusExcel()', 'printEstadoCuenta()', 'downloadEstadoCuentaPDF()', 'exportCSV()', 'shareCurrentReportWhatsApp()'].map((a) => blocked(a, only('reportes_ingresos', 'reportes_resumen', 'residentes_estado'))), Array(10).fill(true));
+// Pedido del usuario el 2026-12-15: el icono de descargar el estado de cuenta, junto a WhatsApp, con los privilegios de WhatsApp
+equal('Estado de cuenta: descargar su PDF lo puede quien exporta o quien contacta a los residentes (como WhatsApp); imprimir y Excel siguen pidiendo exportar', [
+    blocked('downloadEstadoCuentaPDF()', only('reportes_exportar')), blocked('downloadEstadoCuentaPDF()', only('residentes_contactar')), blocked('downloadEstadoCuentaPDF()', only('residentes_estado')),
+    blocked('printEstadoCuenta()', only('residentes_contactar')), blocked('exportEstadoCuentaExcel()', only('residentes_contactar'))
+], [false, false, true, true, true]);
+equal('Estado de cuenta: el icono de descargar se oculta sin exportar ni contactar y se ve con cualquiera de los dos', (() => {
+    const pdf = '#modal-estado-cuenta button[onclick="downloadEstadoCuentaPDF()"]';
+    const css = (...names) => B.cssFor(only('residentes_estado', ...names));
+    return [css().includes(pdf), css('residentes_contactar').includes(pdf), css('reportes_exportar').includes(pdf)];
+})(), [true, false, false]);
 equal('con reportes_exportar se puede exportar', ['printReport()', 'exportCSV()', 'exportCurrentReportExcel()'].map((a) => blocked(a, only('reportes_exportar'))), [false, false, false]);
 equal('comprobantes', ["openVoucherOptions('x')", "viewReceiptImage('x')", 'downloadReceiptImage()', 'printVoucher()'].map((a) => blocked(a, only('comprobantes'))), [false, false, false, false]);
 equal('el detalle de un movimiento se abre con cualquiera de sus pantallas', [

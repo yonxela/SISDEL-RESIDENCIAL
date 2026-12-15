@@ -959,6 +959,12 @@ yes('admin.html carga la pantalla de privilegios', /privilegios-ui\.js/.test(rea
         && /let footerHtml = '';/.test(detailJs) && /footer\.classList\.toggle\('hidden', !footerHtml\);/.test(detailJs)
         && /onclick="closeModal\('modal-tx-detail'\); setTimeout\(\(\) => deleteTransaction\('\$\{esc\(tx\.id\)\}'\), 150\)"/.test(detailJs)
         && /onclick="closeModal\('modal-tx-detail'\); setTimeout\(\(\) => openVoucherOptions\('\$\{esc\(tx\.id\)\}'\), 200\)"/.test(detailJs));
+    // Pedido del usuario el 2026-12-14: la imagen ampliada del documento se abria detras de la ventana del movimiento
+    const zOf = (id) => Number((oikos.match(new RegExp('<div id="' + id + '" class="[^"]*\\bz-\\[(\\d+)\\]')) || [])[1]);
+    yes('la imagen ampliada del documento se abre ENCIMA de la ventana del movimiento (y debajo de "Guardando"), mas grande y se cierra con Escape',
+        zOf('modal-receipt-viewer') > zOf('modal-tx-detail') && zOf('modal-receipt-viewer') < zOf('modal-saving')
+        && /viewReceiptImage\('\$\{esc\(tx\.id\)\}'\)/.test(detailJs) && /max-w-5xl p-4 sm:p-6 max-h-\[94vh\]/.test(oikos) && /id="receipt-viewer-img"[^>]*max-h-\[78vh\]/.test(oikos)
+        && /if \(e\.key !== 'Escape' \|\| !viewer \|\| viewer\.classList\.contains\('hidden-section'\)\) return;[\s\S]{0,80}closeModal\('modal-receipt-viewer'\);\s*\}, true\);/.test(oikos));
     // Pedido del usuario el 2026-12-13: el mismo icono en el Estado de cuenta general, junto al No. de Documento
     const ledgerJs = oikos.slice(oikos.indexOf('function buildAccountStatementReport()'), oikos.indexOf('function buildAccountStatementReport()') + 9000);
     const paintJs = oikos.slice(oikos.indexOf('function paintReportTable()'), oikos.indexOf('function stripCellHtml('));

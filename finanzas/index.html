@@ -2855,8 +2855,11 @@
         </div>
     </div>
     <!-- RECEIPT IMAGE VIEWER -->
-    <div id="modal-receipt-viewer" class="fixed inset-0 z-[60] flex items-center justify-center glass-overlay hidden-section opacity-0" onclick="if(event.target===this){closeModal('modal-receipt-viewer')}">
-        <div class="bg-white dark:bg-slate-800 rounded-2xl shadow-2xl w-full max-w-2xl p-6 max-h-[90vh] flex flex-col">
+    <!-- SISDEL (2026-12-14, pedido del usuario: "cuando uno le da encima de la imagen ... la amplia pero atras"): la imagen ampliada se abre
+         desde la ventana del movimiento (z-[70]); esta iba en z-[60] y quedaba detras. Ahora va encima (z-[80], debajo de "Guardando", z-[90]),
+         mas grande y se cierra con Escape sin cerrar el movimiento. -->
+    <div id="modal-receipt-viewer" class="fixed inset-0 z-[80] flex items-center justify-center p-3 glass-overlay hidden-section opacity-0" onclick="if(event.target===this){closeModal('modal-receipt-viewer')}">
+        <div class="bg-white dark:bg-slate-800 rounded-2xl shadow-2xl w-full max-w-5xl p-4 sm:p-6 max-h-[94vh] flex flex-col">
             <div class="flex items-center justify-between mb-4">
                 <div class="flex items-center space-x-2"><i class="fas fa-image text-indigo-500"></i><span class="font-bold dark:text-white">Referencia</span></div>
                 <div class="flex items-center space-x-2">
@@ -2866,7 +2869,7 @@
             </div>
             <p class="text-sm text-slate-500 dark:text-slate-400 mb-3" id="receipt-viewer-info"></p>
             <div class="flex-1 overflow-auto rounded-xl border border-slate-200 dark:border-slate-600 bg-slate-100 dark:bg-slate-900 flex items-center justify-center min-h-[300px]">
-                <img id="receipt-viewer-img" class="max-w-full max-h-[60vh] object-contain rounded-lg">
+                <img id="receipt-viewer-img" alt="Imagen del documento" class="max-w-full max-h-[78vh] object-contain rounded-lg">
             </div>
         </div>
     </div>
@@ -18591,6 +18594,13 @@
             modal.classList.remove('hidden-section');
             setTimeout(() => modal.classList.remove('opacity-0'), 10);
         }
+        // SISDEL: Escape cierra solo la imagen ampliada (la ventana del movimiento sigue abierta debajo)
+        document.addEventListener('keydown', (e) => {
+            const viewer = document.getElementById('modal-receipt-viewer');
+            if (e.key !== 'Escape' || !viewer || viewer.classList.contains('hidden-section')) return;
+            e.preventDefault(); e.stopPropagation();
+            closeModal('modal-receipt-viewer');
+        }, true);
 
         function downloadReceiptImage() {
             const src = document.getElementById('receipt-viewer-img').src;

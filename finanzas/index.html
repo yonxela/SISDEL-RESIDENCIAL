@@ -314,6 +314,13 @@
         .dark #modal-estado-cuenta ::placeholder { color: #94a3b8; }
         .dark #modal-estado-cuenta ::-webkit-scrollbar-thumb { background: #cbd5e1; }
         .dark #modal-estado-cuenta.oikos-claro > div { color: #0f172a; color-scheme: light; }
+        /* SISDEL (2026-12-16): el Ingreso tambien, con sus campos claros (las reglas .dark de arriba los pintarian oscuros) */
+        .dark #modal-income input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="file"]),
+        .dark #modal-income select, .dark #modal-income textarea { background-color: #ffffff !important; border-color: #e2e8f0 !important; color: #0f172a; }
+        .dark #modal-income select option { background-color: #ffffff; color: #0f172a; }
+        .dark #modal-income ::placeholder { color: #94a3b8; }
+        .dark #modal-income ::-webkit-scrollbar-thumb { background: #cbd5e1; }
+        .dark #modal-income.oikos-claro > div { color: #0f172a; color-scheme: light; }
         /* SISDEL (2026-12-13): la ventana del movimiento tambien va siempre en el tema claro */
         .dark #modal-tx-detail.oikos-claro > div { color: #0f172a; color-scheme: light; }
         .dark #modal-tx-detail ::-webkit-scrollbar-thumb { background: #cbd5e1; }
@@ -2198,7 +2205,9 @@
             </form>
         </div>
     </div>
-    <div id="modal-income" class="fixed inset-0 z-50 flex items-center justify-center glass-overlay hidden-section opacity-0">
+    <!-- SISDEL (2026-12-16, pedido del usuario con una captura del Ingreso en oscuro: "este deberia de ser tema claro"): el Ingreso va
+         siempre en el tema claro (.oikos-claro, como el Estado de cuenta y la ventana del movimiento), tambien con OIKOS en oscuro -->
+    <div id="modal-income" class="oikos-claro fixed inset-0 z-50 flex items-center justify-center glass-overlay hidden-section opacity-0">
         <div id="inc-modal-box" class="inc-sin-residente bg-white dark:bg-slate-800 rounded-2xl shadow-xl w-full max-w-2xl p-8 border-t-4 border-emerald-500 max-h-[94vh] overflow-y-auto">
             <div class="flex items-start mb-4"><h3 class="text-xl font-bold dark:text-white" id="title-modal-inc"><i class="fas fa-arrow-down text-emerald-500 mr-2"></i>Ingreso</h3><button type="button" onclick="closeModal('modal-income')" class="ml-auto -mr-2 -mt-1 shrink-0 text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 p-2 rounded-lg transition" title="Cerrar" aria-label="Cerrar"><i class="fas fa-times sisdel-x-lg"></i></button></div>
             <form onsubmit="handleTransactionSubmit(event, 'income')"><div class="space-y-4">

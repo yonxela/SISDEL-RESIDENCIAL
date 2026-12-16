@@ -256,9 +256,10 @@ async function run() {
             const bg = (el) => el ? getComputedStyle(el).backgroundColor : null;
             const card = document.querySelector('#modal-estado-cuenta > div');
             const input = document.querySelector('#modal-estado-cuenta input[type="date"]');
-            return { dark: document.documentElement.classList.contains('dark'), card: bg(card), title: getComputedStyle(document.querySelector('#modal-estado-cuenta h3')).color, input: bg(input), income: bg(document.querySelector('#modal-income > div')) };
+            return { dark: document.documentElement.classList.contains('dark'), card: bg(card), title: getComputedStyle(document.querySelector('#modal-estado-cuenta h3')).color, input: bg(input), income: bg(document.querySelector('#modal-income > div')), incomeInput: bg(document.getElementById('inc-amount')), expense: bg(document.querySelector('#modal-expense > div')) };
         })()`);
-        record('el Estado de cuenta se ve en el tema claro (fondo blanco, letra oscura, campos blancos) con OIKOS en oscuro, y las demas ventanas siguen oscuras', ecLight.dark && ecLight.card === 'rgb(255, 255, 255)' && ecLight.title === 'rgb(15, 23, 42)' && (!ecLight.input || ecLight.input === 'rgb(255, 255, 255)') && ecLight.income === 'rgb(30, 41, 59)', JSON.stringify(ecLight));
+        // El Ingreso tambien va siempre en claro desde el 2026-12-16 (pedido del usuario); el Gasto sigue el tema de OIKOS
+        record('el Estado de cuenta y el Ingreso se ven en el tema claro (fondo blanco, letra oscura, campos blancos) con OIKOS en oscuro, y las demas ventanas (el Gasto) siguen oscuras', ecLight.dark && ecLight.card === 'rgb(255, 255, 255)' && ecLight.title === 'rgb(15, 23, 42)' && (!ecLight.input || ecLight.input === 'rgb(255, 255, 255)') && ecLight.income === 'rgb(255, 255, 255)' && ecLight.incomeInput === 'rgb(255, 255, 255)' && ecLight.expense === 'rgb(30, 41, 59)', JSON.stringify(ecLight));
         const dueScreen = await oikos(`(() => ({
             capital: document.getElementById('ec-due-capital').textContent, mora: document.getElementById('ec-due-mora').textContent, total: document.getElementById('ec-due-total').textContent,
             label: document.getElementById('ec-due-total-label').textContent, moraShown: !document.getElementById('ec-due-mora-card').classList.contains('hidden'),

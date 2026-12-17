@@ -105,6 +105,28 @@ console.log('\nQuien');
     equal('sin datos de quien: queda como desconocido, pero se anota', [entry(null, payment, { authType: undefined, authId: undefined }).actorType, entry(null, payment, { authType: undefined, authId: undefined }).actorId], ['unknown', null]);
 }
 
+console.log('\nHistorial de nombres (2026-12-16)');
+{
+    const v = (name, extra) => ({ name, role: 'vecino', casa: 'D009', ...(extra || {}) });
+    equal('el nombre de un vecino que cambia: el de antes y el nuevo', B.nameChangeOf('usuarios', v('WALTER RACANCOJ'), v('ANA LOPEZ')), { field: 'name', name: 'WALTER RACANCOJ', newName: 'ANA LOPEZ' });
+    equal('el propietario de la ficha de Finanzas', B.nameChangeOf('finanzas_residentes', { propietario: 'Juan Perez' }, { propietario: 'Maria Ruiz' }), { field: 'propietario', name: 'Juan Perez', newName: 'Maria Ruiz' });
+    equal('el propietario que vuelve a ser el mismo del residente (en blanco)', B.nameChangeOf('finanzas_residentes', { propietario: 'Juan Perez' }, { propietario: '' }), { field: 'propietario', name: 'Juan Perez', newName: '' });
+    equal('no cuenta: solo mayusculas o espacios, sin nombre antes, un alta o una baja', [B.nameChangeOf('usuarios', v('Ana  Lopez'), v('ANA LOPEZ')), B.nameChangeOf('usuarios', v(''), v('Ana')), B.nameChangeOf('usuarios', null, v('Ana')), B.nameChangeOf('usuarios', v('Ana'), null), B.nameChangeOf('finanzas_residentes', { propietario: '' }, { propietario: 'Juan' })], [null, null, null, null, null]);
+    equal('el personal no (solo vecinos) y otras colecciones tampoco', [B.nameChangeOf('usuarios', { name: 'Guardia 1', role: 'policia' }, { name: 'Guardia 2', role: 'policia' }), B.nameChangeOf('vehiculos', { name: 'a' }, { name: 'b' })], [null, null]);
+    const { itemFromEntry } = await import('./historial-nombres.mjs');
+    const logged = { collection: 'usuarios', docId: 'u-1', action: 'cambiar', actorType: 'unknown', actorId: 'u-admin', actorName: 'Administradora', eventTime: T2,
+        subject: { name: 'ANA LOPEZ', role: 'vecino', casa: 'D009' }, changes: { name: { from: 'WALTER RACANCOJ', to: 'ANA LOPEZ' }, updatedAt: { from: T1, to: T2 } } };
+    equal('el programa saca de la bitacora el mismo nombre anterior que guarda el servidor (asi no se repite)', itemFromEntry(logged, 'ev-1'),
+        { field: 'name', name: 'WALTER RACANCOJ', newName: 'ANA LOPEZ', until: T2, byId: 'u-admin', byName: 'Administradora', entryId: 'ev-1' });
+    equal('del propietario tambien; un alta, otro campo o el personal no', [itemFromEntry({ ...logged, collection: 'finanzas_residentes', changes: { propietario: { from: 'Juan', to: 'Maria' } } }, 'ev-2').field,
+        itemFromEntry({ ...logged, action: 'crear' }, 'ev-3'), itemFromEntry({ ...logged, changes: { phone: { from: '1', to: '2' } } }, 'ev-4'), itemFromEntry({ ...logged, subject: { role: 'policia' } }, 'ev-5')], ['propietario', null, null, null]);
+    const index = read('functions/src/bitacora/index.js');
+    const rules = read('firestore.rules');
+    yes('se guarda en la misma escritura que la bitacora, con cuando, quien y el id del evento (no se repite)', /nameChange = nameChangeOf\(collection, before, after\);/.test(index) && /await record\(event\.params\.condoId, entryId, entry, nameChange\);/.test(index)
+        && /tx\.set\(condoRef\.collection\(NAME_HISTORY\)\.doc\(String\(entry\.docId\)\), \{/.test(index) && /names: FieldValue\.arrayUnion\(item\)/.test(index) && /entryId \};/.test(index));
+    yes('las reglas: lo lee quien lee Finanzas o ve los usuarios; nadie lo escribe', /match \/historial_nombres\/\{residentId\} \{\s*allow read: if canReadFinance\(\) \|\| pUsuariosVer\(condoId\);\s*allow write: if false;\s*\}/.test(rules));
+}
+
 console.log('\nConexiones');
 {
     const index = read('functions/src/bitacora/index.js');

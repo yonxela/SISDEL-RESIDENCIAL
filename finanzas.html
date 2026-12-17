@@ -709,6 +709,41 @@
                 };
             }
 
+            // Historial de nombres de los residentes (2026-12-16): el nombre anterior de un vecino y el de su propietario, que
+            // guarda el servidor al cambiarlos (condominios/{c}/historial_nombres, bitacora/index.js). En tiempo real; OIKOS lo
+            // muestra en "Editar residente" (boton Historial de nombres) y lo usa en la busqueda de residentes. Solo con
+            // "Ver residentes" del Sistema Financiero (las reglas piden leer Finanzas o ver los usuarios).
+            window.sisdelNameHistory = null;
+            if (session.role === 'master' || (SISDEL.can('finanzas.residentes_ver') && (SISDEL.can('finanzas.ver') || SISDEL.can('usuarios.ver')))) {
+                const historyListeners = new Set();
+                let lastHistory = null;
+                let stopHistory = null;
+                window.sisdelNameHistory = {
+                    watch(callback) {
+                        if (typeof callback !== 'function') return () => {};
+                        historyListeners.add(callback);
+                        if (lastHistory) { try { callback(lastHistory); } catch (error) { console.error(error); } }
+                        if (!stopHistory) {
+                            stopHistory = window.sisdelFirebase.db.collection('condominios').doc(condoId).collection('historial_nombres')
+                                .onSnapshot((snap) => {
+                                    const map = new Map();
+                                    snap.docs.forEach((d) => {
+                                        const names = (d.data() || {}).names;
+                                        if (!Array.isArray(names) || !names.length) return;
+                                        map.set(String(d.id), names.filter((x) => x && typeof x.name === 'string').map((x) => ({
+                                            field: x.field === 'propietario' ? 'propietario' : 'name', name: String(x.name).slice(0, 160),
+                                            newName: String(x.newName || '').slice(0, 160), until: String(x.until || ''), byName: String(x.byName || '').slice(0, 120)
+                                        })).sort((a, b) => b.until.localeCompare(a.until)));
+                                    });
+                                    lastHistory = map;
+                                    historyListeners.forEach((fn) => { try { fn(map); } catch (error) { console.error(error); } });
+                                }, (error) => { console.warn('Sistema Financiero: no se pudo leer el historial de nombres', error && error.code); });
+                        }
+                        return () => { historyListeners.delete(callback); };
+                    }
+                };
+            }
+
             // Vehiculos de los vecinos (coleccion vehiculos), en tiempo real: los usa el reporte "Impresion de marbetes por fase"
             // de OIKOS (window.parent.sisdelVehicles.watch). Solo con "Ver vehiculos" (vehiculos.ver, que tambien exigen las
             // reglas) y el privilegio del reporte. La escucha se abre cuando OIKOS la pide (al abrir el reporte), no al cargar

@@ -154,6 +154,24 @@ function buildEntry({ collection, docId, before, after, authType, authId, eventT
     };
 }
 
+// Historial de nombres (pedido del usuario el 2026-12-16 con "Editar residente" de La Perla: "al momento de modificar y
+// agregar un nuevo nombre de propietario, el nombre del propietario anterior se va a listado de ese historial"). Cuando
+// cambia el nombre de un VECINO (usuarios.name) o el nombre del propietario de su ficha de Finanzas
+// (finanzas_residentes.propietario), el nombre de antes queda en condominios/{c}/historial_nombres/{residente}
+// (bitacora/index.js, en la misma escritura que la bitacora). Un cambio solo de mayusculas o espacios no cuenta; el
+// propietario en blanco es "el mismo del residente" (newName ''). Devuelve null o { field, name, newName }.
+const NAME_FIELDS = { usuarios: 'name', finanzas_residentes: 'propietario' };
+const cleanName = (v) => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, 160) : '');
+function nameChangeOf(collection, before, after) {
+    const field = NAME_FIELDS[collection];
+    if (!field || !before || !after) return null;
+    if (collection === 'usuarios' && String((after && after.role) || (before && before.role) || '') !== 'vecino') return null;
+    const was = cleanName(before[field]);
+    const now = cleanName(after[field]);
+    if (!was || was.toUpperCase() === now.toUpperCase()) return null;
+    return { field, name: was, newName: now };
+}
+
 // Lo minimo de una anotacion que Firestore rechazo: que documento, que accion, quien y que campos
 function minimalEntry(entry, reason) {
     return {
@@ -182,5 +200,5 @@ function actorOf(entry, userData) {
 
 module.exports = {
     COLLECTION, AUDITED, IGNORED_FIELDS, MAX_TEXT, MAX_ENTRY_CHARS, MAX_LEAVES, MAX_FIELDS, MASTER_UID,
-    plainValue, differs, changesOf, limitChanges, leaves, actionOf, subjectOf, buildEntry, minimalEntry, userIdOf, actorOf
+    plainValue, differs, changesOf, limitChanges, leaves, actionOf, subjectOf, buildEntry, minimalEntry, userIdOf, actorOf, nameChangeOf, NAME_FIELDS
 };

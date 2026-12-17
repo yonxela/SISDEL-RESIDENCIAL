@@ -2412,6 +2412,22 @@ console.log('\nBancos: movimientos anteriores a la cuenta, boleta y factura');
         && /historyRule = \{ income: r\.income !== false/.test(bridge) && /'historyRule', \{\}\)\.keys\(\)\.hasOnly\(\['income', 'expense', 'manualOnly', 'withPhoto'\]\)/.test(rules));
 }
 
+console.log('\nHistorial de nombres del residente (2026-12-16)');
+{
+    const oikos = read('finanzas/index.html');
+    const fin = read('finanzas.html');
+    yes('Editar residente: boton Historial de nombres junto al nombre y Propietarios anteriores junto al propietario', oikos.includes('id="res-name-history-btn" onclick="openNameHistory(\'name\')"') && oikos.includes('id="res-owner-history-btn" onclick="openNameHistory(\'propietario\')"')
+        && oikos.includes('id="res-name-history-count"') && oikos.includes('id="res-owner-history-count"'));
+    yes('al escribir otro nombre (o propietario) avisa que el de antes pasara al historial', oikos.includes('oninput="resMirrorOwner(); resNameChangeNote()"') && oikos.includes('oninput="resOwnerMirror = false; resNameChangeNote()"')
+        && oikos.includes('id="res-name-change-note"') && oikos.includes('id="res-owner-change-note"') && /pasará al historial de nombres anteriores/.test(oikos));
+    yes('la ventana: nombres anteriores del residente y propietarios anteriores, todo escapado, encima del formulario', oikos.includes('id="modal-name-history" class="fixed inset-0 z-[70]') && /function openNameHistory\(first\)/.test(oikos)
+        && /\$\{bankEsc\(x\.name\)\}/.test(oikos) && /bankEsc\(x\.newName\)/.test(oikos) && /bankEsc\(x\.byName\)/.test(oikos));
+    yes('la busqueda de residentes tambien encuentra el nombre anterior', /nameHistoryText\(r\.id\)\]; \}/.test(oikos));
+    yes('el boton sale solo al editar un residente que ya existe (uno nuevo no)', /paintResNameHistory\(\);   \/\/ SISDEL: el boton Historial de nombres con cuantos tiene/.test(oikos) && /residentBeingEditedId = null;\s*paintResNameHistory\(\);/.test(oikos));
+    yes('finanzas.html da el historial solo con Ver residentes (y leer Finanzas o ver usuarios, lo que piden las reglas)', /window\.sisdelNameHistory = null;/.test(fin)
+        && /SISDEL\.can\('finanzas\.residentes_ver'\) && \(SISDEL\.can\('finanzas\.ver'\) \|\| SISDEL\.can\('usuarios\.ver'\)\)/.test(fin) && /collection\('historial_nombres'\)/.test(fin));
+}
+
 console.log(`\nResultado: ${passed} correctas, ${failures.length} fallas`);
 if (failures.length) failures.forEach((f) => console.log(`  - ${f}`));
 process.exit(failures.length ? 1 : 0);

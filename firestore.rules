@@ -539,6 +539,13 @@ service cloud.firestore {
           || (pUsuariosVer(condoId) && pVehiculosVer(condoId) && pFinanzasVer(condoId));
         allow write: if false;
       }
+      // Historial de nombres de un residente (2026-12-16): el nombre anterior de un vecino y el de su propietario, con cuando
+      // y quien lo cambio. Lo escribe solo el servidor (bitacora/index.js, en la misma escritura que la bitacora); lo leen
+      // quien lee Finanzas o ve los usuarios, y el master. Nadie lo cambia ni lo borra.
+      match /historial_nombres/{residentId} {
+        allow read: if canReadFinance() || pUsuariosVer(condoId);
+        allow write: if false;
+      }
 
       // ── Sistema Financiero (OIKOS, ver finanzas-sync.js) ──
       // Lo edita quien tiene finanzas.usar; el master y quien solo tiene finanzas.ver leen. Nunca se borra:

@@ -16,7 +16,9 @@ const { onDocumentWrittenWithAuthContext } = require('firebase-functions/v2/fire
 const { logger } = require('firebase-functions/v2');
 const { FieldValue } = require('firebase-admin/firestore');
 const { db } = require('../firebase');
-const { COLLECTION, AUDITED, buildEntry, minimalEntry, userIdOf, actorOf } = require('./entrada');
+const { COLLECTION, AUDITED, buildEntry, minimalEntry, userIdOf, actorOf, nameChangeOf } = require('./entrada');
+// El historial de nombres de un residente (nameChangeOf): lo escribe solo el servidor, en la misma escritura que la bitacora
+const NAME_HISTORY = 'historial_nombres';
 
 // Fallas pasajeras (se reintenta): tiempo agotado, sin cupo, transaccion abortada, error interno, servicio caido
 const TRANSIENT_CODES = [4, 8, 10, 13, 14];
@@ -24,7 +26,9 @@ const isTransient = (error) => !error || error.code === undefined || TRANSIENT_C
 
 // Anota en una transaccion: solo si el condominio todavia existe (si lo estan eliminando no se recrea nada).
 // El id es el del evento: si el evento llega dos veces, se anota una sola vez.
-async function record(condoId, entryId, entry) {
+// nameChange (opcional, nameChangeOf): el nombre de antes de un vecino o de su propietario pasa a su historial de nombres,
+// con cuando, quien y por cual se cambio. Es la misma entrada si el evento llega dos veces (arrayUnion no la repite).
+async function record(condoId, entryId, entry, nameChange) {
     const condoRef = db.doc(`condominios/${condoId}`);
     const uid = userIdOf(entry.actorType, entry.actorId);
     return db.runTransaction(async (tx) => {
@@ -34,6 +38,12 @@ async function record(condoId, entryId, entry) {
         if (!condoSnap.exists || condoSnap.get('purging') === true) return false;
         const actor = actorOf(entry, actorSnap && actorSnap.exists ? actorSnap.data() : null);
         tx.set(condoRef.collection(COLLECTION).doc(entryId), { ...entry, ...actor, at: FieldValue.serverTimestamp() });
+        if (nameChange) {
+            const item = { ...nameChange, until: String(entry.eventTime || new Date().toISOString()), byId: uid || '', byName: String(actor.actorName || ''), entryId };
+            tx.set(condoRef.collection(NAME_HISTORY).doc(String(entry.docId)), {
+                residentId: String(entry.docId), names: FieldValue.arrayUnion(item), updatedAt: FieldValue.serverTimestamp()
+            }, { merge: true });
+        }
         return true;
     });
 }
@@ -42,10 +52,12 @@ async function record(condoId, entryId, entry) {
 function audit(collection) {
     return onDocumentWrittenWithAuthContext({ document: `condominios/{condoId}/${collection}/{docId}`, retry: true }, async (event) => {
         let entry = null;
+        let nameChange = null;
         try {
             const before = event.data && event.data.before.exists ? event.data.before.data() : null;
             const after = event.data && event.data.after.exists ? event.data.after.data() : null;
             entry = buildEntry({ collection, docId: event.params.docId, before, after, authType: event.authType, authId: event.authId, eventTime: event.time });
+            nameChange = nameChangeOf(collection, before, after);
         } catch (error) {
             // Un evento que no se puede leer no se arregla reintentando: queda en el registro de la funcion
             logger.error('bitacora: evento ilegible', { collection, docId: event.params.docId, message: error.message });
@@ -54,14 +66,14 @@ function audit(collection) {
         if (!entry) return;
         const entryId = String(event.id || `${Date.now()}-${event.params.docId}`).replace(/\//g, '_');
         try {
-            await record(event.params.condoId, entryId, entry);
+            await record(event.params.condoId, entryId, entry, nameChange);
         } catch (error) {
             if (isTransient(error)) throw error;
             // Firestore rechazo la anotacion (demasiado grande o con un valor que no admite): reintentar no lo arregla.
             // Se guarda lo minimo para que el cambio no quede sin rastro.
             logger.error('bitacora: anotacion rechazada, se guarda resumida', { collection, docId: event.params.docId, message: error.message });
             try {
-                await record(event.params.condoId, entryId, minimalEntry(entry, error.message));
+                await record(event.params.condoId, entryId, minimalEntry(entry, error.message), nameChange);
             } catch (second) {
                 if (isTransient(second)) throw second;
                 logger.error('bitacora: no se pudo anotar', { collection, docId: event.params.docId, message: second.message });

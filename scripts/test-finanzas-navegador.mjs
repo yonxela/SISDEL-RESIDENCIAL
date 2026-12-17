@@ -1940,6 +1940,35 @@ async function run() {
         equal('al desmarcarla deja de ser casa en Airbnb y se quitan el encargado y su telefono', airbnbOff, [false, '', '', false]);
         equal('y se guarda en la nube', [await idle(), (await finRef('u-ana').get()).get('airbnb')], ['ok', false]);
 
+        console.log('\nHistorial de nombres del residente (2026-12-16)');
+        {
+            const before = await oikos(`(() => { const r = Store.get('residents').find((x) => x.id === 'u-maria'); editResident('u-maria');
+                const btn = document.getElementById('res-name-history-btn');
+                const shown = !!btn && !btn.classList.contains('hidden');
+                const el = document.getElementById('res-name'); el.value = 'Maria Nueva Duena'; el.dispatchEvent(new Event('input', { bubbles: true }));
+                const note = document.getElementById('res-name-change-note');
+                return { name: r.name, shown, note: note.classList.contains('hidden') ? '' : note.textContent }; })()`);
+            record('Editar residente trae el boton Historial de nombres', before.shown, JSON.stringify(before));
+            record('al escribir otro nombre avisa que el de antes pasara al historial', before.note.includes(before.name) && /historial de nombres anteriores/.test(before.note), JSON.stringify(before.note));
+            await oikos(`(() => { handleResidentSubmit({ preventDefault() {} }); })()`);
+            equal('el nombre nuevo se guarda en la nube', await idle(), 'ok');
+            const arrived = await oikos(`(async () => { for (let i = 0; i < 120; i++) { const m = window.sisdelNameHistories; const l = m && m.get('u-maria'); if (l && l.some((x) => x.field === 'name' && x.name === ${JSON.stringify(before.name)})) return true; await new Promise((r) => setTimeout(r, 250)); } return false; })()`);
+            record('el servidor guarda el nombre anterior y llega solo a OIKOS', arrived);
+            const shown = await oikos(`(() => { editResident('u-maria'); const count = document.getElementById('res-name-history-count').textContent; openNameHistory('name');
+                const sec = document.querySelector('#nh-body section[data-nh="name"]');
+                const out = { count, first: document.querySelector('#nh-body section').dataset.nh, names: [...sec.querySelectorAll('.nh-name')].map((x) => x.textContent), current: sec.querySelector('.nh-current').textContent, text: sec.textContent.replace(/\\s+/g, ' ') };
+                closeModal('modal-name-history'); closeModal('modal-resident'); return out; })()`);
+            record('la ventana muestra el nombre anterior, el actual, quien lo cambio y por cual', shown.count === '1' && shown.first === 'name' && shown.names[0] === before.name && shown.current === 'Maria Nueva Duena' && /Lo reemplazó: Maria Nueva Duena/.test(shown.text) && /Hasta el/.test(shown.text), JSON.stringify(shown));
+            const found = await oikos(`(async () => { const q = document.getElementById('res-search'); navigate('residents'); q.value = ${JSON.stringify(before.name.split(' ')[0].toLowerCase())}; resSearchChanged(); await new Promise((r) => setTimeout(r, 500));
+                const ids = visibleResidents().map((r) => r.id); q.value = ''; resSearchChanged(); return ids; })()`);
+            record('la busqueda de residentes encuentra al vecino por su nombre anterior', found.includes('u-maria'), JSON.stringify(found));
+            // Se devuelve el nombre de siempre (las pruebas que siguen lo usan): queda tambien en el historial
+            await oikos(`(() => { editResident('u-maria'); document.getElementById('res-name').value = ${JSON.stringify(before.name)}; handleResidentSubmit({ preventDefault() {} }); })()`);
+            equal('el nombre de siempre vuelve y se guarda', await idle(), 'ok');
+            const nobody = await oikos(`(() => { openModal('modal-resident'); const hidden = document.getElementById('res-name-history-btn').classList.contains('hidden'); closeModal('modal-resident'); return hidden; })()`);
+            record('un residente nuevo no tiene el boton', nobody === true);
+        }
+
         console.log('\nFases: la flecha de Por fase y asignarlas por sector');
         equal('la fase se nombra una sola vez y el sector sale de las letras de la referencia', await oikos(`[faseLabel('2'), faseLabel('Fase 3'), faseLabel('2A'), sectorOfUnit({ unit: 'A001' }), sectorOfUnit({ unit: 'ba12' }), sectorOfUnit({ unit: '024' })]`), ['Fase 2', 'Fase 3', 'Fase 2A', 'A', 'BA', '']);
         await oikos(`(() => { setReminderMode('varios'); openReminders(); renderRemindersList('fase'); })()`);

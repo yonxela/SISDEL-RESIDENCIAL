@@ -1011,6 +1011,17 @@ async function run() {
     await allowed('la secretaria edita a un vecino', () => updateDoc(uref(sec, 'u-v1'), { phone: '5555-9999' }));
     // El nombre de un residente es privilegio de gerente (usuarios.vecinos_nombre): editar usuarios no alcanza
     await denied('la secretaria no cambia el nombre de un vecino (privilegio de gerente)', () => updateDoc(uref(sec, 'u-v1'), { name: 'Otro nombre' }));
+    // Historial de nombres (2026-12-16): al cambiar el nombre, el servidor guarda el anterior; solo se lee, nadie lo escribe
+    await allowed('historial de nombres: el administrador cambia el nombre del vecino (nuevo dueno)', () => updateDoc(uref(admin, 'u-v1'), { name: 'Nuevo Dueno del 77', updatedAt: ts() }));
+    await waitFor('historial de nombres: el servidor guarda el nombre anterior con quien y cuando', async () => {
+        const snap = await getDoc(rref(admin, 'historial_nombres', 'u-v1'));
+        const names = snap.exists() ? (snap.data().names || []) : [];
+        return names.some((x) => x.field === 'name' && x.name === 'Vecino de la secretaria' && x.newName === 'Nuevo Dueno del 77' && typeof x.byId === 'string' && typeof x.until === 'string' && x.until);   // en el emulador el evento no trae la sesion (byId vacio)
+    });
+    await allowed('historial de nombres: quien ve los usuarios lo lee', () => getDoc(rref(sec, 'historial_nombres', 'u-v1')));
+    await denied('historial de nombres: el vecino no lo lee', () => getDoc(rref(ana, 'historial_nombres', 'u-v1')));
+    await denied('historial de nombres: nadie lo escribe (ni el administrador)', () => setDoc(rref(admin, 'historial_nombres', 'u-v1'), { residentId: 'u-v1', names: [] }));
+    await denied('historial de nombres: ni lo borra', () => deleteDoc(rref(admin, 'historial_nombres', 'u-v1')));
     await denied('la secretaria no edita a un administrador', () => updateDoc(uref(sec, 'u-fernando'), { phone: '5555-0000' }));
     await denied('la secretaria no elimina usuarios', () => deleteDoc(uref(sec, 'u-v1')));
     await denied('la secretaria no cambia privilegios de otros', () => setPriv(sec, 'u-v1', { 'finanzas.usar': true }));

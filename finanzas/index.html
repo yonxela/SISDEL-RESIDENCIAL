@@ -2015,6 +2015,20 @@
             </div>
         </div>
     </div>
+    <!-- SISDEL (2026-12-16): historial de nombres de un residente (los nombres anteriores del residente y de su propietario) -->
+    <div id="modal-name-history" class="fixed inset-0 z-[70] flex items-center justify-center glass-overlay hidden-section opacity-0" onclick="if(event.target===this){closeModal('modal-name-history')}">
+        <div class="bg-white dark:bg-slate-800 w-full max-w-lg mx-4 rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-700 max-h-[88vh] flex flex-col">
+            <div class="flex items-start justify-between gap-3 px-6 pt-5 pb-3 border-b border-slate-100 dark:border-slate-700">
+                <div class="min-w-0">
+                    <h3 class="text-lg font-bold text-slate-800 dark:text-white"><i class="fas fa-clock-rotate-left mr-2 text-blue-500"></i>Historial de nombres</h3>
+                    <p id="nh-sub" class="text-xs text-slate-500 dark:text-slate-400 mt-0.5"></p>
+                </div>
+                <button type="button" onclick="closeModal('modal-name-history')" class="text-slate-400 hover:text-slate-700 dark:hover:text-white" aria-label="Cerrar"><i class="fas fa-times sisdel-x-md"></i></button>
+            </div>
+            <div id="nh-body" class="px-6 py-4 overflow-y-auto space-y-5"></div>
+            <p class="px-6 pb-4 text-[11px] text-slate-500 dark:text-slate-400">Cada vez que se cambia el nombre del residente o el del propietario, el sistema guarda el anterior con la fecha y quién lo cambió. Nadie lo puede borrar ni cambiar.</p>
+        </div>
+    </div>
     <div id="modal-resident" class="fixed inset-0 z-50 flex items-center justify-center glass-overlay hidden-section opacity-0">
         <div class="bg-white dark:bg-slate-800 rounded-2xl shadow-xl w-full max-w-md p-8 max-h-[92vh] overflow-y-auto">
             <!-- SISDEL: el encabezado con la X queda fijo arriba al desplazar el formulario (pedido del usuario el 2026-11-20: al bajar a Guardar
@@ -2050,8 +2064,13 @@
                 <p id="res-closed-note" class="hidden mb-3 text-[11px] px-3 py-2 rounded-md bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300"></p>
                 <div class="space-y-4" data-res-pane="datos">
                     <div>
-                        <label class="block text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase mb-1">Nombre completo *</label>
-                        <input type="text" id="res-name" class="w-full px-4 py-2 bg-slate-50 dark:bg-slate-700 dark:text-white border border-slate-200 dark:border-slate-600 rounded-lg outline-none" required placeholder="Ej. Juan Pérez" autocomplete="off" oninput="resMirrorOwner()">
+                        <div class="flex items-center justify-between gap-2 mb-1">
+                            <label class="block text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase">Nombre completo *</label>
+                            <!-- SISDEL (2026-12-16): los nombres anteriores de este residente y de su propietario (historial_nombres) -->
+                            <button type="button" id="res-name-history-btn" onclick="openNameHistory('name')" class="hidden text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline"><i class="fas fa-clock-rotate-left mr-1"></i>Historial de nombres <span id="res-name-history-count" class="ml-0.5 px-1.5 py-0.5 rounded-full bg-blue-100 dark:bg-blue-900/40 text-[10px]"></span></button>
+                        </div>
+                        <input type="text" id="res-name" class="w-full px-4 py-2 bg-slate-50 dark:bg-slate-700 dark:text-white border border-slate-200 dark:border-slate-600 rounded-lg outline-none" required placeholder="Ej. Juan Pérez" autocomplete="off" oninput="resMirrorOwner(); resNameChangeNote()">
+                        <p id="res-name-change-note" class="hidden text-[11px] font-semibold text-amber-700 dark:text-amber-300 mt-1"></p>
                     </div>
                     <div class="grid grid-cols-5 gap-3">
                         <div class="col-span-2">
@@ -2141,9 +2160,13 @@
                 </div>
                 <div class="space-y-4 hidden" data-res-pane="owner">
                     <div>
-                        <label class="block text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase mb-1">Nombre del propietario</label>
-                        <input type="text" id="res-owner" maxlength="160" class="w-full px-4 py-2 bg-slate-50 dark:bg-slate-700 dark:text-white border border-slate-200 dark:border-slate-600 rounded-lg outline-none" placeholder="Igual al nombre del residente" autocomplete="off" oninput="resOwnerMirror = false">
+                        <div class="flex items-center justify-between gap-2 mb-1">
+                            <label class="block text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase">Nombre del propietario</label>
+                            <button type="button" id="res-owner-history-btn" onclick="openNameHistory('propietario')" class="hidden text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline"><i class="fas fa-clock-rotate-left mr-1"></i>Propietarios anteriores <span id="res-owner-history-count" class="ml-0.5 px-1.5 py-0.5 rounded-full bg-blue-100 dark:bg-blue-900/40 text-[10px]"></span></button>
+                        </div>
+                        <input type="text" id="res-owner" maxlength="160" class="w-full px-4 py-2 bg-slate-50 dark:bg-slate-700 dark:text-white border border-slate-200 dark:border-slate-600 rounded-lg outline-none" placeholder="Igual al nombre del residente" autocomplete="off" oninput="resOwnerMirror = false; resNameChangeNote()">
                         <p class="text-[11px] text-slate-500 dark:text-slate-400 mt-1">Es el nombre de la pestaña Datos. Cámbielo solo si el dueño es otra persona (por ejemplo, si el lote está alquilado).</p>
+                        <p id="res-owner-change-note" class="hidden text-[11px] font-semibold text-amber-700 dark:text-amber-300 mt-1"></p>
                     </div>
                     <div>
                         <label class="block text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase mb-1">NIT</label>
@@ -6883,7 +6906,7 @@
         }
         // SISDEL: busqueda inteligente de residentes (sisdel-busqueda.js): por el principio de cada palabra, sin importar
         // acentos ni mayusculas, en cualquier orden y con los mejores resultados primero. El primer campo es el nombre.
-        function residentSearchFields(r) { return [r.name, r.unit, r.fase, r.contact, r.email, r.propietario, r.nit, r.dpi, unitTypeLabel(r), isAirbnb(r) ? ['Airbnb renta por dias', r.airbnbHost, r.airbnbPhone].filter(Boolean).join(' ') : '']; }
+        function residentSearchFields(r) { return [r.name, r.unit, r.fase, r.contact, r.email, r.propietario, r.nit, r.dpi, unitTypeLabel(r), isAirbnb(r) ? ['Airbnb renta por dias', r.airbnbHost, r.airbnbPhone].filter(Boolean).join(' ') : '', nameHistoryText(r.id)]; }
 
         // ─── SISDEL: fases ───
         // La fase se escribe como "2", "2A" o "Fase 2": el nombre que se muestra siempre dice "Fase" una sola vez
@@ -7189,8 +7212,87 @@
                 timer = setTimeout(() => { if (document.getElementById('residents-table-body')) renderResidents(); }, 150);
             });
         }
+        // ───────── SISDEL: historial de nombres de cada residente (pedido del usuario el 2026-12-16) ─────────
+        // "Al momento de modificar y agregar un nuevo nombre de propietario, el nombre del propietario anterior se va a listado de
+        // ese historial". Lo guarda el SERVIDOR al cambiar el nombre del vecino o el del propietario (historial_nombres,
+        // bitacora/index.js): se cambie desde aqui, desde Administracion o desde Rondas, y nadie lo borra. Llega por el puente
+        // window.parent.sisdelNameHistory de finanzas.html (con "Ver residentes"); se guarda en window (la lista se pinta al
+        // arrancar, antes de que corran las lineas de mas abajo).
+        function nameHistoryOf(id) { const m = window.sisdelNameHistories; const list = m && typeof m.get === 'function' ? m.get(String(id)) : null; return Array.isArray(list) ? list : []; }
+        // Los nombres anteriores en una linea (la busqueda de residentes tambien los encuentra)
+        function nameHistoryText(id) { return nameHistoryOf(id).map(x => x.name).join(' '); }
+        function startNameHistory() {
+            if (window.sisdelNameHistoryWatching) return;
+            let bridge = null;
+            try { bridge = window.parent && window.parent !== window ? window.parent.sisdelNameHistory : null; } catch (e) { bridge = null; }
+            if (!bridge || typeof bridge.watch !== 'function') return;
+            window.sisdelNameHistoryWatching = true;
+            let timer = null;
+            bridge.watch((map) => {
+                window.sisdelNameHistories = map;
+                paintResNameHistory();
+                clearTimeout(timer);
+                // Con una busqueda escrita, la lista se vuelve a pintar (ahora tambien encuentra los nombres anteriores)
+                timer = setTimeout(() => { const q = document.getElementById('res-search'); if (q && q.value.trim() && document.getElementById('residents-table-body')) renderResidents(); }, 150);
+            });
+        }
+        function nameHistoryAvailable() { return !!window.sisdelNameHistoryWatching; }
+        // Los botones del formulario: solo al editar un residente que ya existe, con cuantos nombres anteriores tiene
+        function paintResNameHistory() {
+            const id = residentBeingEditedId;
+            const on = nameHistoryAvailable() && id !== null && id !== undefined;
+            const list = on ? nameHistoryOf(id) : [];
+            [['res-name-history-btn', 'res-name-history-count', 'name'], ['res-owner-history-btn', 'res-owner-history-count', 'propietario']].forEach(([btnId, countId, field]) => {
+                const btn = document.getElementById(btnId);
+                const count = document.getElementById(countId);
+                if (btn) btn.classList.toggle('hidden', !on);
+                const n = list.filter(x => x.field === field).length;
+                if (count) { count.textContent = String(n); count.classList.toggle('hidden', !n); }
+            });
+            resNameChangeNote();
+        }
+        // Mientras se escribe un nombre nuevo: el de antes pasara al historial al guardar
+        function resNameChangeNote() {
+            const r = residentBeingEditedId !== null && residentBeingEditedId !== undefined ? (Store.get('residents') || []).find(x => String(x.id) === String(residentBeingEditedId)) : null;
+            const same = (a, b) => String(a || '').replace(/\s+/g, ' ').trim().toUpperCase() === String(b || '').replace(/\s+/g, ' ').trim().toUpperCase();
+            const paint = (noteId, was, now) => {
+                const el = document.getElementById(noteId);
+                if (!el) return;
+                const show = !!r && nameHistoryAvailable() && String(was || '').trim() !== '' && !same(was, now);
+                el.classList.toggle('hidden', !show);
+                el.textContent = show ? 'Al guardar, «' + String(was).replace(/\s+/g, ' ').trim() + '» pasará al historial de nombres anteriores.' : '';
+            };
+            paint('res-name-change-note', r && r.name, (document.getElementById('res-name') || {}).value);
+            // El propietario en blanco es "el mismo del residente": solo un propietario escrito pasa al historial
+            paint('res-owner-change-note', r && r.propietario, (document.getElementById('res-owner') || {}).value);
+        }
+        function openNameHistory(first) {
+            const r = (Store.get('residents') || []).find(x => String(x.id) === String(residentBeingEditedId));
+            if (!r) return;
+            const list = nameHistoryOf(r.id);
+            const when = (iso) => { const d = new Date(iso); return isNaN(d) ? '' : d.toLocaleDateString('es-GT', { day: '2-digit', month: '2-digit', year: 'numeric' }) + ' ' + d.toLocaleTimeString('es-GT', { hour: 'numeric', minute: '2-digit' }); };
+            const section = (field) => {
+                const own = list.filter(x => x.field === field);
+                const current = field === 'name' ? r.name : (r.propietario || r.name);
+                const title = field === 'name' ? 'Nombres anteriores del residente' : 'Propietarios anteriores';
+                const items = own.length ? own.map(x => `<li class="nh-item p-3 rounded-xl border border-slate-200 dark:border-slate-600 bg-slate-50 dark:bg-slate-700/40">
+                        <p class="nh-name font-bold text-slate-800 dark:text-white">${bankEsc(x.name)}</p>
+                        <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Hasta el ${bankEsc(when(x.until))}${x.byName ? ' · lo cambió ' + bankEsc(x.byName) : ''}</p>
+                        <p class="text-xs text-slate-600 dark:text-slate-300 mt-0.5"><i class="fas fa-arrow-right mr-1 text-slate-400"></i>${x.newName ? 'Lo reemplazó: ' + bankEsc(x.newName) : 'Pasó a ser el mismo nombre del residente'}</p>
+                    </li>`).join('')
+                    : `<li class="text-sm text-slate-500 dark:text-slate-400">Todavía no se ha cambiado. Cuando se cambie, el nombre anterior quedará aquí.</li>`;
+                return `<section data-nh="${field}"><p class="text-[11px] font-bold uppercase text-slate-500 dark:text-slate-400 mb-1">${title}</p>
+                    <p class="text-sm text-slate-700 dark:text-slate-200 mb-2">Actual: <b class="nh-current">${bankEsc(current || '')}</b></p>
+                    <ul class="space-y-2">${items}</ul></section>`;
+            };
+            const order = first === 'propietario' ? ['propietario', 'name'] : ['name', 'propietario'];
+            document.getElementById('nh-sub').textContent = [r.unit, r.name].filter(Boolean).join(' - ');
+            document.getElementById('nh-body').innerHTML = order.map(section).join('');
+            openModal('modal-name-history');
+        }
         function renderResidents() {
             startResidentCodes();
+            startNameHistory();   // SISDEL: los nombres anteriores (busqueda y Editar residente)
             const all = Store.get('residents');
             const closedCount = all.filter(r => !isResidentActive(r)).length;
             const view = residentsView();
@@ -9204,6 +9306,7 @@
                 else { document.getElementById('res-country-code').value = '+502'; document.getElementById('res-contact').value = ct; }
             } else { document.getElementById('res-country-code').value = '+502'; document.getElementById('res-contact').value = ct; }
             resMarkClean(); resNavRefresh();   // SISDEL: estado limpio y contador de la navegacion
+            paintResNameHistory();   // SISDEL: el boton Historial de nombres con cuantos tiene
         }
 
         // Contactar (menu de tres puntos de cada residente): abre la ventana "Contactar al residente" (ver abajo): se elige que enviar
@@ -18483,6 +18586,7 @@
             }
             if (id === 'modal-resident') {
                 residentBeingEditedId = null;
+                paintResNameHistory();   // SISDEL: un residente nuevo no tiene historial de nombres
                 const titleEl = document.getElementById('title-modal-res'); if (titleEl) titleEl.textContent = 'Nuevo Residente';
                 const unitEl = document.getElementById('res-unit'); if (unitEl) unitEl.value = nextResidentRef();
                 // SISDEL: un residente nuevo tiene que decir si es lote o casa (los reportes se sacan por separado)

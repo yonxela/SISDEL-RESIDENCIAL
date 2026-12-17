@@ -180,7 +180,7 @@
             const who = isIn && typeof options.residentName === 'function' ? options.residentName(t.resiId) : '';
             const concept = [t.concept || (isIn ? 'Pago' : 'Gasto'), who].filter(Boolean).join(' · ');
             entries.push({
-                source: 'oikos', id: t.id, date: t.date || t.created_at, created_at: t.created_at,
+                source: 'oikos', id: t.id, date: t.date || t.created_at, created_at: t.created_at, resiId: t.resiId == null ? '' : String(t.resiId),
                 type: isIn ? 'pago' : 'gasto', typeLabel: isIn ? 'Pago registrado' : 'Gasto registrado',
                 concept, detail: isIn ? concept : [concept, noteLine(t.notes)].filter(Boolean).join(' · '),
                 reference: t.receiptNum ? String(t.receiptNum) : '', receipt: t.receiptNum ? String(t.receiptNum) : '',
@@ -241,9 +241,97 @@
         return fromCents(cents(todayBalance) - (cents(book.balance) - cents(account.openingBalance)));
     }
 
+    // ── Busqueda inteligente en el libro de una cuenta (pedido del usuario el 2026-12-16: "buscador inteligente por numero de
+    // boleta, nombre, lote, cantidad depositada etc") ──
+    // parseAmount: lo escrito como un monto o un rango de montos, en centavos. null si no es un numero.
+    //   "350", "Q350", "350.00", "Q 1,200.50"          -> { min, max } iguales (exacto)
+    //   "300-500", "300 a 500", "Q300 al Q500"          -> rango (en cualquier orden)
+    //   ">1000", ">= 1000", "mas de 1000", "mayor a 1000", "<200", "menos de 200", "menor a 200"
+    // `strict` = no puede ser otra cosa que un monto (lleva Q, decimales, comas, un rango o un signo); un entero solo ("350")
+    // tambien puede ser un lote o parte de una boleta. `digits` = el entero tal cual se escribio (para lote y boleta).
+    function parseAmount(text) {
+        const raw = String(text == null ? '' : text).trim().toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+        if (!raw) return null;
+        const num = String.raw`q?\s*(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d{1,2}))?`;
+        const toCents = (int, dec) => Number(String(int).replace(/,/g, '')) * 100 + (dec ? Number(String(dec).padEnd(2, '0')) : 0);
+        let m = new RegExp(`^${num}$`).exec(raw);
+        if (m) {
+            const c = toCents(m[1], m[2]);
+            const plain = /^\d+$/.test(raw);
+            return { min: c, max: c, strict: !plain, digits: plain ? raw : '' };
+        }
+        m = new RegExp(`^${num}\\s*(?:-|a|al|hasta)\\s*${num}$`).exec(raw);
+        if (m) {
+            const a = toCents(m[1], m[2]);
+            const b = toCents(m[3], m[4]);
+            return { min: Math.min(a, b), max: Math.max(a, b), strict: true, digits: '' };
+        }
+        m = new RegExp(`^(>=|<=|>|<|mas de|mayor a|mayor de|desde|menos de|menor a|menor de|hasta)\\s*${num}$`).exec(raw);
+        if (m) {
+            const c = toCents(m[2], m[3]);
+            const up = /^(>|mas|mayor|desde)/.test(m[1]);
+            const inclusive = m[1] === '>=' || m[1] === '<=' || m[1] === 'desde' || m[1] === 'hasta';
+            return up ? { min: inclusive ? c : c + 1, max: Infinity, strict: true, digits: '' }
+                : { min: 0, max: inclusive ? c : c - 1, strict: true, digits: '' };
+        }
+        return null;
+    }
+    const alnum = (v) => String(v == null ? '' : v).toLowerCase().replace(/[^0-9a-z]/g, '');
+    const noZeros = (v) => alnum(v).replace(/^0+(?=\d)/, '');
+    // searchRows(rows, text, opts): las lineas del libro que coinciden, EN SU ORDEN (el libro va por fecha con su saldo).
+    // opts: { score(q, fields, loose) de SisdelBusqueda, query(text) de SisdelBusqueda, fields(row) -> textos de la linea
+    // (detalle, boleta, recibo, fecha, montos, lote...), unitOf(row) -> lote o casa del residente de un pago }.
+    //   - un monto escrito como monto ("Q350", "350.00", "300-500", ">1000"): las lineas de ese monto (depositado o gastado);
+    //   - un entero solo: hasta 6 cifras, las de ese monto, las del lote con ese numero y la boleta o recibo que lo es
+    //     (sin ceros a la izquierda) o lo contiene (desde 4 cifras); con 7 cifras o mas es una boleta: las que la contienen;
+    //   - lo demas (nombres, conceptos, "roberto 700", "dic"...): la busqueda inteligente de siempre en todos los textos
+    //     (sin acentos ni mayusculas, cada palabra el principio de una palabra; si nada coincide, en cualquier parte).
+    // Devuelve { rows, mode ('' | 'monto' | 'numero' | 'boleta' | 'texto'), amount, count, totalIn, totalOut }.
+    function searchRows(rows, text, opts) {
+        const options = opts || {};
+        const list = Array.isArray(rows) ? rows : [];
+        const t = String(text == null ? '' : text).trim();
+        const done = (found, mode, amount) => {
+            let inC = 0;
+            let outC = 0;
+            found.forEach((r) => { inC += cents(r.in); outC += cents(r.out); });
+            return { rows: found, mode, amount: amount || null, count: found.length, totalIn: fromCents(inC), totalOut: fromCents(outC) };
+        };
+        if (!t) return done(list.slice(), '', null);
+        const amountOf = (r) => cents(r.in) || cents(r.out);
+        const amount = parseAmount(t);
+        if (amount && amount.strict) return done(list.filter((r) => { const a = amountOf(r); return a >= amount.min && a <= amount.max; }), 'monto', amount);
+        if (amount && amount.digits.length >= 7) {
+            const d = amount.digits;
+            return done(list.filter((r) => alnum(r.doc).includes(d) || alnum(r.receipt).includes(d)), 'boleta', null);
+        }
+        if (amount) {
+            const d = amount.digits;
+            const n = noZeros(d);
+            const unitOf = typeof options.unitOf === 'function' ? options.unitOf : () => '';
+            return done(list.filter((r) => {
+                if (amountOf(r) === amount.min) return true;
+                const unit = unitOf(r);
+                if (unit && (noZeros(unit) === n || noZeros(String(unit).replace(/^\D+/, '')) === n)) return true;
+                if (noZeros(r.doc) === n || noZeros(r.receipt) === n) return true;
+                return d.length >= 4 && (alnum(r.doc).includes(d) || alnum(r.receipt).includes(d));
+            }), 'numero', amount);
+        }
+        const score = typeof options.score === 'function' ? options.score : null;
+        const fields = typeof options.fields === 'function' ? options.fields : (r) => [r.detail || r.concept, r.doc, r.receipt, r.typeLabel];
+        if (!score) {
+            const low = t.toLowerCase();
+            return done(list.filter((r) => fields(r).some((f) => String(f || '').toLowerCase().includes(low))), 'texto', null);
+        }
+        const q = typeof options.query === 'function' ? options.query(t) : t;
+        let found = list.filter((r) => score(q, fields(r), false) > 0);
+        if (!found.length) found = list.filter((r) => score(q, fields(r), true) > 0);
+        return done(found, 'texto', null);
+    }
+
     return {
         ACCOUNT_TYPES, MOVEMENT_TYPES, accountTypeLabel, movementTypeLabel, directionOf,
         byOpening, favoriteTimeline, favoriteAt, currentFavorite, automaticByAccount, ledger, balances, openingFromToday,
-        historyFromOf, historyRuleOf, historyMatches, unassigned, startDay
+        historyFromOf, historyRuleOf, historyMatches, unassigned, startDay, parseAmount, searchRows
     };
 });

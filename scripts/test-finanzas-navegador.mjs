@@ -1368,6 +1368,62 @@ async function run() {
             equal('todo queda guardado', await idle(), 'ok');
         }
 
+        console.log('\nBancos: buscador inteligente del libro (2026-12-16)');
+        {
+            const bk = await oikos(`(() => {
+                const realGet = Store.get;
+                const res = (realGet.call(Store, 'residents') || []).find((r) => r.unit && r.name && !r.deleted) || {};
+                const at = '2026-12-01T15:00:00.000Z';
+                const extra = [
+                    { id: 'bk-t1', type: 'income', amount: 777.77, resiId: res.id, date: at, created_at: at, concept: 'Cuota de prueba del buscador', receiptNum: 'BU0001', docNum: '55443322' },
+                    { id: 'bk-t2', type: 'income', amount: 1234, resiId: null, date: '2026-12-02T15:00:00.000Z', created_at: '2026-12-02T15:00:00.000Z', concept: 'Otro ingreso', receiptNum: 'BU0002', docNum: '99887766' },
+                    { id: 'bk-t3', type: 'expense', amount: 55.5, date: '2026-12-03T15:00:00.000Z', created_at: '2026-12-03T15:00:00.000Z', concept: 'Ferretería del buscador', receiptNum: 'EG9001', docNum: 'F-9090' }
+                ];
+                window.__bkReal = { get: realGet, banks: window.parent.sisdelBancos };
+                Store.get = function (k) { const v = realGet.apply(Store, arguments); return k === 'transactions' ? (v || []).concat(extra) : v; };
+                window.parent.sisdelBancos = { available: true, subscribe: () => () => {}, state: { ready: true, error: null, movements: [], favorites: [], accounts: [{ id: 'bk-busca', bankName: 'Banco del Buscador', accountNumber: '400-9', accountType: 'monetaria', currency: 'GTQ', openingBalance: 0, openedAt: '2020-01-01T00:00:00.000Z', active: true }] } };
+                navigate('banks');
+                openBankAccount('bk-busca');
+                document.getElementById('bank-from').value = ''; document.getElementById('bank-to').value = '';
+                renderBankDetail();
+                return { unit: String(res.unit || ''), first: String(res.name || '').split(/\s+/)[0] || '', total: document.querySelectorAll('#bank-rows tr').length };
+            })()`);
+            const type = async (text) => {
+                await oikos(`(() => { const el = document.getElementById('bank-search'); el.value = ${JSON.stringify('X')}.replace('X', ${JSON.stringify(text)}); el.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+                await sleep(400);
+                return oikos(`(() => ({
+                    ids: [...document.querySelectorAll('#bank-rows tr')].map((tr) => { const b = tr.querySelector('[data-id]'); return b ? b.dataset.id : ''; }).filter(Boolean),
+                    info: document.getElementById('bank-search-info').textContent, infoShown: !document.getElementById('bank-search-info').classList.contains('hidden'),
+                    marks: document.querySelectorAll('#bank-rows mark').length, hits: document.querySelectorAll('#bank-rows .bank-amount-hit').length,
+                    clearShown: !document.getElementById('bank-search-clear').classList.contains('hidden'), empty: document.getElementById('bank-rows').textContent
+                }))()`);
+            };
+            const byAmount = await type('Q777.77');
+            record('un monto (Q777.77): solo ese movimiento, con el monto marcado y lo depositado en la linea de arriba', JSON.stringify(byAmount.ids) === '["bk-t1"]' && byAmount.hits === 1 && byAmount.infoShown && /1 de/.test(byAmount.info) && /Q777\.77/.test(byAmount.info) && byAmount.clearShown, JSON.stringify(byAmount));
+            const byRange = await type('1000-2000');
+            record('un rango de montos (1000-2000)', byRange.ids.includes('bk-t2') && !byRange.ids.includes('bk-t1'), JSON.stringify(byRange.ids));
+            const byDoc = await type('99887766');
+            record('la boleta completa', JSON.stringify(byDoc.ids) === '["bk-t2"]', JSON.stringify(byDoc.ids));
+            const byLote = await type(bk.unit);
+            record('el lote del residente', byLote.ids.includes('bk-t1'), JSON.stringify({ unit: bk.unit, ids: byLote.ids }));
+            const byName = await type(bk.first.toLowerCase());
+            record('el nombre (en minusculas), resaltado en el detalle', byName.ids.includes('bk-t1') && byName.marks > 0, JSON.stringify({ name: bk.first, ids: byName.ids, marks: byName.marks }));
+            const byWord = await type('ferreteria');
+            record('el concepto de un gasto sin el acento', JSON.stringify(byWord.ids) === '["bk-t3"]', JSON.stringify(byWord.ids));
+            const exp = await oikos(`(() => { const d = bankReportData(); return [d.totals[0], d.totals[6], /búsqueda «ferreteria»/.test(d.summary)]; })()`);
+            record('al exportar con una busqueda, el total es de lo encontrado y el resumen lo dice', exp[0] === 'TOTAL ENCONTRADO' && /55\.50/.test(exp[1]) && exp[2], JSON.stringify(exp));
+            await oikos(`(() => { document.getElementById('bank-from').value = '2000-01-01'; document.getElementById('bank-to').value = '2000-01-31'; })()`);
+            const outside = await type('Q777.77');
+            record('fuera de las fechas elegidas lo dice y ofrece buscar en todas las fechas', !outside.ids.length && /otras fechas/.test(outside.info) && /otras fechas/.test(outside.empty), JSON.stringify(outside));
+            const all = await oikos(`(() => { bankSearchAllDates(); return [...document.querySelectorAll('#bank-rows [data-id]')].map((b) => b.dataset.id); })()`);
+            record('"buscar en todas las fechas" quita Desde y Hasta y lo encuentra', JSON.stringify(all) === '["bk-t1"]', JSON.stringify(all));
+            const esc = await oikos(`(() => { const el = document.getElementById('bank-search'); el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); return null; })()`);
+            await sleep(400);
+            const cleared = await oikos(`[document.getElementById('bank-search').value, document.getElementById('bank-search-info').classList.contains('hidden'), document.querySelectorAll('#bank-rows tr').length]`);
+            record('Escape borra la busqueda y vuelve todo el libro', cleared[0] === '' && cleared[1] === true && cleared[2] === bk.total, JSON.stringify({ cleared, total: bk.total }));
+            await oikos(`(() => { Store.get = window.__bkReal.get; window.parent.sisdelBancos = window.__bkReal.banks; navigate('accounting'); })()`);
+        }
+
         console.log('\nClave del residente bajo el nombre (solo con el privilegio de ver codigos)');
         const anaCode = (await db.collection('codigos').where('userId', '==', 'u-ana').get()).docs[0].id;
         await oikos(`(() => { navigate('residents'); const s = document.getElementById('res-search'); if (s) { s.value = ''; resSearchChanged(); } resTypeChanged(''); renderResidents(); })()`);

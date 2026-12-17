@@ -30,7 +30,7 @@
          reportes de SISDEL (reportes-export.js, el mismo del panel Reportes) -->
     <script src="./sisdel-reportes.js?v=20261215b"></script>
     <!-- SISDEL: bancos (que le toca a cada cuenta, libro y saldos) -->
-    <script src="./sisdel-bancos.js?v=20261215b"></script>
+    <script src="./sisdel-bancos.js?v=20261216a"></script>
     <script src="./sisdel-presupuesto.js?v=20261215b"></script>
     <script src="../reportes-export.js?v=20261115a"></script>
     <!-- SISDEL: el QR del boton de panico de cada vecino (el mismo modulo de Reportes > QR de panico y de panico.html) -->
@@ -297,6 +297,10 @@
         @media (min-width: 640px) { #modal-resident > div { zoom: 1.3; max-height: calc(92vh / 1.3); } }
         /* SISDEL: lo que coincide con lo escrito en una busqueda (sisdel-busqueda.js) */
         mark.sisdel-mark, .sisdel-results mark { background: rgba(59, 130, 246, 0.28); color: inherit; border-radius: 2px; padding: 0 1px; }
+        /* SISDEL (2026-12-16): la busqueda del libro de Bancos: lo escrito resaltado y el monto encontrado con un marco ambar */
+        #bank-rows mark { background: rgba(245, 158, 11, 0.32); color: inherit; border-radius: 2px; padding: 0 1px; }
+        #bank-rows .bank-amount-hit { outline: 2px solid #f59e0b; outline-offset: 2px; border-radius: 4px; background: rgba(245, 158, 11, 0.14); }
+        #bank-search::-webkit-search-cancel-button { display: none; }
         /* SISDEL: OIKOS sigue el tema de SISDEL (oscuro, salvo que el usuario elija el claro en su panel; ver applySettings)
            con los mismos colores del resto del sistema: fondo #0f172a, tarjetas y ventanas #1e293b, campos oscuros con
            borde tenue y azul #2563eb al enfocarlos */
@@ -1014,7 +1018,7 @@
                             <div class="flex flex-wrap items-end gap-3 border-t border-slate-100 dark:border-slate-700 pt-4">
                                 <div><label class="block text-[11px] font-semibold uppercase text-slate-500 dark:text-slate-400 mb-1">Desde</label><input type="date" id="bank-from" class="px-3 py-2 bg-slate-50 dark:bg-slate-700 dark:text-white border border-slate-200 dark:border-slate-600 rounded-lg outline-none text-sm"></div>
                                 <div><label class="block text-[11px] font-semibold uppercase text-slate-500 dark:text-slate-400 mb-1">Hasta</label><input type="date" id="bank-to" class="px-3 py-2 bg-slate-50 dark:bg-slate-700 dark:text-white border border-slate-200 dark:border-slate-600 rounded-lg outline-none text-sm"></div>
-                                <div class="relative flex-1 min-w-[12rem] max-w-xs"><i class="fas fa-search absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-sm"></i><input type="text" id="bank-search" autocomplete="off" oninput="renderBankDetail()" class="w-full pl-9 pr-3 py-2 bg-slate-50 dark:bg-slate-700 dark:text-white border border-slate-200 dark:border-slate-600 rounded-lg outline-none text-sm" placeholder="Buscar detalle, boleta, factura o recibo..."></div>
+                                <div class="relative flex-1 min-w-[14rem] max-w-md"><i class="fas fa-search absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-sm"></i><input type="search" id="bank-search" autocomplete="off" oninput="bankSearchInput()" onkeydown="bankSearchKey(event)" class="w-full pl-9 pr-9 py-2 bg-slate-50 dark:bg-slate-700 dark:text-white border border-slate-200 dark:border-slate-600 rounded-lg outline-none text-sm focus:border-blue-500" placeholder="Buscar boleta, nombre, lote, monto (350 o 300-500), recibo o fecha..." title="Escriba un nombre o concepto; un monto (350, Q350.00, 300-500, &gt;1000); un lote; o el número de boleta, factura o recibo"><button type="button" id="bank-search-clear" onclick="bankSearchClear()" class="hidden absolute right-2 top-1/2 -translate-y-1/2 w-6 h-6 rounded-full text-slate-400 hover:text-slate-700 dark:hover:text-white hover:bg-slate-200 dark:hover:bg-slate-600" title="Borrar la búsqueda (Esc)" aria-label="Borrar la búsqueda"><i class="fas fa-times text-xs"></i></button></div>
                                 <button type="button" onclick="renderBankDetail()" class="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg font-semibold text-sm transition"><i class="fas fa-sync-alt mr-1.5"></i>Actualizar</button>
                                 <div class="ml-auto flex gap-2 flex-wrap">
                                     <button type="button" onclick="toggleBankChart()" class="px-4 py-2 bg-violet-600 hover:bg-violet-700 text-white rounded-lg font-semibold text-sm transition"><i class="fas fa-chart-bar mr-1.5"></i><span id="bank-chart-label">Ver gráfica</span></button>
@@ -1024,6 +1028,7 @@
                                     <button type="button" onclick="bankExport('whatsapp')" class="px-4 py-2 bg-[#25D366] hover:bg-[#1DA851] text-white rounded-lg font-semibold text-sm transition"><i class="fab fa-whatsapp mr-1.5"></i>WhatsApp</button>
                                 </div>
                             </div>
+                            <p id="bank-search-info" class="hidden mt-3 text-sm text-slate-600 dark:text-slate-300"></p>
                             <div id="bank-summary" class="grid grid-cols-2 md:grid-cols-4 gap-3"></div>
                         </div>
                         <div id="bank-chart-wrap" class="hidden bg-white dark:bg-slate-800 rounded-2xl shadow-sm border border-slate-100 dark:border-slate-700 p-5">
@@ -5776,6 +5781,8 @@
             document.getElementById('bank-chart-label').textContent = 'Ver gráfica';
             const search = document.getElementById('bank-search');
             if (search) search.value = '';
+            const searchClear = document.getElementById('bank-search-clear');
+            if (searchClear) searchClear.classList.add('hidden');
             document.getElementById('bank-list-pane').classList.add('hidden');
             document.getElementById('bank-detail-pane').classList.remove('hidden');
             renderBankDetail();
@@ -5789,8 +5796,79 @@
             const to = document.getElementById('bank-to').value || '';
             const book = SisdelBancos.ledger(account, { accounts: d.accounts, favorites: d.favorites, txs: d.txs, manual: d.manual }, { from, to, dayKey: localDayKey, residentName: bankResidentName });
             const text = (document.getElementById('bank-search')?.value || '').trim();
-            const rows = text ? SisdelBusqueda.filter(book.rows, text, r => [r.detail || r.concept, r.doc, r.receipt, r.typeLabel]) : book.rows;
-            return { d, account, book, rows, from, to, favorite: SisdelBancos.currentFavorite(d.accounts, d.favorites) === account.id };
+            // SISDEL (2026-12-16): busqueda inteligente por boleta, nombre, lote, monto (350, Q350.00, 300-500, >1000), recibo,
+            // fecha o concepto (SisdelBancos.searchRows); con lo encontrado, sus totales y, si en el periodo no hay nada, cuantos
+            // hay en otras fechas
+            const search = text ? bankSearch(book.rows, text) : null;
+            const rows = search ? search.rows : book.rows;
+            let outside = 0;
+            if (search && !search.count && (from || to)) {
+                const all = SisdelBancos.ledger(account, { accounts: d.accounts, favorites: d.favorites, txs: d.txs, manual: d.manual }, { dayKey: localDayKey, residentName: bankResidentName });
+                outside = bankSearch(all.rows, text).count;
+            }
+            return { d, account, book, rows, from, to, text, search, outside, favorite: SisdelBancos.currentFavorite(d.accounts, d.favorites) === account.id };
+        }
+        // Lote o casa del residente de un pago (para buscar por lote)
+        function bankResidentUnit(id) {
+            if (id === undefined || id === null || id === '') return '';
+            const r = (Store.get('residents') || []).find(x => String(x.id) === String(id));
+            return r ? String(r.unit || '') : '';
+        }
+        function bankSearch(rows, text) {
+            const cur = (bankData().accounts.find(a => a.id === bankCurrentId) || {}).currency;
+            const amounts = (v) => v ? [bankMoney(v, cur), Number(v).toFixed(2), String(Math.round(v * 100) % 100 ? Number(v).toFixed(2) : Math.round(v))] : [];
+            return SisdelBancos.searchRows(rows, text, {
+                score: SisdelBusqueda.score, query: SisdelBusqueda.query,
+                unitOf: r => bankResidentUnit(r.resiId),
+                fields: r => {
+                    const unit = bankResidentUnit(r.resiId);
+                    return [r.detail || r.concept, r.doc, r.receipt, r.typeLabel, r.concept, unit ? 'lote ' + unit + ' casa ' + unit : '',
+                        new Date(r.date).toLocaleDateString('es-GT'), r.in ? 'depositado deposito ingreso pago' : 'gastado gasto egreso', ...amounts(r.in || r.out)];
+                }
+            });
+        }
+        var bankSearchTimer = null;
+        function bankSearchInput() {
+            const el = document.getElementById('bank-search');
+            const clear = document.getElementById('bank-search-clear');
+            if (clear) clear.classList.toggle('hidden', !(el && el.value));
+            clearTimeout(bankSearchTimer);
+            bankSearchTimer = setTimeout(renderBankDetail, 150);
+        }
+        function bankSearchClear() {
+            const el = document.getElementById('bank-search');
+            if (el) { el.value = ''; el.focus(); }
+            bankSearchInput();
+        }
+        function bankSearchKey(e) {
+            if (e.key === 'Escape') { e.preventDefault(); bankSearchClear(); }
+            else if (e.key === 'Enter') { e.preventDefault(); clearTimeout(bankSearchTimer); renderBankDetail(); }
+        }
+        // Quita las fechas Desde y Hasta para buscar en todo el libro
+        function bankSearchAllDates() {
+            document.getElementById('bank-from').value = '';
+            document.getElementById('bank-to').value = '';
+            renderBankDetail();
+        }
+        // La linea que dice que se encontro: cuantos, lo depositado y gastado de lo encontrado y como se leyo lo escrito
+        function paintBankSearchInfo(now) {
+            const el = document.getElementById('bank-search-info');
+            if (!el) return;
+            if (!now || !now.search) { el.classList.add('hidden'); el.innerHTML = ''; return; }
+            const s = now.search;
+            const cur = now.account.currency;
+            const a = s.amount;
+            const money = (c) => bankMoney(c / 100, cur);
+            const how = s.mode === 'monto' ? (a.max === Infinity ? 'montos de ' + money(a.min) + ' o más' : a.min === 0 && a.max !== a.min ? 'montos hasta ' + money(a.max) : a.min === a.max ? 'monto de ' + money(a.min) : 'montos de ' + money(a.min) + ' a ' + money(a.max))
+                : s.mode === 'numero' ? 'monto de ' + money(a.min) + ', lote ' + a.digits + ' o boleta / recibo ' + a.digits
+                : s.mode === 'boleta' ? 'boleta o recibo con ' + now.text
+                : 'nombre, lote, concepto, boleta, recibo o fecha';
+            const period = now.from || now.to ? ' en el período elegido' : '';
+            const parts = [`<b>${s.count}</b> de ${now.book.rows.length} movimiento${now.book.rows.length === 1 ? '' : 's'}${period}`, `buscando ${bankEsc(how)}`];
+            if (s.count) parts.push(`depositado <b class="text-emerald-600 dark:text-emerald-400">${bankEsc(bankMoney(s.totalIn, cur))}</b>`, `gastado <b class="text-rose-600 dark:text-rose-400">${bankEsc(bankMoney(s.totalOut, cur))}</b>`);
+            const more = !s.count && now.outside ? ` <button type="button" onclick="bankSearchAllDates()" class="ml-1 font-semibold text-blue-600 dark:text-blue-400 hover:underline">Hay ${now.outside} en otras fechas: buscar en todas las fechas</button>` : '';
+            el.innerHTML = '<i class="fas fa-search mr-1.5 text-slate-400"></i>' + parts.join(' · ') + more;
+            el.classList.remove('hidden');
         }
         function renderBankDetail() {
             const now = bankLedgerNow();
@@ -5811,8 +5889,17 @@
             document.getElementById('bank-summary').innerHTML = box('Saldo anterior', book.previous, 'text-slate-800 dark:text-white') + box('Total depositado', book.totalIn, 'text-emerald-600 dark:text-emerald-400') + box('Total gastado', book.totalOut, 'text-rose-600 dark:text-rose-400') + box('Saldo al cierre', book.closing, 'text-indigo-600 dark:text-indigo-300');
             const canAnnul = !!sisdelBanks();
             const tbody = document.getElementById('bank-rows');
+            paintBankSearchInfo(now);
+            // Lo buscado resaltado: el texto en el detalle, la boleta y el recibo; el monto con un marco
+            const sMode = now.search ? now.search.mode : '';
+            const hl = (v) => sMode && sMode !== 'monto' ? SisdelBusqueda.highlight(String(v == null ? '' : v), now.text) : bankEsc(v);
+            const amtHit = (v) => {
+                if (!v || !(sMode === 'monto' || sMode === 'numero')) return '';
+                const c = Math.round(v * 100);
+                return c >= now.search.amount.min && c <= now.search.amount.max ? ' bank-amount-hit' : '';
+            };
             if (!rows.length) {
-                tbody.innerHTML = `<tr><td colspan="9" class="px-4 py-10 text-center text-slate-500 dark:text-slate-400">${(document.getElementById('bank-search')?.value || '').trim() ? 'Ningún movimiento coincide con la búsqueda.' : 'No hay movimientos en este período. Los pagos y gastos que se registren después de abrir la cuenta aparecerán aquí si es la favorita.'}</td></tr>`;
+                tbody.innerHTML = `<tr><td colspan="9" class="px-4 py-10 text-center text-slate-500 dark:text-slate-400">${(document.getElementById('bank-search')?.value || '').trim() ? 'Ningún movimiento coincide con la búsqueda' + (now.outside ? ' en estas fechas (hay ' + now.outside + ' en otras fechas).' : '.') : 'No hay movimientos en este período. Los pagos y gastos que se registren después de abrir la cuenta aparecerán aquí si es la favorita.'}</td></tr>`;
             } else {
                 // SISDEL (2026-12-15): Fecha, Recibo, Detalle, No. de boleta y Depositado, No. de factura y Gastado, Saldo
                 tbody.innerHTML = rows.map(r => {
@@ -5822,7 +5909,7 @@
                         ? `<button type="button" onclick="openTxDetail(this.dataset.id)" data-id="${bankEsc(r.id)}" class="text-slate-400 hover:text-blue-600 px-1" title="Ver el detalle del movimiento"><i class="fas fa-eye"></i></button>`
                         : (canAnnul ? `<button type="button" onclick="openBankAnnul(this.dataset.id)" data-id="${bankEsc(r.id)}" class="text-slate-400 hover:text-rose-600 px-1" title="Anular"><i class="fas fa-ban"></i></button>` : '');
                     const detail = auto ? (r.detail || r.concept) : (r.concept || r.typeLabel);
-                    return `<tr class="hover:bg-slate-50 dark:hover:bg-slate-700/30"><td class="px-3 py-2.5 whitespace-nowrap">${bankEsc(new Date(r.date).toLocaleDateString('es-GT'))}</td><td class="px-3 py-2.5 whitespace-nowrap font-mono text-xs text-slate-500 dark:text-slate-400">${bankEsc(r.receipt || '')}</td><td class="px-3 py-2.5 min-w-[14rem]">${tag}${bankEsc(detail)}</td><td class="bank-doc-in px-3 py-2.5 font-mono text-xs whitespace-nowrap">${r.in ? bankEsc(r.doc || '') : ''}</td><td class="px-3 py-2.5 text-right font-mono whitespace-nowrap text-emerald-600 dark:text-emerald-400">${r.in ? bankEsc(bankMoney(r.in, cur)) : ''}</td><td class="bank-doc-out px-3 py-2.5 font-mono text-xs whitespace-nowrap">${r.out ? bankEsc(r.doc || '') : ''}</td><td class="px-3 py-2.5 text-right font-mono whitespace-nowrap text-rose-600 dark:text-rose-400">${r.out ? bankEsc(bankMoney(r.out, cur)) : ''}</td><td class="px-3 py-2.5 text-right font-mono whitespace-nowrap font-semibold ${r.balance < 0 ? 'text-rose-600 dark:text-rose-400' : ''}">${bankEsc(bankMoney(r.balance, cur))}</td><td class="px-2 py-2.5 text-center">${action}</td></tr>`;
+                    return `<tr class="hover:bg-slate-50 dark:hover:bg-slate-700/30"><td class="px-3 py-2.5 whitespace-nowrap">${bankEsc(new Date(r.date).toLocaleDateString('es-GT'))}</td><td class="px-3 py-2.5 whitespace-nowrap font-mono text-xs text-slate-500 dark:text-slate-400">${hl(r.receipt || '')}</td><td class="px-3 py-2.5 min-w-[14rem]">${tag}${hl(detail)}</td><td class="bank-doc-in px-3 py-2.5 font-mono text-xs whitespace-nowrap">${r.in ? hl(r.doc || '') : ''}</td><td class="px-3 py-2.5 text-right font-mono whitespace-nowrap text-emerald-600 dark:text-emerald-400"><span class="${amtHit(r.in)}">${r.in ? bankEsc(bankMoney(r.in, cur)) : ''}</span></td><td class="bank-doc-out px-3 py-2.5 font-mono text-xs whitespace-nowrap">${r.out ? hl(r.doc || '') : ''}</td><td class="px-3 py-2.5 text-right font-mono whitespace-nowrap text-rose-600 dark:text-rose-400"><span class="${amtHit(r.out)}">${r.out ? bankEsc(bankMoney(r.out, cur)) : ''}</span></td><td class="px-3 py-2.5 text-right font-mono whitespace-nowrap font-semibold ${r.balance < 0 ? 'text-rose-600 dark:text-rose-400' : ''}">${bankEsc(bankMoney(r.balance, cur))}</td><td class="px-2 py-2.5 text-center">${action}</td></tr>`;
                 }).join('');
             }
             if (bankChartVisible) paintBankChart(now);
@@ -5860,11 +5947,14 @@
             const cur = account.currency;
             return {
                 title: 'Banco: ' + [account.bankName, account.accountNumber].filter(Boolean).join(' ') ,
-                summary: [now.from && now.to ? now.from + ' → ' + now.to : '', 'saldo anterior ' + bankMoney(book.previous, cur), 'saldo al cierre ' + bankMoney(book.closing, cur)].filter(Boolean).join(' · '),
+                summary: [now.from && now.to ? now.from + ' → ' + now.to : '', 'saldo anterior ' + bankMoney(book.previous, cur), 'saldo al cierre ' + bankMoney(book.closing, cur),
+                    now.search ? 'búsqueda «' + now.text + '»: ' + now.search.count + ' de ' + book.rows.length + ' movimientos (los totales son de lo encontrado)' : ''].filter(Boolean).join(' · '),
                 // SISDEL (2026-12-15): con la boleta de cada deposito y la factura de cada gasto
                 headers: ['Fecha', 'Recibo', 'Detalle', 'No. de boleta', 'Depositado', 'No. de factura', 'Gastado', 'Saldo'],
                 rows: rows.map(r => [new Date(r.date).toLocaleDateString('es-GT'), bankEsc(r.receipt || ''), bankEsc(r.source === 'oikos' ? (r.detail || r.concept) : (r.detail || r.typeLabel)), r.in ? bankEsc(r.doc || '') : '', r.in ? bankMoney(r.in, cur) : '', r.out ? bankEsc(r.doc || '') : '', r.out ? bankMoney(r.out, cur) : '', bankMoney(r.balance, cur)]),
-                totals: ['TOTAL', '', '', '', bankMoney(book.totalIn, cur), '', bankMoney(book.totalOut, cur), bankMoney(book.closing, cur)],
+                // Con una busqueda, el total es de las lineas encontradas (el saldo de cada linea sigue siendo el del libro)
+                totals: now.search ? ['TOTAL ENCONTRADO', '', '', '', bankMoney(now.search.totalIn, cur), '', bankMoney(now.search.totalOut, cur), '']
+                    : ['TOTAL', '', '', '', bankMoney(book.totalIn, cur), '', bankMoney(book.totalOut, cur), bankMoney(book.closing, cur)],
                 numericCols: [4, 6, 7]
             };
         }

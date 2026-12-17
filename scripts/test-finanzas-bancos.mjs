@@ -147,6 +147,51 @@ vm.createContext(sandbox);
 vm.runInContext(read('finanzas/sisdel-bancos.js'), sandbox);
 equal('en el navegador queda como SisdelBancos y calcula lo mismo', JSON.stringify([...sandbox.self.SisdelBancos.balances([A, C], history, txs, manual)]), JSON.stringify([...bal]));
 
+console.log('\nBusqueda inteligente en el libro (2026-12-16)');
+{
+    const S = require('../sisdel-busqueda.js');
+    equal('montos: 350, Q350, 350.00 y Q 1,200.50', [B.parseAmount('350'), B.parseAmount('Q350'), B.parseAmount('350.00'), B.parseAmount('Q 1,200.50')].map((a) => [a.min, a.max, a.strict, a.digits]),
+        [[35000, 35000, false, '350'], [35000, 35000, true, ''], [35000, 35000, true, ''], [120050, 120050, true, '']]);
+    equal('rangos y signos: 300-500, 500 a 300, >1000, >=1000, mas de 1000, <200, hasta 200', [B.parseAmount('300-500'), B.parseAmount('500 a 300'), B.parseAmount('>1000'), B.parseAmount('>= 1000'), B.parseAmount('más de 1000'), B.parseAmount('<200'), B.parseAmount('hasta 200')].map((a) => [a.min, a.max === Infinity ? 'inf' : a.max]),
+        [[30000, 50000], [30000, 50000], [100001, 'inf'], [100000, 'inf'], [100001, 'inf'], [0, 19999], [0, 20000]]);
+    equal('un nombre o una fecha no son un monto', [B.parseAmount('roberto'), B.parseAmount('24/11'), B.parseAmount('')], [null, null, null]);
+    const L = acc('L', '2026-11-01T12:00:00.000Z', 0);
+    const units = { r42: '42', r6: '6', r27: '27', r5: 'A005' };
+    const names = { r42: '42 - ROBERTO RIVAS', r6: '6 - ANA AVILA', r27: '27 - PATRICIA DE LEON', r5: 'A005 - PERLA MAS' };
+    const lt = [
+        pay('p1', '2026-11-24T15:00:00.000Z', 700, { resiId: 'r42', concept: 'Mes de mantenimiento de noviembre y diciembre', docNum: '86784382', receiptNum: 'RO0117' }),
+        pay('p2', '2026-11-24T16:00:00.000Z', 350, { resiId: 'r6', concept: 'Cuota - Noviembre 2026', docNum: '1553818749', receiptNum: 'AN0118' }),
+        pay('p3', '2026-11-24T17:00:00.000Z', 700, { resiId: 'r27', concept: 'Mes de mantenimiento de octubre y noviembre', docNum: '79740170', receiptNum: 'PA0119' }),
+        pay('p4', '2026-11-25T15:00:00.000Z', 350, { resiId: 'r5', concept: 'Mantenimiento mes de octubre', docNum: '80214374', receiptNum: 'PE0121' }),
+        exp('g1', '2026-11-26T15:00:00.000Z', 42, { concept: 'Luz de la garita', docNum: 'F-350', receiptNum: 'EG0122' })
+    ];
+    const book = B.ledger(L, { accounts: [L], favorites: [], txs: lt, manual: [] }, { residentName: (id) => names[id] || '' });
+    equal('cada pago del libro lleva su residente (para buscar por lote)', book.rows.map((r) => r.resiId), ['r42', 'r6', 'r27', 'r5', '']);
+    const opts = { score: S.score, query: S.query, unitOf: (r) => units[r.resiId] || '',
+        fields: (r) => [r.detail || r.concept, r.doc, r.receipt, r.typeLabel, units[r.resiId] ? 'lote ' + units[r.resiId] : '', String(r.in || r.out), Number(r.in || r.out).toFixed(2)] };
+    const ids = (res) => res.rows.map((r) => r.id);
+    const q = (t) => B.searchRows(book.rows, t, opts);
+    equal('sin texto: todo el libro', [q('').mode, q('').count], ['', 5]);
+    equal('"Q350": los movimientos de ese monto, con sus totales', [q('Q350').mode, ids(q('Q350')), q('Q350').totalIn, q('Q350').totalOut], ['monto', ['p2', 'p4'], 700, 0]);
+    equal('"700.00" y "300-500"', [ids(q('700.00')), ids(q('300-500'))], [['p1', 'p3'], ['p2', 'p4']]);
+    equal('">500" y "<100" (el gasto)', [ids(q('>500')), ids(q('<100')), q('<100').totalOut], [['p1', 'p3'], ['g1'], 42]);
+    equal('"42": el monto Q42, el lote 42 (y no la boleta 86784382 que solo lo contiene)', [q('42').mode, ids(q('42'))], ['numero', ['p1', 'g1']]);
+    equal('"5": el lote A005 (sin la letra ni los ceros)', ids(q('5')), ['p4']);
+    equal('"350": los de Q350 (no la factura F-350 por contenerlo: es de menos de 4 cifras)', ids(q('350')), ['p2', 'p4']);
+    equal('una boleta completa (7 cifras o mas) o parte de ella desde 4 cifras', [q('1553818749').mode, ids(q('1553818749')), ids(q('8678'))], ['boleta', ['p2'], ['p1']]);
+    equal('el recibo', ids(q('ro0117')), ['p1']);
+    equal('el nombre, sin acentos ni mayusculas y en cualquier orden', [ids(q('leon patricia')), ids(q('roberto')), q('roberto').mode], [['p3'], ['p1'], 'texto']);
+    equal('nombre y monto juntos ("mantenimiento 700")', ids(q('mantenimiento 700')), ['p1', 'p3']);
+    equal('"lote 6" y el concepto del gasto', [ids(q('lote 6')), ids(q('garita'))], [['p2'], ['g1']]);
+    equal('sigue el orden del libro y el saldo de cada linea es el del libro', q('octubre').rows.map((r) => [r.id, r.balance]), [['p3', 1750], ['p4', 2100]]);
+    equal('nada coincide: cero, sin totales', [q('zzzz').count, q('zzzz').totalIn], [0, 0]);
+    const oikos = read('finanzas/index.html');
+    equal('OIKOS: el libro busca con SisdelBancos.searchRows (boleta, nombre, lote, monto, recibo y fecha) y lo dice con sus totales', /SisdelBancos\.searchRows\(rows, text, \{/.test(oikos) && oikos.includes('id="bank-search-info"') && /function paintBankSearchInfo\(now\)/.test(oikos)
+        && /oninput="bankSearchInput\(\)" onkeydown="bankSearchKey\(event\)"/.test(oikos) && oikos.includes('id="bank-search-clear"') && /bankSearchAllDates\(\)/.test(oikos), true);
+    equal('lo encontrado se resalta y el monto lleva su marco; al exportar, el total es de lo encontrado', /SisdelBusqueda\.highlight\(String\(v == null \? '' : v\), now\.text\)/.test(oikos) && oikos.includes('bank-amount-hit') && oikos.includes("'TOTAL ENCONTRADO'"), true);
+    equal('OIKOS carga la version nueva de sisdel-bancos.js', /sisdel-bancos\.js\?v=20261216a/.test(oikos), true);
+}
+
 console.log(`\nResultado: ${passed} correctas, ${failures.length} fallas`);
 if (failures.length) failures.forEach((f) => console.log(`  - ${f}`));
 process.exit(failures.length ? 1 : 0);

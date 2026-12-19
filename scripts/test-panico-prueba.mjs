@@ -78,6 +78,19 @@ console.log('\nRespuesta del encargado de la Central (2026-12-18)');
     equal('la prueba cancelada antes de recibirse no muestra fila de la Central', row(P.report({ ...base, status: 'CANCELLED', cancelledAt: at(4) }, T0 + 10000), 'central'), undefined);
 }
 
+console.log('\nEl aviso grande en el telefono del vecino (2026-12-18)');
+{
+    const done = { ...base, status: 'ATTENDED', attendedAt: at(3) };
+    equal('sin respuesta no hay aviso', P.noticeOf(done, T0 + 20000), null);
+    const ok = P.noticeOf({ ...done, centralReply: { kind: 'recibida', at: at(30), byName: 'Ana Ruiz' } }, T0 + 40000);
+    equal('recibida: dice "SU MENSAJE FUE RECIBIDO CON ÉXITO" y nada mas', [ok.state, ok.title, ok.text], ['ok', 'SU MENSAJE FUE RECIBIDO CON ÉXITO', '']);
+    const no = P.noticeOf({ ...done, centralReply: { kind: 'sin_coordenadas', at: at(30), byName: 'Ana Ruiz' } }, T0 + 40000);
+    equal('sin coordenadas: en rojo, que no se recibio su ubicacion y que hacer', [no.state, no.title, /repita la prueba/.test(no.text)], ['fail', 'NO SE RECIBIÓ SU UBICACIÓN', true]);
+    equal('una respuesta de hace mas de 10 minutos ya no sale (la pagina se abrio despues)', P.noticeOf({ ...done, centralReply: { kind: 'recibida', at: at(30) } }, T0 + 30000 + P.REPLY_STALE_MS + 1000), null);
+    equal('se ve 30 segundos', P.REPLY_SHOW_MS, 30000);
+    equal('el aviso no usa HTML con datos (solo el icono fijo)', (fs.readFileSync(new URL('../panico-prueba.js', import.meta.url), 'utf8').match(/innerHTML = `<svg/g) || []).length, 2);
+}
+
 console.log('\nEl resumen del QR de panico (panicDevice)');
 {
     const qr = { id: 'q1', simulacro: true, status: 'ATTENDED', createdAt: at(0), hasLocation: true, accuracy: 20, receivedAt: at(4), receivedBy: 'Garita norte', whatsapp: { done: true, sent: 2, reason: '' } };
@@ -97,7 +110,7 @@ console.log('\nTextos y constantes');
     equal('las notas de la garita son las mismas que lee el vecino', [val(banner, 'AUTO_RECEIVED_NOTE'), val(banner, 'AUTO_CLOSE_NOTE')], [P.AUTO_RECEIVED_NOTE, P.AUTO_CLOSE_NOTE]);
     equal('la garita espera lo mismo para cerrarla', Number(val(banner, 'AUTO_CLOSE_MS') || (banner.match(/const AUTO_CLOSE_MS = (\d+);/) || [])[1]), P.AUTO_CLOSE_MS);
     equal('las dos respuestas y su cierre son los mismos en la barra de la Central que lee el vecino', [banner.match(/const REPLY_RECEIVED = '([^']*)'/)[1], banner.match(/const REPLY_NO_COORDS = '([^']*)'/)[1], Number(banner.match(/const REPLY_CLOSE_MS = (\d+);/)[1])], [P.REPLY_RECEIVED, P.REPLY_NO_COORDS, P.REPLY_CLOSE_MS]);
-    equal('nada de esto se pinta como HTML (solo los iconos fijos)', (fs.readFileSync(new URL('../panico-prueba.js', import.meta.url), 'utf8').match(/innerHTML/g) || []).length, 1);
+    equal('nada de esto se pinta como HTML (solo los iconos fijos: el de cada fila y el del aviso)', (fs.readFileSync(new URL('../panico-prueba.js', import.meta.url), 'utf8').match(/innerHTML/g) || []).length, 2);
 }
 
 console.log(`\nResultado: ${passed} correctas, ${failures.length} fallas`);

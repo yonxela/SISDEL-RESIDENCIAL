@@ -76,15 +76,24 @@ try {
         return r && r.kind === 'recibida' && r.byId && r.byName && r.at ? r : null;
     });
     equal('la dio el guardia de la Central', replied && replied.byId, 'u-pedro');
-    await waitFor('el vecino ve en verde: la Central confirmo que su mensaje fue recibido correctamente', () => vecino.evaluate(`(() => { const t = document.getElementById('panicStatus').innerText; return /La Central de Monitoreo confirmó: su mensaje fue recibido correctamente/.test(t) && /LA CENTRAL CONFIRMÓ: SU BOTÓN DE PÁNICO FUNCIONA AL 100 %/.test(t); })()`), 30000);
+    // El aviso en el telefono (2026-12-18): grande y llamativo, "SU MENSAJE FUE RECIBIDO CON ÉXITO" y nada mas, 30 segundos
+    const shownAt = await waitFor('el vecino ve en grande y en verde: SU MENSAJE FUE RECIBIDO CON ÉXITO', () => vecino.evaluate(`(() => { const n = document.querySelector('#panicStatus .pp-notice[data-reply="recibida"]'); return n && getComputedStyle(document.getElementById('panicStatus')).display !== 'none' && n.innerText.trim() === 'SU MENSAJE FUE RECIBIDO CON ÉXITO' ? Date.now() : null; })()`), 30000);
+    equal('el aviso es grande (letra de 25 px o mas) y en negrita, sin el resultado punto por punto', await vecino.evaluate(`(() => { const t = document.querySelector('.pp-notice-title'); const cs = getComputedStyle(t); return [parseFloat(cs.fontSize) >= 25, Number(cs.fontWeight) >= 800, !document.querySelector('#panicStatus .pp-rows')]; })()`), [true, true, true]);
     equal('la Central ve el boton confirmado y quien respondio', await garita.evaluate(`(() => { const t = document.querySelector('.pan-item.drill').innerText; return [document.querySelector('[data-reply="recibida"]').textContent, /Su respuesta al vecino/.test(t), /recibida correctamente/.test(t)]; })()`),
         ['Confirmado al vecino', true, true]);
+    // A los 30 segundos el aviso desaparece solo y vuelve el portal de siempre
+    await sleep(20000);
+    equal('a los 20 segundos el aviso sigue a la vista', await vecino.evaluate(`!!document.querySelector('#panicStatus .pp-notice') && getComputedStyle(document.getElementById('panicStatus')).display !== 'none'`), true);
+    const goneAt = await waitFor('a los 30 segundos el aviso desaparece solo', () => vecino.evaluate(`getComputedStyle(document.getElementById('panicStatus')).display === 'none' ? Date.now() : null`), 30000);
+    const shown = shownAt && goneAt ? Math.round((goneAt - shownAt) / 1000) : -1;
+    equal('estuvo unos 30 segundos (entre 27 y 36)', shown >= 27 && shown <= 36, true);
+    equal('y vuelve el portal de siempre (la bienvenida a la vista)', await vecino.evaluate(`!document.body.classList.contains('vec-alert-open')`), true);
     // La pantalla de la Central cierra sola la prueba 1 minuto despues de la respuesta (sin respuesta, a los 5 minutos)
-    const t0 = Date.now();
+    const t0 = Date.now() - 30000;
     await waitFor('1 minuto despues de la respuesta, la Central cierra sola la prueba', async () => (await alerts().doc(drill1.id).get()).data().status === 'RESOLVED', 100000);
     const secs = Math.round((Date.now() - t0) / 1000);
     equal('y no antes de tiempo (cerro entre 40 y 95 segundos despues de responder)', secs >= 40 && secs <= 95, true);
-    equal('el vecino sigue viendo la respuesta con la prueba cerrada', await vecino.evaluate(`/La Central de Monitoreo confirmó/.test(document.getElementById('panicStatus').innerText)`), true);
+    equal('cerrada por la Central, la prueba ya no vuelve a aparecer en el telefono', await vecino.evaluate(`getComputedStyle(document.getElementById('panicStatus')).display === 'none'`), true);
 
     console.log('\nLa Central informa que NO llegaron las coordenadas');
     // Una prueba que salio sin ubicacion (el telefono tenia el GPS apagado): se crea como la del vecino, sin coordenadas
@@ -103,7 +112,7 @@ try {
     });
     equal('sin coordenadas no pregunta (es lo que ve la Central)', await garita.evaluate(`window.__confirmMsg`), null);
     equal('responder tambien la dejo recibida por la Central', (await alerts().doc(ref.id).get()).data().status, 'ATTENDED');
-    await waitFor('el vecino ve en rojo que NO le llegaron las coordenadas y como activar la ubicacion', () => vecino.evaluate(`(() => { const t = document.getElementById('panicStatus').innerText; return /LA CENTRAL INFORMA: NO LLEGÓ SU UBICACIÓN/.test(t) && /NO le llegaron las coordenadas/.test(t) && /Activar ubicación/.test(t); })()`), 30000);
+    await waitFor('el vecino ve en grande y en rojo que NO se recibio su ubicacion y que hacer', () => vecino.evaluate(`(() => { const n = document.querySelector('#panicStatus .pp-notice.fail[data-reply="sin_coordenadas"]'); return !!n && /NO SE RECIBIÓ SU UBICACIÓN/.test(n.innerText) && /repita la prueba/.test(n.innerText); })()`), 30000);
     equal('la respuesta trae quien y cuando', !!(noCoords && noCoords.byName && noCoords.at), true);
 
     equal('sin errores en las paginas (Central y telefono del vecino)', [...garita.errors, ...vecino.errors].filter((e) => !/favicon|manifest/i.test(e)).slice(0, 3), []);

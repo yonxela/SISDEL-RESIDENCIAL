@@ -190,7 +190,7 @@
     <script src="audio-panico.js?v=20261218d"></script>
     <script src="gps-ayuda.js?v=20261120a"></script>
     <script src="panico-boton.js?v=20261120b"></script>
-    <script src="panico-prueba.js?v=20261218a"></script>
+    <script src="panico-prueba.js?v=20261218b"></script>
     <script src="panico-qr.js?v=20261122a"></script>
     <script>
         (() => {
@@ -655,6 +655,8 @@
                     if (!document.hidden) {
                         try {
                             const res = await api('panicDevice', { action: 'status', secret: link.secret, alertId: a.id });
+                            // Se cerro mientras se preguntaba (Listo, o el aviso de la respuesta de la Central a los 30 s): no se vuelve a abrir
+                            if (!current || current.id !== a.id) return;
                             if (res.ok && res.alert) { showAlert(res.alert); if (!['ACTIVE', 'ATTENDED'].includes(res.alert.status)) return; }
                         } catch (e) { /* sin senal: se vuelve a intentar */ }
                     }

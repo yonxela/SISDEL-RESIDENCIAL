@@ -17,6 +17,12 @@
   coordenadas, en rojo con lo que debe hacer. La respuesta es OPCIONAL: la pantalla la recibe sola igual y, sin respuesta, la prueba
   no se queda esperando (fila informativa). Como ahora hay una persona que responder, la pantalla cierra sola la prueba a los 5
   minutos (antes 2) o 1 minuto despues de la respuesta.
+  EL AVISO EN EL TELEFONO (pedido del usuario el mismo dia, viendo la respuesta en la Central: "el mensaje de respuesta debe estar en el
+  celular del vecino unos 30 segundos y luego desaparecer en automatico, que diga su mensaje fue recibido con exito nada mas, con letra
+  mas grande y llamativo"): al llegar la respuesta, render() reemplaza el resultado por un aviso grande (noticeOf): en verde "SU MENSAJE
+  FUE RECIBIDO CON EXITO" y nada mas, o en rojo "NO SE RECIBIO SU UBICACION" con una linea de que hacer. Se ve 30 segundos
+  (REPLY_SHOW_MS, contados desde que este telefono lo muestra; otra llamada a render() no los vuelve a empezar) y despues la prueba se
+  cierra sola, como con "Listo" (opts.onClose). Una respuesta de hace mas de 10 minutos ya no sale (la pagina se abrio despues).
 
   Lo usan vecino.html (la alerta como esta en la base) y panico.html (la que resume panicDevice: hasLocation, receivedAt,
   receivedBy, whatsapp { done, sent, reason }). UMD: el navegador y las pruebas (scripts/test-panico-prueba.mjs).
@@ -42,6 +48,14 @@
     // Las dos respuestas del encargado de la Central (las mismas que escribe panico-alertas.js)
     const REPLY_RECEIVED = 'recibida';
     const REPLY_NO_COORDS = 'sin_coordenadas';
+    // El aviso grande de la respuesta en el telefono del vecino: 30 segundos y la prueba se cierra sola; una respuesta de hace mas de
+    // 10 minutos ya no lo muestra (por si el reloj del telefono va corrido, se cuenta desde que este telefono la ve)
+    const REPLY_SHOW_MS = 30000;
+    const REPLY_STALE_MS = 600000;
+    const NOTICE = {
+        [REPLY_RECEIVED]: { state: 'ok', title: 'SU MENSAJE FUE RECIBIDO CON ÉXITO', text: '' },
+        [REPLY_NO_COORDS]: { state: 'fail', title: 'NO SE RECIBIÓ SU UBICACIÓN', text: 'Active la ubicación (GPS) del teléfono y repita la prueba.' }
+    };
     // Cuanto se espera antes de decir que la garita o el WhatsApp no respondieron
     const GARITA_WAIT_MS = 90000;
     const WHATSAPP_WAIT_MS = 90000;
@@ -73,6 +87,15 @@
         if (!r || typeof r !== 'object') return null;
         if (r.kind !== REPLY_RECEIVED && r.kind !== REPLY_NO_COORDS) return null;
         return { kind: r.kind, at: String(r.at || ''), byName: String(r.byName || '') };
+    }
+
+    // El aviso grande que ve el vecino cuando la Central respondio (o null): el de la respuesta, si no es de hace mas de 10 minutos
+    function noticeOf(a, now = Date.now()) {
+        const reply = replyOf(a);
+        if (!reply) return null;
+        const at = Date.parse(reply.at);
+        if (Number.isFinite(at) && now - at > REPLY_STALE_MS) return null;
+        return { kind: reply.kind, ...NOTICE[reply.kind] };
     }
 
     // El WhatsApp de la prueba: la alerta de la base trae recipients; el resumen del QR, sent
@@ -156,6 +179,15 @@
     };
     const CSS = `
         .pp-report { text-align: left; }
+        .pp-notice { display: flex; flex-direction: column; align-items: center; gap: 0.6rem; padding: 1.4rem 1rem; border-radius: 16px; text-align: center;
+            color: #fff; background: #15803d; border: 3px solid #4ade80; box-shadow: 0 0 0 0 rgba(74, 222, 128, 0.6); animation: ppNotice 1.4s ease-in-out infinite; }
+        .pp-notice.fail { background: #b91c1c; border-color: #fca5a5; animation-name: ppNoticeFail; }
+        .pp-notice svg { width: 3.4rem; height: 3.4rem; fill: none; stroke: currentColor; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+        .pp-notice-title { font-size: clamp(1.6rem, 7.5vw, 2.4rem); font-weight: 900; line-height: 1.15; letter-spacing: 0.02em; }
+        .pp-notice-text { margin: 0; font-size: clamp(1.05rem, 4.5vw, 1.3rem); font-weight: 700; line-height: 1.35; }
+        @keyframes ppNotice { 50% { box-shadow: 0 0 0 12px rgba(74, 222, 128, 0); } }
+        @keyframes ppNoticeFail { 50% { box-shadow: 0 0 0 12px rgba(252, 165, 165, 0); } }
+        @media (prefers-reduced-motion: reduce) { .pp-notice { animation: none; } }
         .pp-title { display: block; font-size: 1.02rem; font-weight: 800; letter-spacing: 0.03em; }
         .pp-report.ok .pp-title { color: #10b981; }
         .pp-report.check .pp-title { color: #f59e0b; }
@@ -177,6 +209,7 @@
         @media (prefers-reduced-motion: reduce) { .pp-row.wait .pp-ic { animation: none; } }`;
 
     // Pinta el resultado en el contenedor. opts: { now, onCancel (si se puede terminar), onClose (boton Listo) }
+    const noticeSeen = new Map(); // alerta -> { key, at, onClose, timer }: los 30 s del aviso no se reinician con cada novedad
     function render(el, a, opts = {}) {
         if (typeof document !== 'undefined' && !document.getElementById('pp-style')) {
             const style = document.createElement('style');
@@ -184,7 +217,42 @@
             style.textContent = CSS;
             document.head.appendChild(style);
         }
-        const r = report(a, opts.now || Date.now());
+        const now = opts.now || Date.now();
+        // La Central respondio: el aviso grande, 30 segundos, y la prueba se cierra sola (como con "Listo")
+        const notice = noticeOf(a, now);
+        if (notice) {
+            const key = `${notice.kind}|${(a.centralReply && a.centralReply.at) || ''}`;
+            let seen = noticeSeen.get(a.id);
+            if (!seen || seen.key !== key) {
+                if (seen) clearTimeout(seen.timer);
+                seen = { key, at: now, onClose: null, timer: null };
+                seen.timer = setTimeout(() => { if (noticeSeen.get(a.id) === seen && seen.onClose) seen.onClose(); }, REPLY_SHOW_MS);
+                noticeSeen.set(a.id, seen);
+            }
+            seen.onClose = opts.onClose || null;
+            // Ya paso su tiempo (la pagina lo volvio a pintar despues): se cierra en vez de quedarse a la vista
+            if (now - seen.at >= REPLY_SHOW_MS && seen.onClose) { const close = seen.onClose; setTimeout(close, 0); el.textContent = ''; return { state: 'ok', title: '', text: '', rows: [], notice: notice.kind, closed: true }; }
+            el.textContent = '';
+            const box = document.createElement('div');
+            box.className = `pp-notice ${notice.state}`;
+            box.setAttribute('role', 'status');
+            box.setAttribute('aria-live', 'assertive');
+            box.dataset.reply = notice.kind;
+            box.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${notice.state === 'ok' ? ICON.ok : ICON.warn}</svg>`; // fijo del sistema
+            const title = document.createElement('strong');
+            title.className = 'pp-notice-title';
+            title.textContent = notice.title;
+            box.appendChild(title);
+            if (notice.text) {
+                const text = document.createElement('p');
+                text.className = 'pp-notice-text';
+                text.textContent = notice.text;
+                box.appendChild(text);
+            }
+            el.appendChild(box);
+            return { state: notice.state === 'ok' ? 'ok' : 'check', title: notice.title, text: notice.text, rows: [], notice: notice.kind };
+        }
+        const r = report(a, now);
         el.textContent = '';
         const box = document.createElement('div');
         box.className = `pp-report ${r.state}`;
@@ -243,7 +311,7 @@
 
     return {
         LABEL, NOTE, CONFIRM, AUTO_RECEIVED_NOTE, AUTO_CLOSE_NOTE, AUTO_CLOSE_MS, REPLY_CLOSE_MS, REPLY_RECEIVED, REPLY_NO_COORDS,
-        GARITA_WAIT_MS, WHATSAPP_WAIT_MS, ACCURACY_GOOD_M,
-        isTest, report, replyOf, render
+        REPLY_SHOW_MS, REPLY_STALE_MS, GARITA_WAIT_MS, WHATSAPP_WAIT_MS, ACCURACY_GOOD_M,
+        isTest, report, replyOf, noticeOf, render
     };
 });

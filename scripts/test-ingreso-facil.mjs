@@ -130,7 +130,7 @@ const writeOut = process.stdout.write.bind(process.stdout);
 process.stdout.write = (chunk, ...rest) => (/^\{"[\s\S]*"severity"/.test(String(chunk)) ? (logged.push(String(chunk)), true) : writeOut(chunk, ...rest));
 const firebasePath = require.resolve('../functions/src/firebase.js');
 require.cache[firebasePath] = { id: firebasePath, filename: firebasePath, loaded: true, exports: { db: fakeDb, auth: fakeAuth } };
-const { easyLogin, MAX_DEVICES, REMEMBER_IDLE_MS, userHandle, parseHandle } = require('../functions/src/ingreso-facil.js');
+const { easyLogin, MAX_DEVICES, REMEMBER_IDLE_MS, STAFF_REMEMBER_IDLE_MS, userHandle, parseHandle } = require('../functions/src/ingreso-facil.js');
 const { login } = require('../functions/src/auth.js');
 
 const ORIGIN = 'https://garita.app';
@@ -181,7 +181,7 @@ async function enterWith(phone, opts) {
     const options = await call({ action: 'options' }, ANA);
     equal('al vecino se le ofrecen las dos formas', [options.ok, options.biometria, options.recordar, options.name, options.condo], [true, true, true, 'Nombre u-ana', 'Residencial Prueba']);
     equal('la llave que se pide: de este equipo, que reconozca a la persona y atada a garita.app', [options.publicKey.rp.id, options.publicKey.authenticatorSelection.authenticatorAttachment, options.publicKey.authenticatorSelection.userVerification, options.publicKey.authenticatorSelection.residentKey, options.publicKey.attestation, options.publicKey.user.id === userHandle('c1', 'u-ana')], ['garita.app', 'platform', 'required', 'required', 'none', true]);
-    equal('al guardia y al administrador solo el Face ID o la huella, no recordar', [(await call({ action: 'options' }, GUARD)).recordar, (await call({ action: 'options' }, ADMIN)).recordar, (await call({ action: 'options' }, GUARD)).biometria], [false, false, true]);
+    equal('al guardia y al administrador tambien se les ofrece recordar (desde el 2026-12-18, sin Face ID)', [(await call({ action: 'options' }, GUARD)).recordar, (await call({ action: 'options' }, ADMIN)).recordar, (await call({ action: 'options' }, GUARD)).biometria], [true, true, true]);
     equal('desde una pagina que no es garita.app no se ofrece la llave', (await call({ action: 'options' }, ANA, { origin: 'https://evil.com' })).biometria, false);
     yes('pedir las opciones no escribe ningun telefono', devices().length === 0);
 
@@ -274,8 +274,28 @@ console.log('\nServidor: el ingreso recordado del vecino (sin Face ID ni huella)
     equal('el vecino puede pedir que el telefono recuerde su ingreso', [remembered.ok, remembered.kind, /^[A-Za-z0-9_-]{43}$/.test(remembered.token), remembered.name], [true, 'recordado', true, 'Nombre u-ana']);
     const saved = devices()[0];
     equal('en la base queda solo la huella de la clave al azar', [saved.id === sha256(remembered.token), saved.kind, saved.device, JSON.stringify(devices()).includes(remembered.token), JSON.stringify(devices()).includes('ANA111')], [true, 'recordado', 'Android', false, false]);
-    equal('el guardia, el administrador y el operador NO pueden (solo con Face ID o huella)', [(await call({ action: 'remember' }, GUARD)).reason, (await call({ action: 'remember' }, ADMIN)).reason, (await call({ action: 'remember' }, { uid: 'u-oper', role: 'operador', condominioId: 'c1' })).reason], ['rol', 'rol', 'rol']);
-    yes('y no se les guardo nada', devices().length === 1);
+    // Desde el 2026-12-18 tambien el personal (pedido del usuario: "no pedir face id porque muchos pasos para activar, mejor solo
+    // recordar clave"); el Master nunca
+    const staffGuard = await call({ action: 'remember' }, GUARD, { ua: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)' });
+    const staffAdmin = await call({ action: 'remember' }, ADMIN);
+    equal('el guardia y el administrador tambien pueden, sin Face ID', [staffGuard.ok, staffGuard.kind, staffAdmin.ok, staffAdmin.kind], [true, 'recordado', true, 'recordado']);
+    const asAdmin = await call({ action: 'token', c: 'c1', token: staffAdmin.token });
+    equal('y entran con un toque, como el vecino', [asAdmin.success, asAdmin.via, asAdmin.session.userId, (await call({ action: 'token', c: 'c1', token: staffGuard.token })).success], [true, 'recordado', 'u-admin', true]);
+    const operTry = await call({ action: 'remember' }, { uid: 'u-oper', role: 'operador', condominioId: 'c1' });
+    equal('al operador sin ninguna pagina se le recuerda, pero no entra (el ingreso es el mismo que con la clave)', [operTry.ok, (await call({ action: 'token', c: 'c1', token: operTry.token })).success], [true, false]);
+    equal('el Master no', (await call({ action: 'remember' }, { uid: 'master', role: 'master', condominioId: null })).ok, false);
+    // El personal: vence a los 30 dias sin usarse (el vecino a los 90)
+    const staffPath = `condominios/c1/ingreso_dispositivos/${sha256(staffAdmin.token)}`;
+    store.get(staffPath).lastUsedAt = new Date(Date.now() - STAFF_REMEMBER_IDLE_MS + 60000).toISOString();
+    equal('el administrador a punto de cumplir 30 dias sin usarlo todavia entra', (await call({ action: 'token', c: 'c1', token: staffAdmin.token })).success, true);
+    store.get(staffPath).lastUsedAt = new Date(Date.now() - STAFF_REMEMBER_IDLE_MS - 60000).toISOString();
+    const staffExpired = await call({ action: 'token', c: 'c1', token: staffAdmin.token });
+    equal('pasados 30 dias sin entrar, el del personal vence', [staffExpired.success, staffExpired.gone, store.get(staffPath).revokedBy], [false, true, 'vencido']);
+    // El guardia pasa a ser administrador: lo recordo como guardia y ya no entra solo
+    store.get('condominios/c1/usuarios/u-guardia').role = 'admin';
+    const guardUp = await call({ action: 'token', c: 'c1', token: staffGuard.token });
+    equal('si al personal le cambian el rol, su ingreso recordado deja de servir', [guardUp.success, guardUp.gone, store.get(`condominios/c1/ingreso_dispositivos/${sha256(staffGuard.token)}`).revokedBy], [false, true, 'rol']);
+    store.get('condominios/c1/usuarios/u-guardia').role = 'policia';
 
     const entered = await call({ action: 'token', c: 'c1', token: remembered.token });
     equal('con el ingreso recordado entra', [entered.success, entered.token, entered.redirect, entered.via, entered.session.userId, 'code' in entered.session], [true, 'token-de-u-ana', 'vecino.html', 'recordado', 'u-ana', false]);
@@ -442,7 +462,7 @@ const SESSION = { userId: 'u-ana', condominioId: 'c1', userName: 'Nombre u-ana',
     const byToken = await old.easy.enter();
     equal('la proxima vez entra con un toque', [byToken.success, byToken.via, old.state.calls, await old.easy.prefetch()], [true, 'recordado', ['token'], false]);
     const none = fakeBrowser({ phone: null, session: GUARD });
-    equal('al guardia sin Face ID ni huella no se le ofrece nada (ni se llama al servidor); con Face ID, solo eso; al Master, nunca', [await none.easy.offerFor({ role: 'policia' }), [...none.state.calls], await none.easy.prepare(), await b.easy.offerFor({ role: 'policia' }), await b.easy.offerFor({ role: 'master' }), await b.easy.offerFor(null)], [null, [], null, { biometria: true, recordar: false }, null, null]);
+    equal('al guardia sin Face ID ni huella se le ofrece recordar (desde el 2026-12-18), sin llamar al servidor; con Face ID, las dos; al Master, nunca', [await none.easy.offerFor({ role: 'policia' }), [...none.state.calls], await none.easy.prepare(), await b.easy.offerFor({ role: 'policia' }), await b.easy.offerFor({ role: 'master' }), await b.easy.offerFor(null)], [{ biometria: false, recordar: true }, [], { biometria: false, recordar: true, name: 'Nombre u-guardia', condo: 'Residencial Prueba' }, { biometria: true, recordar: true }, null, null]);
     const priv = fakeBrowser({ phone: null, session: ANA });
     priv.env.localStorage.setItem = () => { throw new Error('modo privado'); };
     equal('si el navegador no deja guardar (modo privado) se dice', /modo privado/.test((await priv.easy.remember(SESSION)).error), true);
@@ -472,10 +492,9 @@ console.log('\nLa pagina de ingreso, las reglas y las funciones');
         && page.indexOf('id="accessCode"') < page.indexOf('id="rememberMe"') && page.indexOf('id="rememberMe"') < page.indexOf('id="btnSubmit"')
         && page.indexOf('id="loginForm"') < page.indexOf('id="rememberMe"') && /<strong id="rememberLabel">Recordar mi clave en este celular<\/strong>/.test(page));
     yes('sin la casilla marcada el ingreso no pregunta ni guarda nada', /async function rememberAfterLogin\(\) \{\s*try \{\s*if \(!\$\('rememberMe'\)\.checked\) return;/.test(page) && /if \(offer\) await rememberAfterLogin\(\);/.test(page) && /await afterLogin\(result, \{ offer: true \}\)/.test(page) && !/offerEasyLogin|easy\.declined|easy\.decline\(|wantAgain/.test(page));
-    yes('al VECINO que la marca se le recuerda sin ninguna pregunta (ni Face ID ni ventana)', /if \(logged\.role === 'vecino'\) \{\s*const result = await easy\.remember\(logged\);[\s\S]{0,420}return;\s*\}/.test(page));
+    yes('a quien la marca, VECINO o PERSONAL, se le recuerda sin ninguna pregunta (ni Face ID ni ventana; 2026-12-18)', /if \(h\) await easy\.forget\(\);[\s\S]{0,300}const result = await easy\.remember\(logged\);/.test(page) && !/logged\.role === 'vecino'/.test(page));
     yes('el Master nunca; el equipo recuerda a UNA persona y no repite a quien ya recuerda', /if \(logged\.role === 'master'\) \{[^}]*return; \}/.test(page) && /if \(h && h\.c === logged\.condominioId && h\.userId === logged\.userId\) return;/.test(page) && /if \(h\) await easy\.forget\(\);/.test(page));
-    yes('al PERSONAL que la marca no se le recuerda sin proteccion: se le ofrece el Face ID o la huella en una ventana con la X de siempre', /const offer = await easy\.offerFor\(logged\);\s*if \(!offer \|\| !offer\.biometria\) \{[\s\S]{0,360}return;\s*\}[\s\S]{0,200}await askEasy\(logged\);/.test(page)
-        && /<div class="modal-overlay" id="modalEasy"[\s\S]{0,400}<div class="modal-header">[\s\S]{0,300}class="btn btn-ghost btn-icon modal-close" id="easyAskClose"/.test(page));
+    yes('ya no hay ventana del Face ID para el personal (la pidio quitar el usuario el 2026-12-18)', !/id="modalEasy"/.test(page) && !/askEasy/.test(page) && !/easy\.prepare\(\)/.test(page));
     yes('entrar con el ingreso facil no vuelve a preguntar', /afterLogin\(result, \{ offer: false \}\)/.test(page));
     yes('la sesion del ingreso facil la abre el nucleo, igual que la de la clave', /SISDEL\.openSession\(data, startedAt\)/.test(page) && /async function openSession\(data, startedAt/.test(core) && /return openSession\(result\.data, startedAt\);/.test(core) && /login, openSession, getSession/.test(core));
     yes('los nombres se pintan como texto (no como HTML)', /\$\('easyName'\)\.textContent = /.test(page) && /\$\('easyCondo'\)\.textContent = /.test(page) && !/easy[A-Za-z]*'\)\.innerHTML/.test(page));
@@ -483,7 +502,8 @@ console.log('\nLa pagina de ingreso, las reglas y las funciones');
     yes('las reglas no dejan leer ni escribir los telefonos desde el navegador', /match \/ingreso_dispositivos\/\{deviceId\} \{\s*allow read, write: if false;/.test(rules));
     yes('functions/index.js publica easyLogin', /const \{ easyLogin \} = require\('\.\/src\/ingreso-facil'\)/.test(index) && /confirmOwnCode, easyLogin,/.test(index));
     yes('el servidor nunca anota claves ni la clave al azar en el registro', !/log\([^)]*(secret|token:|code:)/.test(server));
-    yes('recordar el ingreso es solo para vecinos', /const REMEMBER_ROLES = \[ROLES\.VECINO\];/.test(server));
+    yes('recordar el ingreso: cualquier usuario de un condominio (el Master no); el personal vence a los 30 dias y un cambio de rol lo corta', /const REMEMBER_ROLES = CONDO_ROLES;/.test(server)
+        && /const STAFF_REMEMBER_IDLE_MS = 30 \* 24 \* 3600 \* 1000;/.test(server) && /device\.role && device\.role !== user\.role/.test(server));
     yes('auth.js sigue sin devolver la clave salvo cuando se escribio', /if \(code\) session\.code = code;/.test(read('functions/src/auth.js')));
 }
 

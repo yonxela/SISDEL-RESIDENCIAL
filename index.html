@@ -135,7 +135,8 @@
                         </div>
 
                         <!-- "Recordar mi clave" (pedido del usuario el 2026-11-30: a los vecinos se les hacia muy complicado activar el
-                             reconocimiento facial; "mejor un chequesito"). Marcada, el vecino entra la proxima vez con un toque. La
+                             reconocimiento facial; "mejor un chequesito"; desde el 2026-12-18 tambien el personal, sin Face ID).
+                             Marcada, la persona entra la proxima vez con un toque. La
                              clave NO se guarda en el telefono: queda una llave al azar que el servidor reconoce (ingreso-facil.js) -->
                         <label class="remember-row" for="rememberMe">
                             <input type="checkbox" id="rememberMe">
@@ -170,37 +171,6 @@
             </section>
         </div>
 
-        <!-- Solo para el PERSONAL que marco "Recordar mi clave": su ingreso no se recuerda sin proteccion (una computadora de la
-             garita la usan varios), asi que se le ofrece el Face ID, la huella o el PIN del equipo. Al vecino no se le pregunta nada -->
-        <div class="modal-overlay" id="modalEasy" style="display:none;">
-            <div class="modal easy-modal" role="dialog" aria-modal="true" aria-labelledby="easyAskTitle">
-                <div class="modal-header">
-                    <h3 id="easyAskTitle">Recordar su ingreso en este equipo</h3>
-                    <button type="button" class="btn btn-ghost btn-icon modal-close" id="easyAskClose" title="Ahora no">&times;</button>
-                </div>
-                <div class="easy-ask-icon" aria-hidden="true">
-                    <svg width="56" height="56" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"
-                        stroke-linecap="round" stroke-linejoin="round">
-                        <path d="M4 8V6a2 2 0 0 1 2-2h2" />
-                        <path d="M16 4h2a2 2 0 0 1 2 2v2" />
-                        <path d="M20 16v2a2 2 0 0 1-2 2h-2" />
-                        <path d="M8 20H6a2 2 0 0 1-2-2v-2" />
-                        <path d="M9 9.5v1" />
-                        <path d="M15 9.5v1" />
-                        <path d="M12 9.5v3h-1" />
-                        <path d="M9 15.5a4 4 0 0 0 6 0" />
-                    </svg>
-                </div>
-                <p class="easy-ask-text" id="easyAskText"></p>
-                <p class="easy-ask-small" id="easyAskSmall"></p>
-                <p class="easy-ask-error" id="easyAskError" style="display:none;"></p>
-                <div class="easy-ask-actions">
-                    <button type="button" class="btn btn-primary" id="easyAskYes">Sí, activar</button>
-                    <button type="button" class="btn btn-ghost" id="easyAskNo">No, gracias</button>
-                </div>
-            </div>
-        </div>
-
         <footer class="page-footer-nav">
             <div style="display:flex; align-items:center; gap:0.5rem;">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -226,7 +196,7 @@
     <script src="firebase-client.js?v=20260929"></script>
     <script src="privilegios.js?v=20261211c"></script>
     <script src="sisdel-core.js?v=20261211c"></script>
-    <script src="ingreso-facil.js?v=20261130f"></script>
+    <script src="ingreso-facil.js?v=20261218a"></script>
     <script src="rondas-core.js?v=20261125a"></script>
     <script src="avisos-push.js?v=20261130b"></script>
     <script>
@@ -300,10 +270,9 @@
             // ─── Ingreso facil (ingreso-facil.js) ─────────────────────────────────────────────────────────────────────────────
             // Desde el 2026-11-30 (pedido del usuario: a los vecinos se les hacia muy complicado activar el reconocimiento facial;
             // "mejor un chequesito") ya NO se pregunta nada despues de entrar: el formulario trae la casilla "Recordar mi clave".
-            //  - El VECINO que la marca: este equipo lo recuerda sin preguntas y la proxima vez entra con un toque.
-            //  - El PERSONAL que la marca: su ingreso no se recuerda sin proteccion (la computadora de la garita la usan varios),
-            //    asi que se le ofrece el Face ID, la huella o el PIN del equipo.
-            //  - El Master siempre escribe su clave.
+            // Quien la marca, vecino o PERSONAL, queda recordado en este equipo y la proxima vez entra con un toque. Hasta el
+            // 2026-12-18 al personal se le pedia el Face ID, la huella o el PIN del equipo; ese dia el usuario pidio "no pedir face
+            // id porque muchos pasos para activar, mejor solo recordar clave". El Master siempre escribe su clave.
             // Quien ya habia activado el Face ID sigue entrando con el. La clave de acceso nunca se guarda en el equipo.
             const $ = (id) => document.getElementById(id);
             const show = (el, on) => { el.style.display = on ? '' : 'none'; };
@@ -342,49 +311,6 @@
                 accessCodeInput.focus();
             }
 
-            // Solo para el PERSONAL que marco la casilla: la ventana que ofrece el Face ID, la huella o el PIN del equipo. Se cumple
-            // cuando la persona decide (o cierra la ventana)
-            function askEasy(logged) {
-                return new Promise((resolve) => {
-                    const modal = $('modalEasy');
-                    const yes = $('easyAskYes');
-                    const no = $('easyAskNo');
-                    const errorBox = $('easyAskError');
-                    let busy = false;
-                    const setBusy = (on) => { busy = on; [yes, no, $('easyAskClose')].forEach((b) => { b.disabled = on; }); };
-                    const finish = () => { modal.style.display = 'none'; yes.onclick = no.onclick = $('easyAskClose').onclick = null; resolve(); };
-                    const fail = async (result) => {
-                        errorBox.textContent = result.error || 'No se pudo activar.';
-                        show(errorBox, true);
-                        // Otro intento necesita otro reto del servidor
-                        const again = await easy.prepare();
-                        if (!again || !again.biometria) return finish();
-                        yes.textContent = 'Intentar de nuevo';
-                        no.textContent = 'Continuar sin activar';
-                        setBusy(false);
-                    };
-                    yes.onclick = async () => {
-                        if (busy) return;
-                        setBusy(true);
-                        show(errorBox, false);
-                        // activate() abre la ventana del telefono (Face ID, huella): tiene que salir pegada a este toque
-                        const result = await easy.activate(logged);
-                        if (!result.ok) return fail(result);
-                        SISDEL.showToast(`Listo: la próxima vez entre con ${easy.label.method}.`, 'success');
-                        finish();
-                    };
-                    no.onclick = finish;
-                    $('easyAskClose').onclick = finish;
-                    $('easyAskText').textContent = `Para recordar el ingreso del personal hace falta ${easy.label.long}: así nadie más entra con su usuario desde ${easy.label.where}. ¿Lo activa?`;
-                    $('easyAskSmall').textContent = `Actívelo solo en su propio equipo. Su cara o su huella nunca salen de ${easy.label.where}. Si le cambian la clave, se desactiva solo.`;
-                    yes.textContent = `Sí, activar ${easy.label.method}`;
-                    no.textContent = 'No, gracias';
-                    show(errorBox, false);
-                    setBusy(false);
-                    modal.style.display = 'flex';
-                    yes.focus();
-                });
-            }
             // Despues de entrar con la clave: si la casilla "Recordar mi clave" esta marcada, este equipo recuerda a la persona.
             // Sin la casilla no se pregunta ni se guarda nada
             async function rememberAfterLogin() {
@@ -396,20 +322,11 @@
                     const h = easy.hint();
                     if (h && h.c === logged.condominioId && h.userId === logged.userId) return; // este equipo ya lo recuerda
                     if (h) await easy.forget(); // el equipo recuerda a UNA persona: deja a la anterior
-                    if (logged.role === 'vecino') {
-                        const result = await easy.remember(logged);
-                        if (result.ok) SISDEL.showToast(`Listo: ${HERE} recordará su clave. La próxima vez entre con un toque.`, 'success');
-                        else SISDEL.showToast(`No se pudo recordar su clave en ${HERE}. ${result.error || ''}`.trim(), 'warning');
-                        return;
-                    }
-                    const offer = await easy.offerFor(logged);
-                    if (!offer || !offer.biometria) {
-                        SISDEL.showToast('El ingreso del personal solo se recuerda con el Face ID, la huella o el PIN del equipo, y este equipo no los ofrece. Escriba su clave cada vez.', 'info');
-                        return;
-                    }
-                    // Mientras la persona lee la ventana, se pide al servidor lo necesario para activar
-                    easy.prepare();
-                    await askEasy(logged);
+                    // Vecino o personal, sin Face ID ni preguntas (2026-12-18). El personal: si el equipo no entra en 30 dias,
+                    // el servidor vuelve a pedir la clave
+                    const result = await easy.remember(logged);
+                    if (result.ok) SISDEL.showToast(`Listo: ${HERE} recordará su clave. La próxima vez entre con un toque.`, 'success');
+                    else SISDEL.showToast(`No se pudo recordar su clave en ${HERE}. ${result.error || ''}`.trim(), 'warning');
                 } catch (err) {
                     console.warn('recordar el ingreso:', err); // sin esto el ingreso sigue igual
                 }
@@ -542,16 +459,6 @@
         .easy-links { display: flex; flex-direction: column; align-items: center; gap: 0.25rem; margin-top: 1rem; }
         .easy-link { background: none; border: 0; padding: 0.35rem 0.5rem; font: inherit; font-size: 0.85rem; color: var(--primary-light); text-decoration: underline; cursor: pointer; }
         .easy-link:hover { color: #fff; }
-        /* La pregunta despues de entrar con la clave */
-        .easy-modal { max-width: 440px; padding: 1.5rem; }
-        .easy-modal h3 { margin: 0; font-size: 1.2rem; }
-        .easy-ask-icon { display: flex; justify-content: center; margin: 0.75rem 0; color: #10b981; }
-        .easy-ask-text { margin: 0 0 0.75rem; font-size: 1.05rem; font-weight: 600; line-height: 1.45; color: var(--text-primary); }
-        .easy-ask-small { margin: 0 0 1rem; font-size: 0.85rem; line-height: 1.5; color: var(--text-muted); }
-        .easy-ask-error { margin: 0 0 1rem; padding: 0.65rem 0.8rem; border-radius: 10px; font-size: 0.85rem; line-height: 1.45; background: var(--danger-bg); color: #fca5a5; border: 1px solid rgba(239, 68, 68, 0.35); }
-        body.light-mode .easy-ask-error { color: #b91c1c; }
-        .easy-ask-actions { display: flex; flex-direction: column; gap: 0.5rem; }
-        .easy-ask-actions .btn { width: 100%; min-height: 50px; font-size: 1rem; }
     </style>
 </body>
 

@@ -110,14 +110,13 @@
             } catch { return false; }
         }
 
-        // Despues de entrar con la clave y la casilla marcada: que puede hacer este equipo por este usuario, sin preguntar al
-        // servidor. El Face ID o la huella, si el equipo los ofrece (lo que se le pide al personal); recordar el ingreso sin mas,
-        // solo al vecino (el servidor lo vuelve a exigir). null = nada
+        // Que puede hacer este equipo por este usuario, sin preguntar al servidor: el Face ID o la huella, si el equipo los
+        // ofrece, y recordar el ingreso sin mas (desde el 2026-12-18 a cualquier usuario de un condominio, tambien el personal:
+        // la casilla "Recordar mi clave" ya no pide el Face ID). El Master nunca. null = nada
         async function offerFor(session) {
             if (!session || session.role === 'master') return null;
             const biometria = await canBiometrics();
-            const recordar = session.role === 'vecino';
-            return biometria || recordar ? { biometria, recordar } : null;
+            return { biometria, recordar: true };
         }
 
         // Pide al servidor lo necesario para dar de alta la llave y lo deja listo: el telefono solo muestra su ventana pegada a un
@@ -166,7 +165,7 @@
             return { ok: true, kind: 'biometria' };
         }
 
-        // El vecino que marco "Recordar mi clave": este equipo recuerda su ingreso con una clave al azar (no su clave de acceso)
+        // Quien marco "Recordar mi clave": este equipo recuerda su ingreso con una clave al azar (no su clave de acceso)
         async function remember(session) {
             let result = null;
             try { result = await call({ action: 'remember' }); } catch { result = null; }

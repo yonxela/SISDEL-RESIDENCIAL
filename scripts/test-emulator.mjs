@@ -902,7 +902,7 @@ async function run() {
         equal('facil: sin sesion no se activa nada', [await easyErr(easy(nobody, { action: 'options', origin: PAGE })), await easyErr(easy(nobody, { action: 'remember' }))], ['unauthenticated', 'unauthenticated']);
         const options = await easy(ana, { action: 'options', origin: PAGE });
         equal('facil: al vecino, recien entrado con su clave, se le ofrecen el Face ID y recordar', [options.ok, options.biometria, options.recordar, options.name, options.publicKey.rp.id, options.publicKey.authenticatorSelection.userVerification], [true, true, true, 'Ana García', 'localhost', 'required']);
-        equal('facil: al guardia y al administrador, solo el Face ID o la huella', [(await easy(guard, { action: 'options', origin: PAGE })).recordar, (await easy(admin, { action: 'options', origin: PAGE })).recordar], [false, false]);
+        equal('facil: al guardia y al administrador tambien se les ofrece recordar (desde el 2026-12-18, sin Face ID)', [(await easy(guard, { action: 'options', origin: PAGE })).recordar, (await easy(admin, { action: 'options', origin: PAGE })).recordar], [true, true]);
         const registered = await easy(ana, { action: 'register', credential: phone.wire(await phone.create({ publicKey: phone.optionsFromServer(options.publicKey) })) });
         equal('facil: Ana activa el Face ID de su telefono', [registered.ok, registered.kind], [true, 'biometria']);
         const signNow = async () => phone.wire(await phone.get({ publicKey: phone.optionsFromServer((await easy(nobody, { action: 'challenge', origin: PAGE })).publicKey) }));
@@ -924,7 +924,10 @@ async function run() {
         const remembered = await easy(ana, { action: 'remember' });
         const byToken = await easy(nobody, { action: 'token', c: A, token: remembered.token });
         equal('facil: el vecino sin Face ID pide recordar su ingreso y entra con un toque', [remembered.ok, byToken.success, byToken.via, byToken.session.userId], [true, true, 'recordado', 'u-ana']);
-        equal('facil: el guardia no puede pedir que se recuerde su ingreso', (await easy(guard, { action: 'remember' })).reason, 'rol');
+        const guardRemembered = await easy(guard, { action: 'remember' });
+        const guardByToken = await easy(nobody, { action: 'token', c: A, token: guardRemembered.token });
+        equal('facil: el guardia tambien pide recordar su ingreso y entra con un toque', [guardRemembered.ok, guardByToken.success, guardByToken.via, guardByToken.session.role], [true, true, 'recordado', 'policia']);
+        await easy(nobody, { action: 'forget', c: A, key: guardRemembered.token });
         equal('facil: una clave al azar inventada no entra', (await easy(nobody, { action: 'token', c: A, token: 'x'.repeat(43) })).success, false);
         await denied('facil: nadie lee los telefonos desde el navegador (ni el administrador)', () => getDocs(rcol(admin, 'ingreso_dispositivos')));
         await denied('facil: ni el propio vecino', () => getDocs(rcol(ana, 'ingreso_dispositivos')));

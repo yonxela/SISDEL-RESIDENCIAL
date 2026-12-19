@@ -84,7 +84,7 @@ async function run() {
         };
         // La casilla "Recordar mi clave", marcada o no (con un toque, como la persona)
         const setRemember = async (on) => { if ((await page.evaluate(`document.getElementById('rememberMe').checked`)) !== on) await tap('rememberMe'); };
-        const entered = (file) => page.waitFor(`${at(file)} || ${shown('modalEasy')}`, `entrar a ${file}`);
+        const entered = (file) => page.waitFor(at(file), `entrar a ${file}`);
         const typeCode = (code) => page.evaluate(`(() => { document.getElementById('accessCode').value = ${JSON.stringify(code)}; document.getElementById('btnSubmit').click(); })()`);
         const hint = () => page.evaluate(`JSON.parse(localStorage.getItem('sisdel_ingreso_facil'))`);
         const stored = () => page.evaluate(`Object.keys(localStorage).filter((k) => k !== '__errores' && k !== '__avisos').map((k) => k + '=' + localStorage.getItem(k)).join(' | ')`);
@@ -189,9 +189,8 @@ async function run() {
         await page.waitFor(`!${shown('easyBox')}`, 'quitar el Face ID del vecino');
         equal('lo puede quitar como antes', [/Quitar el ingreso fácil de este equipo/.test(page.dialogs[0] || ''), await hint()], [true, null]);
 
-        console.log('\nEl personal: sin la casilla, nada; con la casilla, el Face ID o la huella del equipo');
-        // Otro telefono: el del guardia no tiene la llave (ya anulada) de Ana. Con dos llaves de garita.app en un mismo telefono, el
-        // telefono deja elegir a la persona; el Chrome sin ventana elegiria cualquiera
+        console.log('\nEl personal: sin la casilla, nada; con la casilla, se le recuerda sin Face ID (2026-12-18)');
+        // Otro telefono: el del guardia no tiene la llave (ya anulada) de Ana
         await page.send('WebAuthn.clearCredentials', { authenticatorId: phone });
         await typeCode('vp103');
         await entered('garita.html');
@@ -199,52 +198,32 @@ async function run() {
         await logout();
         await setRemember(true);
         await typeCode('vp103');
-        await page.waitFor(shown('modalEasy'), 'la ventana del personal');
-        equal('al guardia que la marca se le dice que su ingreso se recuerda con el Face ID del equipo, antes de pasar a su pantalla',
-            [await text('easyAskTitle'), /ingreso del personal/.test(await text('easyAskText')), /Face ID \(reconocimiento facial\)/.test(await text('easyAskText')), /nunca salen de este iPhone/.test(await text('easyAskSmall')), await text('easyAskYes'), await text('easyAskNo'), await page.evaluate(`!!document.getElementById('easyAskAlt')`), await page.evaluate(`location.pathname.endsWith('/index.html')`)],
-            ['Recordar su ingreso en este equipo', true, true, true, 'Sí, activar Face ID', 'No, gracias', false, true]);
-        await tap('easyAskYes');
-        await page.waitFor(at('garita.html'), 'la Central de Monitoreo');
+        await entered('garita.html');
+        equal('al guardia que la marca se le recuerda sin ninguna pregunta: ni Face ID ni ventana, aunque el equipo lo tenga',
+            [await page.evaluate(at('garita.html')), (await hint()).kind, (await hint()).userId, (await toasts()).some((t) => /Listo: este celular recordará su clave/.test(t))],
+            [true, 'recordado', 'u-pedro', true]);
+        const guardDevices = await live('u-pedro');
+        equal('el servidor lo recuerda como al vecino (solo la huella de la clave al azar)', [guardDevices.length, guardDevices[0].kind, guardDevices[0].role], [1, 'recordado', 'policia']);
         await logout();
-        equal('la proxima vez tiene el boton del Face ID', [await text('easyBtnText'), await text('easyForget')], ['Entrar con Face ID', 'Quitar el ingreso fácil de este equipo']);
+        equal('la proxima vez tiene su nombre y el boton para entrar con un toque', [await text('easyName'), await text('easyBtnText')], ['Pedro Ramírez', 'Entrar sin escribir la clave']);
         await tap('easyBtn');
-        await page.waitFor(at('garita.html'), 'la Central de Monitoreo con el Face ID');
-        const guardDevices = (await devices()).filter((d) => d.role === 'policia' && !d.revokedAt);
-        equal('el guardia entra a su pantalla con el Face ID (su ingreso nunca queda recordado sin el)', [(await session()).role, guardDevices.length, guardDevices[0].kind, guardDevices[0].uses, (await devices()).some((d) => d.role === 'policia' && d.kind === 'recordado')], ['policia', 1, 'biometria', 1, false]);
+        await page.waitFor(at('garita.html'), 'la Central de Monitoreo con un toque');
+        equal('entra a su pantalla con un toque', [(await session()).role, (await session()).userId, (await live('u-pedro'))[0].uses], ['policia', 'u-pedro', 1]);
         await logout();
         await tap('easyForget');
-        await page.waitFor(`!${shown('easyBox')}`, 'quitar el del guardia');
-
-        console.log('\nEl Face ID del personal no se activa: se dice por que y entra igual');
-        await page.send('WebAuthn.setUserVerified', { authenticatorId: phone, isUserVerified: false });
-        await setRemember(true);
-        await typeCode('vp103');
-        await page.waitFor(shown('modalEasy'), 'la ventana');
-        await tap('easyAskYes');
-        await page.waitFor(shown('easyAskError'), 'el aviso de que no se activo');
-        await page.waitFor(`!document.getElementById('easyAskYes').disabled`, 'los botones otra vez');
-        equal('dice por que no se activo y deja intentar de nuevo o seguir sin activar', [/No se activó/.test(await text('easyAskError')), /Contraseñas de iCloud/.test(await text('easyAskError')), await text('easyAskYes'), await text('easyAskNo'), await page.evaluate(`location.pathname.endsWith('/index.html')`), await hint()], [true, true, 'Intentar de nuevo', 'Continuar sin activar', true, null]);
-        await tap('easyAskNo');
-        await page.waitFor(at('garita.html'), 'la Central de Monitoreo sin activar');
-        equal('"Continuar sin activar" entra igual, sin nada guardado', await hint(), null);
-        await page.send('WebAuthn.setUserVerified', { authenticatorId: phone, isUserVerified: true });
-        await logout();
-        await setRemember(true);
-        await typeCode('vp103');
-        await page.waitFor(shown('modalEasy'), 'la ventana otra vez');
-        await tap('easyAskClose');
-        await page.waitFor(at('garita.html'), 'la Central de Monitoreo tras cerrar con la X');
-        equal('la X (o "No, gracias") no activa nada', [await hint(), (await devices()).filter((d) => d.role === 'policia' && !d.revokedAt).length], [null, 0]);
+        await page.waitFor(`!${shown('easyBox')}`, 'dejar de recordar al guardia');
+        equal('y deja de recordarlo cuando quiera', [await hint(), (await live('u-pedro')).length], [null, 0]);
 
         console.log('\nUn equipo sin Face ID ni huella');
-        await logout();
         await page.send('WebAuthn.removeVirtualAuthenticator', { authenticatorId: phone });
         await openLogin();
         await setRemember(true);
         await typeCode('vp103');
         await entered('garita.html');
-        equal('al guardia no se le recuerda (se le dice por que) y entra con su clave', [await page.evaluate(at('garita.html')), await hint(), (await toasts()).some((t) => /El ingreso del personal solo se recuerda con el Face ID, la huella o el PIN/.test(t))], [true, null, true]);
+        equal('al guardia tambien se le recuerda en un equipo sin Face ID ni huella', [await page.evaluate(at('garita.html')), (await hint()).kind], [true, 'recordado']);
         await logout();
+        await tap('easyForget');
+        await page.waitFor(`!${shown('easyBox')}`, 'dejar de recordar al guardia otra vez');
         await setRemember(true);
         await typeCode('VA101');
         await entered('vecino.html');

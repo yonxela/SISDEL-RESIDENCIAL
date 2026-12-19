@@ -6,9 +6,11 @@
 //  - 'biometria': una llave de acceso del telefono (WebAuthn, ver webauthn.js) protegida por su Face ID, huella o PIN. La cara o la
 //    huella nunca salen del telefono: aqui solo se guarda la llave publica. Para cualquier rol de condominio. El Master NO: siempre
 //    entra con su clave.
-//  - 'recordado': para el telefono que no tiene nada de eso. Una clave al azar se queda en el telefono y aqui solo su huella. Como
-//    quien tenga ese telefono entra sin que nadie lo reconozca, es SOLO para vecinos y vence a los 90 dias sin usarse. El personal
-//    (guardias, administradores...) no puede: en una computadora compartida el siguiente turno entraria con el nombre del anterior.
+//  - 'recordado': la casilla "Recordar mi clave" del formulario de ingreso. Una clave al azar se queda en el telefono y aqui solo su
+//    huella. Hasta el 2026-12-18 era solo para vecinos y al personal se le pedia el Face ID; ese dia el usuario pidio "no pedir
+//    face id porque muchos pasos para activar, mejor solo recordar clave": ahora vale para cualquier usuario de un condominio (el
+//    Master nunca). Como quien tenga ese equipo entra sin que nadie lo reconozca, vence si el equipo no entra en 90 dias (vecinos)
+//    o en 30 (el personal, que maneja mas), y deja de servir si le cambian la clave o el rol a la persona.
 //
 // Las dos guardan la huella de la clave de acceso con que se activaron: si al usuario le cambian la clave, todos sus telefonos
 // dejan de servir (asi se corta un telefono perdido). Entrar con ellas abre la MISMA sesion que la clave (auth.js openSession:
@@ -36,7 +38,11 @@ const REMEMBER_IDLE_MS = 90 * 24 * 3600 * 1000;
 // Solo cuentan los intentos que fallan. Amplio: muchos telefonos de una misma compania salen por la misma IP
 const ENTER_IP_LIMIT = { max: 40, windowMs: 15 * 60 * 1000 };
 const SETUP_LIMIT = { max: 20, windowMs: 10 * 60 * 1000 };
-const REMEMBER_ROLES = [ROLES.VECINO];
+// Recordar la clave (sin Face ID): cualquier usuario de un condominio; el Master nunca (2026-12-18)
+const REMEMBER_ROLES = CONDO_ROLES;
+// El personal (guardias, administradores...) maneja mas: si su equipo no entra en 30 dias, se le vuelve a pedir la clave
+const STAFF_REMEMBER_IDLE_MS = 30 * 24 * 3600 * 1000;
+const rememberIdleMs = (role) => (role === ROLES.VECINO ? REMEMBER_IDLE_MS : STAFF_REMEMBER_IDLE_MS);
 const SECRET_DOC = '_privado/ingreso';
 
 const LOCAL = () => process.env.FUNCTIONS_EMULATOR === 'true';
@@ -125,7 +131,7 @@ function parseHandle(text) {
 }
 
 const lastUse = (d) => String(d.lastUsedAt || d.createdAt || '');
-const expired = (d, now = Date.now()) => d.kind === 'recordado' && now - Date.parse(lastUse(d) || 0) > REMEMBER_IDLE_MS;
+const expired = (d, now = Date.now()) => d.kind === 'recordado' && now - Date.parse(lastUse(d) || 0) > rememberIdleMs(d.role);
 
 // Deja como maximo MAX_DEVICES telefonos vivos del usuario, contando el que se acaba de dar de alta (keepId): suelta los mas viejos
 async function trimDevices(condoId, userId, keepId, hashes) {
@@ -192,8 +198,8 @@ async function setup(action, request, log) {
         return { ok: true, kind: 'biometria', ...who, replaced };
     }
 
-    // remember: la clave al azar que se queda en el telefono (solo vecinos)
-    if (!REMEMBER_ROLES.includes(user.role)) return { ok: false, reason: 'rol', error: 'Recordar la clave es solo para vecinos. Use el Face ID, la huella o el PIN de su equipo.' };
+    // remember: la clave al azar que se queda en el equipo (la casilla "Recordar mi clave")
+    if (!REMEMBER_ROLES.includes(user.role)) return { ok: false, reason: 'rol', error: 'Este usuario no puede recordar su clave: escríbala cada vez.' };
     const secret = crypto.randomBytes(32).toString('base64url');
     const ref = deviceRef(condoId, secret);
     await ref.set({ ...base, kind: 'recordado' });
@@ -215,8 +221,8 @@ async function sessionFor(condoId, device, ref, extra) {
     if (!user) { await ref.update({ revokedAt: nowIso(), revokedBy: 'usuario' }); return gone('usuario'); }
     // Le cambiaron la clave: el telefono deja de servir hasta que entre con la nueva (asi se corta un telefono perdido)
     if (!hashes.includes(device.codeHash)) { await ref.update({ revokedAt: nowIso(), revokedBy: 'clave' }); return gone('clave'); }
-    // Recordar la clave es solo para vecinos: si el usuario paso a ser personal, ese telefono ya no entra solo
-    if (device.kind === 'recordado' && !REMEMBER_ROLES.includes(user.role)) { await ref.update({ revokedAt: nowIso(), revokedBy: 'rol' }); return gone('rol'); }
+    // Le cambiaron el rol (por ejemplo, el vecino paso a ser administrador): el equipo lo recordo con otro rol y ya no entra solo
+    if (device.kind === 'recordado' && (!REMEMBER_ROLES.includes(user.role) || (device.role && device.role !== user.role))) { await ref.update({ revokedAt: nowIso(), revokedBy: 'rol' }); return gone('rol'); }
     const opened = await openSession(user, condo);
     if (!opened.ok) return { success: false, outcome: opened.outcome, error: opened.error, userId: user.id };
     await ref.update({ lastUsedAt: nowIso(), uses: (Number(device.uses) || 0) + 1, ...extra });
@@ -308,4 +314,4 @@ const easyLogin = onCall(async (request) => {
     return enter(action, request, log, ip);
 });
 
-module.exports = { easyLogin, MAX_DEVICES, REMEMBER_IDLE_MS, CHALLENGE_MS, deviceKind, userHandle, parseHandle };
+module.exports = { easyLogin, MAX_DEVICES, REMEMBER_IDLE_MS, STAFF_REMEMBER_IDLE_MS, CHALLENGE_MS, deviceKind, userHandle, parseHandle };

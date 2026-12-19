@@ -59,7 +59,8 @@
            (pedidos del usuario el 2026-11-25). En una prueba "todo sin novedad" queda ademas su resultado. Vuelve todo al cerrarse */
         body.pq-alert-open .pq-top, body.pq-alert-open #pqStepGps, body.pq-alert-open #pqNoGps, body.pq-alert-open #pqDrill, body.pq-alert-open #pqDrillNote,
         body.pq-alert-open #panicAudio, body.pq-alert-open #panicTalkNote, body.pq-alert-open #pqHouse, body.pq-alert-open #pqStepSave, body.pq-alert-open .pq-foot,
-        body.pq-alert-open #panicStatus .btn, body.pq-alert-open .pp-actions, body.pq-alert-real #panicStatus { display: none !important; }
+        body.pq-alert-open.pq-talk-on #panicStatus .btn, body.pq-alert-open.pq-talk-on .pp-actions, body.pq-alert-real #panicStatus { display: none !important; }
+        /* Las acciones de la prueba (Terminar la prueba, Listo) se esconden solo mientras se ve ACTIVAR PARA HABLAR: cerrado con su X o pasados sus 5 minutos, salen (pedido del usuario el 2026-12-18) */
         .panic-talk svg { flex: none; }
         .panic-talk b { display: block; font-size: 1.05rem; font-weight: 800; letter-spacing: 0.3px; line-height: 1.2; }
         .panic-talk small { display: block; margin-top: 0.15rem; font-size: 0.8rem; opacity: 0.92; }
@@ -186,7 +187,7 @@
     <!-- Sin el SDK de Firebase: el servidor se llama con fetch (panico-qr.js) para que la pagina abra rapido en una emergencia -->
     <script src="rondas-core.js?v=20261125a"></script>
     <script src="sirena.js?v=20261209b"></script>
-    <script src="audio-panico.js?v=20261125s"></script>
+    <script src="audio-panico.js?v=20261218c"></script>
     <script src="gps-ayuda.js?v=20261120a"></script>
     <script src="panico-boton.js?v=20261120b"></script>
     <script src="panico-prueba.js?v=20261125a"></script>
@@ -618,6 +619,9 @@
             }
             // "HABLAR A CENTRAL DE MONITOREO": el microfono se pide al tocarlo (ya no solo al enviar la alerta)
             let talk = null;
+            // Cuando se presiono el boton en este telefono (por alerta): desde ahi cuentan los 5 minutos de ACTIVAR PARA HABLAR; una alerta
+            // que se recupera al abrir la pagina cuenta desde que se creo
+            const talkPressed = new Map();
             function syncAudio(a) {
                 const want = !!a && a.mine === true && ['ACTIVE', 'ATTENDED'].includes(a.status) && typeof SisdelAudioPanico !== 'undefined' && SisdelAudioPanico.supported();
                 if (want && audioFor === a.id) return;
@@ -627,8 +631,9 @@
                 audioFor = a.id;
                 const call = (action, data) => api('panicAudio', { action, secret: link.secret, alertId: a.id, ...data });
                 audioCtl = SisdelAudioPanico.answerCalls({ call, audioEl: $('panicAudioEl'), onState: paintAudio });
-                if (!talk) talk = SisdelAudioPanico.talkButton({ button: $('panicTalk'), note: $('panicTalkNote'), unlock: () => { if (audioCtl) audioCtl.unlock(); } });
-                talk.show(call);
+                if (!talk) talk = SisdelAudioPanico.talkButton({ button: $('panicTalk'), note: $('panicTalkNote'), unlock: () => { if (audioCtl) audioCtl.unlock(); },
+                    onVisible: (v) => document.body.classList.toggle('pq-talk-on', v) });
+                talk.show(call, { key: a.id, since: talkPressed.get(a.id) || Date.parse(a.createdAt) || Date.now() });
             }
             $('panicAudioHang').addEventListener('click', () => { if (audioCtl) audioCtl.hangup(); });
             // Sigue la alerta (atendida, resuelta...) cada 15 s mientras la pagina esta a la vista (una prueba, cada 5 s al principio:
@@ -652,6 +657,7 @@
             async function fireDrill() {
                 if (!link) return;
                 if (!confirm(SisdelPanicoPrueba.CONFIRM)) return;
+                const pressedAt = Date.now();
                 const btn = $('pqDrill');
                 btn.disabled = true;
                 panicStatus.hidden = false;
@@ -660,7 +666,7 @@
                 try {
                     const pos = await SisdelRondas.gps.bestPosition(6000);
                     const res = await SisdelPanicoBoton.withTimeout(api('panicDevice', { action: 'alert', simulacro: true, secret: link.secret, lat: pos ? pos.lat : null, lng: pos ? pos.lng : null, accuracy: pos ? pos.accuracy : null }), 20000, 'sin respuesta');
-                    if (res.ok && res.alert) follow(res.alert);
+                    if (res.ok && res.alert) { talkPressed.set(res.alert.id, pressedAt); follow(res.alert); }
                     else if (res.relink) { panicStatus.hidden = true; needRelink(res.error); }
                     else { panicStatus.textContent = res.error || 'No se pudo enviar la prueba.'; }
                 } catch (e) {
@@ -747,6 +753,7 @@
             if (canPush()) navigator.serviceWorker.addEventListener('message', (e) => { if (e.data && e.data.type === 'sisdel-panico' && link) verifyLink(); });
             async function firePanic() {
                 if (!link) { panicButton.setState('ready'); return; }
+                const pressedAt = Date.now();
                 status('');
                 try {
                     // La posicion reciente al instante; si no hay, espera unos segundos al GPS y, si no llega, la alerta sale igual
@@ -754,7 +761,7 @@
                     const sending = api('panicDevice', { action: 'alert', secret: link.secret, lat: pos ? pos.lat : null, lng: pos ? pos.lng : null, accuracy: pos ? pos.accuracy : null });
                     // El microfono ya no se pide aqui: lo pide "HABLAR A CENTRAL DE MONITOREO" (pedido del usuario el 2026-11-25)
                     // Aunque la respuesta tarde (poca senal), cuando llegue el boton pasa solo a ALERTA ENVIADA
-                    sending.then((res) => { if (res.ok && res.alert) follow(res.alert); }, () => {});
+                    sending.then((res) => { if (res.ok && res.alert) { talkPressed.set(res.alert.id, pressedAt); follow(res.alert); } }, () => {});
                     // Sin respuesta en 20 segundos se avisa que no se pudo confirmar, para no dejar el boton en ENVIANDO...
                     const res = await SisdelPanicoBoton.withTimeout(sending, 20000, 'sin respuesta');
                     if (res.ok) {

@@ -96,7 +96,8 @@
            en relieve de activar para hablar"). En una prueba "todo sin novedad" queda ademas su resultado. Vuelve todo al cerrarse */
         body.vec-alert-open .welcome-hero, body.vec-alert-open #vecTabs, body.vec-alert-open .panic-help, body.vec-alert-open #panicGps,
         body.vec-alert-open #btnPanicDrill, body.vec-alert-open #panicDrillNote, body.vec-alert-open #btnContacts, body.vec-alert-open #panicAudio,
-        body.vec-alert-open #panicTalkNote, body.vec-alert-open #btnCancelPanic, body.vec-alert-open .pp-actions, body.vec-alert-real #panicStatus { display: none !important; }
+        body.vec-alert-open #panicTalkNote, body.vec-alert-open #btnCancelPanic, body.vec-alert-open.vec-talk-on .pp-actions, body.vec-alert-real #panicStatus { display: none !important; }
+        /* Las acciones de la prueba (Terminar la prueba, Listo) se esconden solo mientras se ve ACTIVAR PARA HABLAR: cerrado con su X o pasados sus 5 minutos, salen (pedido del usuario el 2026-12-18) */
         .panic-talk svg { flex: none; }
         .panic-talk b { display: block; font-size: 1.05rem; font-weight: 800; letter-spacing: 0.3px; line-height: 1.2; }
         .panic-talk small { display: block; margin-top: 0.15rem; font-size: 0.8rem; opacity: 0.92; }
@@ -460,7 +461,7 @@
     <script src="sisdel-core.js?v=20261218a"></script>
     <script src="sisdel-actualizaciones.js?v=20261123a"></script>
     <script src="rondas-core.js?v=20261125a"></script>
-    <script src="audio-panico.js?v=20261125s"></script>
+    <script src="audio-panico.js?v=20261218c"></script>
     <script src="vecino-config.js?v=20261202a"></script>
     <script src="gps-ayuda.js?v=20261120a"></script>
     <script src="panico-boton.js?v=20261120b"></script>
@@ -829,6 +830,7 @@
             document.getElementById('panicDrillNote').textContent = SisdelPanicoPrueba.NOTE;
             let drillShown = null;
             let drillTimer = null;
+            let drillDismissed = null; // la prueba que el vecino cerro con Listo: lo que llegue despues de ella ya no la vuelve a abrir
             // Alerta abierta: solo el boton de panico, su estado y "PRESIONE PARA HABLAR"
             const focusAlert = (a) => {
                 const open = !!a && ['ACTIVE', 'ATTENDED'].includes(a.status);
@@ -844,11 +846,12 @@
                 panicStatus.classList.add('drill');
                 const r = SisdelPanicoPrueba.render(panicStatus, alert, {
                     onCancel: canCancelPanic ? async () => { try { await SisdelRondas.cancelPanic(alert.id); } catch (e) { SISDEL.showToast('No se pudo terminar la prueba', 'error'); } } : null,
-                    onClose: () => { drillShown = null; clearTimeout(drillTimer); panicStatus.style.display = 'none'; focusAlert(null); }
+                    onClose: () => { drillDismissed = alert.id; drillShown = null; clearTimeout(drillTimer); panicStatus.style.display = 'none'; focusAlert(null); }
                 });
                 if (r.state === 'wait') drillTimer = setTimeout(() => { if (drillShown && drillShown.id === alert.id) showDrill(drillShown); }, 15000);
             }
             function showPanic(alert) {
+                if (alert && alert.simulacro === true && alert.id === drillDismissed) { focusAlert(null); return; }
                 focusAlert(alert);
                 if (!alert) { panicStatus.style.display = 'none'; panicButton.setState('ready'); return; }
                 if (alert.simulacro === true) { showDrill(alert); return; }
@@ -869,10 +872,12 @@
                 });
                 if (['RESOLVED', 'CANCELLED'].includes(alert.status)) setTimeout(() => { panicStatus.style.display = 'none'; }, 15000);
             }
-            function followPanic(id) {
+            // since: cuando se presiono el boton (o cuando se creo la alerta, si el portal se abrio despues): desde ahi cuentan los 5 minutos
+            // de ACTIVAR PARA HABLAR
+            function followPanic(id, since) {
                 if (panicUnsub) panicUnsub();
                 panicUnsub = SisdelRondas.subscribePanic(id, (a) => { showPanic(a); if (a && !['ACTIVE', 'ATTENDED'].includes(a.status)) stopAudio(); }, (e) => console.error('alerta', e));
-                startAudio(id);
+                startAudio(id, since);
             }
             // ── Audio con la garita (audio-panico.js): mientras la alerta este abierta, si la garita llama, este telefono contesta solo ──
             let audioCtl = null;
@@ -888,17 +893,18 @@
             // "HABLAR A CENTRAL DE MONITOREO": el microfono se pide al tocarlo (ya no solo al enviar la alerta)
             let talk = null;
             function talkUi() {
-                if (!talk) talk = SisdelAudioPanico.talkButton({ button: document.getElementById('panicTalk'), note: document.getElementById('panicTalkNote'), unlock: () => { if (audioCtl) audioCtl.unlock(); } });
+                if (!talk) talk = SisdelAudioPanico.talkButton({ button: document.getElementById('panicTalk'), note: document.getElementById('panicTalkNote'), unlock: () => { if (audioCtl) audioCtl.unlock(); },
+                    onVisible: (v) => document.body.classList.toggle('vec-talk-on', v) });
                 return talk;
             }
-            function startAudio(alertId) {
+            function startAudio(alertId, since) {
                 if (typeof SisdelAudioPanico === 'undefined' || !SisdelAudioPanico.supported() || audioFor === alertId) return;
                 stopAudio();
                 audioFor = alertId;
                 const fn = window.sisdelFirebase.functions.httpsCallable('panicAudio');
                 const call = (action, data) => fn({ action, c: session.condominioId, alertId, ...data }).then((r) => r.data);
                 audioCtl = SisdelAudioPanico.answerCalls({ call, audioEl: document.getElementById('panicAudioEl'), onState: paintAudio });
-                talkUi().show(call);
+                talkUi().show(call, { key: alertId, since });
             }
             function stopAudio() {
                 if (audioCtl) audioCtl.stop();
@@ -909,6 +915,7 @@
             }
             document.getElementById('panicAudioHang').addEventListener('click', () => { if (audioCtl) audioCtl.hangup(); });
             async function firePanic(simulacro) {
+                const pressedAt = Date.now(); // desde aqui cuentan los 5 minutos de ACTIVAR PARA HABLAR
                 panicStatus.style.display = 'none';
                 const drillBtn = document.getElementById('btnPanicDrill');
                 if (simulacro) {
@@ -924,12 +931,12 @@
                     // El microfono ya no se pide aqui: lo pide "HABLAR A CENTRAL DE MONITOREO" (pedido del usuario el 2026-11-25)
                     if (simulacro) {
                         const saved = await SisdelPanicoBoton.withTimeout(sending, 20000, 'sin respuesta');
-                        followPanic(saved.id);
+                        followPanic(saved.id, pressedAt);
                         return;
                     }
                     // Aunque tarde (sin internet el envio se queda esperando y sale al volver la conexion), se sigue su estado: el boton
                     // pasa solo a ALERTA ENVIADA cuando por fin queda guardada
-                    sending.then((saved) => followPanic(saved.id), () => {});
+                    sending.then((saved) => followPanic(saved.id, pressedAt), () => {});
                     // Sin respuesta en 20 segundos se avisa que no se pudo confirmar, para no dejar el boton en ENVIANDO...
                     const saved = await SisdelPanicoBoton.withTimeout(sending, 20000, 'sin respuesta');
                     if (navigator.vibrate) navigator.vibrate([300, 100, 300]);
@@ -954,7 +961,7 @@
             });
             // Si ya tiene una alerta reciente sin resolver, se muestra su estado
             SisdelRondas.myLatestPanic().then((a) => {
-                if (a && ['ACTIVE', 'ATTENDED'].includes(a.status) && Date.now() - Date.parse(a.createdAt) < 6 * 3600000) followPanic(a.id);
+                if (a && ['ACTIVE', 'ATTENDED'].includes(a.status) && Date.now() - Date.parse(a.createdAt) < 6 * 3600000) followPanic(a.id, Date.parse(a.createdAt));
             }).catch(() => {});
 
             // --- Contactos de emergencia ---

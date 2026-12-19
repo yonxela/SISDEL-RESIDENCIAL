@@ -83,7 +83,7 @@ try {
     await waitFor('las ondas del microfono crecen con la voz', () => vecino.evaluate(`Number(document.getElementById('panicTalk').dataset.level || 0) > 0.05 && Number(getComputedStyle(document.getElementById('panicTalk')).getPropertyValue('--lvl')) > 0.05`), 20000);
     // Con la alerta abierta solo queda el boton de panico, su estado y "PRESIONE PARA HABLAR" (2026-11-25: "para no confundir con tanto texto")
     equal('con la alerta abierta se esconden la prueba, los contactos, la ubicacion y la llamada en texto', await vecino.evaluate(`['btnPanicDrill', 'panicDrillNote', 'btnContacts', 'panicGps', 'panicAudio', 'vecTabs', 'panicTalkNote'].map((id) => getComputedStyle(document.getElementById(id)).display).concat(getComputedStyle(document.querySelector('.welcome-hero')).display)`), ['none', 'none', 'none', 'none', 'none', 'none', 'none', 'none']);
-    equal('y el boton de hablar va justo debajo del boton de panico', await vecino.evaluate(`document.getElementById('panicBtnHost').nextElementSibling.id`), 'panicTalk');
+    equal('y el boton de hablar va justo debajo del boton de panico (en su envoltura, con la X)', await vecino.evaluate(`(() => { const w = document.getElementById('panicBtnHost').nextElementSibling; return [w.className, w.contains(document.getElementById('panicTalk')), !!w.querySelector('[data-talk-close]')]; })()`), ['ap-talk-wrap', true, true]);
     await waitFor('la central ve "PIDE HABLAR" y su "Escuchar / Hablar" late en amarillo', () => garita.evaluate(`/PIDE HABLAR/.test(document.querySelector('.pan-bar').innerText) && document.querySelector('[data-call="${callBtn}"]').classList.contains('want')`), 30000);
     await garita.evaluate(`document.querySelector('[data-call="${callBtn}"]').click()`);
     equal('al llamar deja de decir "PIDE HABLAR"', await garita.evaluate(`!/PIDE HABLAR/.test(document.querySelector('.pan-bar').innerText)`), true);
@@ -101,7 +101,8 @@ try {
     await garita.evaluate(`document.querySelector('.pan-call [data-talk]').click()`);
     equal('"Silenciar mi micrófono" lo cierra y la central lo ve en ambar: el vecino NO le oye', await garita.evaluate(`(() => { const box = document.querySelector('.pan-call'); const b = box.querySelector('[data-talk]'); return [/Abrir mi micrófono/.test(b.textContent), b.classList.contains('talk-off'), box.classList.contains('muted'), /SILENCIADO: el vecino NO le oye/.test(box.querySelector('.pan-call-state').textContent)]; })()`), [true, true, true, true]);
     const mutedLevel = await levelOf(vecino, '#panicAudioEl');
-    equal('silenciado, al telefono del vecino ya no le llega sonido de la central', mutedLevel >= 0 && mutedLevel < 0.001, true);
+    // El silencio de Chrome no es cero (ruido de confort de 0.001 a 0.002): silenciada llega al menos 20 veces mas bajo que abierta
+    equal('silenciado, al telefono del vecino ya no le llega sonido de la central', mutedLevel >= 0 && mutedLevel < heard / 20, true);
     await garita.evaluate(`document.querySelector('.pan-call [data-talk]').click()`);
     equal('"Abrir mi micrófono" lo vuelve a abrir', await garita.evaluate(`(() => { const box = document.querySelector('.pan-call'); return [box.querySelector('[data-talk]').textContent, box.classList.contains('muted')]; })()`), ['Silenciar mi micrófono', false]);
     console.log('   al vecino le llega de la central:', heard, '· silenciada:', mutedLevel);
@@ -144,9 +145,73 @@ try {
     equal('ahora si llega el sonido del microfono del vecino a la garita', loud > 0.001, true);
     console.log('   nivel sin microfono:', quiet, '· con microfono:', loud);
     await garita.evaluate(`document.querySelector('.pan-call [data-hang]').click()`);
+
+    // ── ACTIVAR PARA HABLAR: 5 minutos y la X (pedido del usuario el 2026-12-18: "deve mostrase unos 5 minutos despues de precionar el
+    // boton de panico o boton de prueba, posteriormete se debe ocultar automaticamente o poner una opcion para que el usuario lo cierre") ──
+    console.log('\nACTIVAR PARA HABLAR: 5 minutos desde el boton, se oculta solo y se cierra con la X');
+    await sinMic.send('Page.close').catch(() => {});
+    const alertsOfAna = async () => (await db.collection(`condominios/${CONDO}/alertas_panico`).where('userId', '==', 'u-ana').get()).docs;
+    const closeAll = async () => { for (const d of await alertsOfAna()) if (['ACTIVE', 'ATTENDED'].includes(d.data().status)) await d.ref.update({ status: 'RESOLVED', resolvedAt: new Date().toISOString() }); };
+    const testAlert = async (agoMs) => {
+        const ref = db.collection(`condominios/${CONDO}/alertas_panico`).doc();
+        await ref.set({ id: ref.id, condominioId: CONDO, source: 'vecino', userId: 'u-ana', userName: 'Ana García', casa: 'Casa 12', phone: '5555-5678', lat: 14.542, lng: -90.453, accuracy: 15,
+            status: 'ACTIVE', simulacro: true, createdAt: new Date(Date.now() - agoMs).toISOString() });
+        return ref;
+    };
+    await closeAll();
+    // La alerta que el portal recupera es la mas reciente del vecino: las de las pruebas de arriba pasan una hora atras
+    for (const d of await alertsOfAna()) await d.ref.update({ createdAt: new Date(Date.parse(d.data().createdAt) - 3600000).toISOString() });
+    // Una prueba enviada hace 4 min: al abrir el portal queda menos de un minuto del boton
+    const casiFin = await testAlert(4 * 60 * 1000);
+    const cinco = await newPage({ stepTimeoutMs: 120000 });
+    await cinco.send('Browser.grantPermissions', { permissions: ['geolocation', 'audioCapture'], origin: BASE }).catch(() => {});
+    await cinco.login(BASE, 'VA101');
+    const talkInfo = `(() => { const b = document.getElementById('panicTalk'); const w = b.closest('.ap-talk-wrap'); const x = w && w.querySelector('[data-talk-close]'); const t = w && w.querySelector('[data-talk-timer]');
+        const acts = document.querySelector('#panicStatus .pp-actions');
+        return { shown: !b.hidden && !!w && !w.hidden && getComputedStyle(w).display !== 'none', x: !!x && !x.hidden, timer: t && !t.hidden ? t.textContent : '', state: b.dataset.state,
+            talkOn: document.body.classList.contains('vec-talk-on'), open: document.body.classList.contains('vec-alert-open'), actions: acts ? getComputedStyle(acts).display !== 'none' && acts.innerText.replace(/\\s+/g, ' ').trim() : '' }; })()`;
+    await waitFor('una prueba de hace casi 5 minutos: el boton se ve con su X y dice cuanto falta', () => cinco.evaluate(talkInfo).then((i) => i.shown && i.x && /^Se oculta solo en 0:[0-5]\d$/.test(i.timer) && i.talkOn), 40000);
+    await waitFor('mientras se ve el boton, la prueba no muestra "Terminar la prueba" ni "Listo"', () => cinco.evaluate(talkInfo).then((i) => i.talkOn && !i.actions), 20000);
+    await waitFor('a los 5 minutos se oculta solo (sin tocar nada) y la alerta sigue abierta', () => cinco.evaluate(talkInfo).then((i) => !i.shown && !i.talkOn && i.open), 90000);
+    await waitFor('oculto el boton, la prueba ofrece "Terminar la prueba" o "Listo" para salir', () => cinco.evaluate(talkInfo).then((i) => /Terminar la prueba|Listo/.test(i.actions)), 60000);
+    // Una prueba recien enviada: 5 minutos y la X
+    await closeAll();
+    const nueva = await testAlert(0);
+    await cinco.evaluate(`location.reload(); true`);
+    await waitFor('una prueba recien enviada: el boton se ve con la X y "Se oculta solo en 4:5x"', () => cinco.evaluate(talkInfo).then((i) => i.shown && i.x && /^Se oculta solo en 4:[45]\d$/.test(i.timer)), 40000);
+    const t0 = (await cinco.evaluate(talkInfo)).timer;
+    await sleep(2200);
+    const t1 = (await cinco.evaluate(talkInfo)).timer;
+    equal('la cuenta baja sola, segundo a segundo', /^Se oculta solo en 4:[45]\d$/.test(t1) && t1 < t0, true);
+    // Con el microfono abierto (pidio hablar) no se oculta solo ni cuenta, pero la X sigue
+    await cinco.evaluate(`document.getElementById('panicTalk').click(); true`);
+    await waitFor('al pedir hablar (microfono abierto) ya no cuenta, y la X sigue a la vista', () => cinco.evaluate(talkInfo).then((i) => i.shown && i.state === 'live' && i.x && i.timer === ''), 30000);
+    await cinco.evaluate(`document.querySelector('[data-talk-close]').click(); true`);
+    await waitFor('la X lo cierra: el boton se va y el microfono se apaga', () => cinco.evaluate(talkInfo).then((i) => !i.shown && !i.talkOn && i.state === 'idle'), 15000);
+    equal('el telefono recuerda que se cerro esa alerta', await cinco.evaluate(`Object.keys(JSON.parse(localStorage.getItem('sisdel_hablar_cerrado') || '{}')).includes(${JSON.stringify(nueva.id)})`), true);
+    await waitFor('cerrado el boton, la prueba ofrece "Terminar la prueba" o "Listo"', () => cinco.evaluate(talkInfo).then((i) => /Terminar la prueba|Listo/.test(i.actions)), 60000);
+    await cinco.evaluate(`location.reload(); true`);
+    await waitFor('al volver a abrir el portal, la prueba sigue abierta', () => cinco.evaluate(`document.body.classList.contains('vec-alert-open') && /PRUEBA|SIN NOVEDAD|Prueba/i.test(document.getElementById('panicStatus').innerText)`), 40000);
+    await sleep(2500);
+    equal('y el boton que el vecino cerro no vuelve a salir', (await cinco.evaluate(talkInfo)).shown, false);
+    // Si la central llama despues, el boton vuelve (sin la X: en una llamada no se cierra) y al colgar se vuelve a ir
+    const callNueva = await waitFor('la garita tiene "Escuchar / Hablar" en esa prueba', () => garita.evaluate(`!!document.querySelector('[data-call="${nueva.id}"]')`), 30000);
+    if (callNueva) await garita.evaluate(`document.querySelector('[data-call="${nueva.id}"]').click(); true`);
+    await waitFor('la central llama: el boton vuelve a salir, sin la X', () => cinco.evaluate(talkInfo).then((i) => i.shown && !i.x && ['oncall', 'live', 'hear'].includes(i.state)), 60000);
+    await garita.evaluate(`(() => { const h = document.querySelector('.pan-call [data-hang]'); if (h) h.click(); return true; })()`);
+    await waitFor('la garita cuelga: como el vecino lo habia cerrado, el boton se vuelve a ir', () => cinco.evaluate(talkInfo).then((i) => !i.shown), 30000);
+    // "Listo" cierra la prueba en el telefono y lo que llegue despues de esa prueba no la vuelve a abrir
+    await waitFor('la prueba ya tiene su resultado y ofrece "Listo"', () => cinco.evaluate(talkInfo).then((i) => /Listo/.test(i.actions)), 60000);
+    await cinco.evaluate(`[...document.querySelectorAll('#panicStatus .pp-actions button')].find((b) => /Listo/.test(b.textContent)).click(); true`);
+    equal('"Listo" cierra la prueba y vuelve el portal de siempre', await cinco.evaluate(`[document.body.classList.contains('vec-alert-open'), getComputedStyle(document.getElementById('panicStatus')).display]`), [false, 'none']);
+    await nueva.update({ note: 'novedad de prueba', updatedAt: new Date().toISOString() });
+    await sleep(2500);
+    equal('una novedad de esa prueba ya no la vuelve a abrir', await cinco.evaluate(`[document.body.classList.contains('vec-alert-open'), getComputedStyle(document.getElementById('panicStatus')).display]`), [false, 'none']);
+    await closeAll();
+    void casiFin;
     // Un error en una pagina hace fallar la prueba (2026-11-25: "first is not defined" en la barra de la central solo se imprimia y la
     // prueba pasaba, porque la barra se repintaba en la siguiente novedad)
-    equal('sin errores en las paginas (garita, telefono del vecino y telefono sin microfono)', [...garita.errors, ...vecino.errors, ...sinMic.errors].filter((e) => !/favicon|manifest/i.test(e)).slice(0, 5), []);
+    equal('sin errores en las paginas (garita, telefono del vecino, telefono sin microfono y el de los 5 minutos)', [...garita.errors, ...vecino.errors, ...sinMic.errors, ...cinco.errors].filter((e) => !/favicon|manifest/i.test(e)).slice(0, 5), []);
 } finally {
     await close();
 }

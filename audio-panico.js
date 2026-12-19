@@ -502,6 +502,12 @@ const SisdelAudioPanico = (() => {
             .panic-talk[data-state="live"] .ap-wave.w2 { transform: scale(calc(1.12 + var(--lvl, 0) * 0.8)); opacity: calc(0.1 + var(--lvl, 0) * 0.6); }
             .panic-talk[data-state="live"] .ap-wave.w3 { animation: ap-ripple 1.6s ease-out infinite; }
             @keyframes ap-ripple { 0% { transform: scale(1); opacity: 0.6; } 100% { transform: scale(1.7); opacity: 0; } }
+            .ap-talk-wrap { position: relative; align-self: stretch; width: 100%; display: flex; flex-direction: column; align-items: stretch; gap: 0.4rem; }
+            .ap-talk-wrap[hidden], .ap-talk-close[hidden], .ap-talk-timer[hidden] { display: none; }
+            .ap-talk-close { position: absolute; top: -12px; right: -8px; z-index: 2; width: 40px; height: 40px; padding: 0; display: flex; align-items: center; justify-content: center;
+                border-radius: 50%; border: 2px solid #fff; background: #0f172a; color: #fff; box-shadow: 0 4px 12px rgba(0,0,0,0.5); cursor: pointer; -webkit-tap-highlight-color: transparent; }
+            .ap-talk-close svg { width: 18px; height: 18px; }
+            .ap-talk-timer { font-size: 0.82rem; opacity: 0.78; text-align: center; }
             .ap-help { position: fixed; inset: 0; z-index: 5000; display: grid; place-items: center; padding: 1rem; background: rgba(2,6,23,0.72); }
             .ap-help-card { width: min(420px, 100%); max-height: calc(100dvh - 2rem); overflow-y: auto; box-sizing: border-box; padding: 1.2rem; border-radius: 16px; background: #1e293b; color: #f8fafc; border: 2px solid #f59e0b; font-size: 1rem; line-height: 1.45; }
             .ap-help-card h3 { margin: 0 0 0.5rem; font-size: 1.15rem; }
@@ -546,9 +552,30 @@ const SisdelAudioPanico = (() => {
         wrap.addEventListener('click', (e) => { if (e.target === wrap) wrap.remove(); });
         document.body.appendChild(wrap);
     }
+    // ACTIVAR PARA HABLAR se ve 5 minutos desde que se presiono el boton de panico o la prueba y despues se oculta solo; la X lo
+    // cierra antes (pedido del usuario el 2026-12-18: "deve mostrase unos 5 minutos despues de precionar el boton de panico o boton de
+    // prueba, posteriormete se debe ocultar automaticamente o poner una opcion para que el usuario lo cierre, en especial cuando solo es
+    // prueba"). No se oculta en una llamada, mientras el telefono pide el microfono ni con el microfono abierto esperando a la central
+    // (el vecino pidio hablar); si la central llama despues, vuelve a salir. El cierre se recuerda por alerta en el equipo
+    const TALK_MS = 5 * 60 * 1000;
+    const TALK_CLOSED_KEY = 'sisdel_hablar_cerrado';
+    function talkClosedMap() {
+        try { const m = JSON.parse(localStorage.getItem(TALK_CLOSED_KEY) || '{}'); return m && typeof m === 'object' ? m : {}; } catch { return {}; }
+    }
+    function talkWasClosed(key) { return !!key && !!talkClosedMap()[key]; }
+    function rememberTalkClosed(key) {
+        if (!key) return;
+        try {
+            const m = talkClosedMap();
+            const now = Date.now();
+            Object.keys(m).forEach((k) => { if (!(now - Number(m[k]) < 24 * 3600 * 1000)) delete m[k]; });
+            m[key] = now;
+            localStorage.setItem(TALK_CLOSED_KEY, JSON.stringify(m));
+        } catch { /* sin almacenamiento: queda cerrado solo en esta pagina */ }
+    }
     // opts.unlock(): lo que la pagina hace con cada toque para que suene la central (answerCalls.unlock). note ya no se usa (se deja
     // vacio y escondido: la ayuda sale en la ventana)
-    function talkButton({ button, note, unlock }) {
+    function talkButton({ button, note, unlock, onVisible }) {
         talkStyles();
         button.classList.add('ap-talk');
         let call = null;
@@ -570,6 +597,39 @@ const SisdelAudioPanico = (() => {
             const icon = button.querySelector('svg');
             if (icon) { button.insertBefore(mic, icon); mic.appendChild(icon); } else button.insertBefore(mic, button.firstChild);
         }
+        // La X para cerrarlo y cuanto falta para que se oculte solo, en una envoltura (la X va en la esquina, fuera del boton: un toque
+        // en ella no lo activa)
+        let wrap = button.parentElement;
+        if (!wrap || !wrap.classList.contains('ap-talk-wrap')) {
+            wrap = document.createElement('div');
+            wrap.className = 'ap-talk-wrap';
+            button.parentNode.insertBefore(wrap, button);
+            wrap.appendChild(button);
+        }
+        let closeBtn = wrap.querySelector('.ap-talk-close');
+        if (!closeBtn) {
+            closeBtn = document.createElement('button');
+            closeBtn.type = 'button';
+            closeBtn.className = 'ap-talk-close';
+            closeBtn.setAttribute('data-talk-close', '');
+            closeBtn.setAttribute('aria-label', 'Cerrar el botón para hablar');
+            closeBtn.title = 'Cerrar';
+            closeBtn.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>';
+            wrap.appendChild(closeBtn);
+        }
+        let timer = wrap.querySelector('.ap-talk-timer');
+        if (!timer) {
+            timer = document.createElement('div');
+            timer.className = 'ap-talk-timer';
+            timer.setAttribute('data-talk-timer', '');
+            timer.setAttribute('aria-live', 'off');
+            wrap.appendChild(timer);
+        }
+        let key = '';        // la alerta (para recordar que se cerro)
+        let until = 0;       // hasta cuando se ve sin que nadie lo cierre
+        let closed = false;  // el vecino toco la X
+        let ticker = null;
+        let shown = null;
         if (note) { note.textContent = ''; note.hidden = true; }
         const TEXT = {
             idle: ['ACTIVAR PARA HABLAR', 'Toque para que la Central de Monitoreo le escuche'],
@@ -620,10 +680,43 @@ const SisdelAudioPanico = (() => {
             if (state === 'live') startMeter(); else stopMeter();
             paint();
         }
-        function paint() {
-            button.hidden = !call;
-            if (note) note.hidden = true;
+        // A la vista: en una llamada o pidiendo el microfono, siempre; cerrado con la X, no; si no, los 5 minutos o con el microfono abierto
+        function visible() {
+            if (!call) return false;
+            if (inCall || button.dataset.state === 'asking') return true;
+            if (closed) return false;
+            return Date.now() < until || button.dataset.state === 'live';
         }
+        function paint() {
+            const vis = visible();
+            const st = button.dataset.state;
+            button.hidden = !vis;
+            wrap.hidden = !vis;
+            closeBtn.hidden = !vis || inCall || st === 'asking';
+            const left = until - Date.now();
+            const counting = vis && !inCall && st !== 'live' && st !== 'asking' && left > 0;
+            timer.hidden = !counting;
+            if (counting) {
+                const secs = Math.ceil(left / 1000);
+                timer.textContent = `Se oculta solo en ${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')}`;
+                if (!ticker) ticker = setInterval(paint, 1000);
+            } else if (ticker) { clearInterval(ticker); ticker = null; }
+            if (note) note.hidden = true;
+            if (shown !== vis) {
+                shown = vis;
+                if (onVisible) { try { onVisible(vis); } catch { /* la pagina */ } }
+            }
+        }
+        // La X: ya no quiere hablar. Con el microfono abierto (sin llamada) se apaga; si la central llama despues, el boton vuelve
+        closeBtn.addEventListener('click', () => {
+            if (!call || inCall || button.dataset.state === 'asking') return;
+            closed = true;
+            rememberTalkClosed(key);
+            if (micLive()) releaseMic();
+            told = false;
+            wantFailed = false;
+            set('idle');
+        });
         // El estado que toca segun la llamada y el microfono (sin pisar "preguntando" ni el de microfono bloqueado)
         function refresh() {
             if (!call || button.dataset.state === 'asking') return;
@@ -661,7 +754,18 @@ const SisdelAudioPanico = (() => {
             set('live');
         });
         return {
-            show(fn) { if (call === fn) return; call = fn; inCall = false; audioBlocked = false; told = false; wantFailed = false; set(micLive() ? 'live' : 'idle'); },
+            // opts.key: la alerta; opts.since: cuando se presiono el boton (o cuando se creo la alerta, si la pagina se abrio despues)
+            show(fn, opts) {
+                if (call === fn) return;
+                const o = opts || {};
+                call = fn; inCall = false; audioBlocked = false; told = false; wantFailed = false;
+                key = String(o.key || '');
+                const now = Date.now();
+                const since = Number(o.since) > 0 && Number(o.since) <= now ? Number(o.since) : now;
+                until = since + (Number(o.windowMs) > 0 ? Number(o.windowMs) : TALK_MS);
+                closed = talkWasClosed(key);
+                set(micLive() ? 'live' : 'idle');
+            },
             hide() { call = null; inCall = false; stopMeter(); paint(); },
             // El estado de la llamada (answerCalls): en linea con microfono, TRANSMITIENDO; sin microfono, pide tocarlo; si el telefono no
             // dejo sonar a la central, pide un toque para oirla
@@ -674,5 +778,5 @@ const SisdelAudioPanico = (() => {
         };
     }
 
-    return { supported, callNeighbor, prepareMic, releaseMic, answerCalls, talkButton };
+    return { supported, callNeighbor, prepareMic, releaseMic, answerCalls, talkButton, TALK_MS };
 })();

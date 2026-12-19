@@ -20,6 +20,10 @@
     const HINT_KEY = 'sisdel_ingreso_facil';
     // La marca del "No, gracias" de la pregunta que hubo del 2026-11-27 al 2026-11-30: ya no se usa y se limpia del equipo
     const OLD_NO_KEY = 'sisdel_ingreso_facil_no';
+    // ENTRA SOLO HASTA QUE PRESIONE SALIR (pedido del usuario el 2026-12-18: "que el programa permanezca abierto hasta que el
+    // usuario lo cierre"): con el ingreso recordado, al abrir garita.app se entra sin tocar nada. Salir (SISDEL.logout) deja esta
+    // marca en el equipo y entonces se vuelve a pedir el toque o la clave; entrar de nuevo la quita
+    const OUT_KEY = 'sisdel_ingreso_facil_salio';
     // El reto del servidor dura 5 minutos: uno pedido hace mas de 4 se vuelve a pedir
     const CHALLENGE_FRESH_MS = 4 * 60 * 1000;
 
@@ -86,7 +90,14 @@
             if (!h || (h.kind !== 'biometria' && h.kind !== 'recordado') || typeof h.c !== 'string' || typeof h.key !== 'string' || !h.key) return null;
             return { kind: h.kind, c: h.c, key: h.key, userId: String(h.userId || ''), name: String(h.name || ''), condo: String(h.condo || ''), rp: String(h.rp || ''), at: h.at || '' };
         }
-        const saveHint = (h) => write(HINT_KEY, { v: 1, ...h, at: new Date().toISOString() });
+        const saveHint = (h) => { drop(OUT_KEY); return write(HINT_KEY, { v: 1, ...h, at: new Date().toISOString() }); };
+        // Al abrir la pagina: entrar solo, sin tocar nada? Solo con el ingreso recordado (el Face ID o la huella necesitan el toque
+        // de la persona) y si no presiono Salir desde la ultima vez que entro
+        function autoEnter() {
+            const h = hint();
+            if (!h || h.kind !== 'recordado') return false;
+            try { return !store || store.getItem(OUT_KEY) === null; } catch { return false; }
+        }
         // Le dice al telefono que una llave ya no sirve, para que deje de ofrecerla (los telefonos nuevos lo admiten; en los demas
         // la llave vieja se queda en sus contrasenas guardadas, sin efecto: el servidor ya no la acepta)
         async function retireKey(rpId, credentialId) {
@@ -231,6 +242,7 @@
                 }
             }
             result = result || { success: false, error: 'Sin respuesta del servidor.' };
+            if (result.success) drop(OUT_KEY); // entro de nuevo: la proxima vez vuelve a entrar solo
             if (result.gone) clearHint(); // el servidor ya no lo reconoce (cambio de clave, se quito...): no se ofrece mas
             else if (!result.success) prefetch();
             return result;
@@ -246,8 +258,8 @@
             return true;
         }
 
-        return { label, hint, clearHint, canBiometrics, offerFor, prepare, activate, remember, prefetch, enter, forget };
+        return { label, hint, clearHint, autoEnter, canBiometrics, offerFor, prepare, activate, remember, prefetch, enter, forget };
     }
 
-    return { create, labelFor, explain, toBytes, toText, HINT_KEY };
+    return { create, labelFor, explain, toBytes, toText, HINT_KEY, OUT_KEY };
 });

@@ -130,6 +130,24 @@ async function run() {
         await page.waitFor(at('vecino.html'), 'el portal otra vez');
         equal('y entra las veces que haga falta', (await live('u-ana'))[0].uses, 2);
 
+        console.log('\nEntra solo hasta que presione Salir (2026-12-18)');
+        // El telefono cerro la app: una pestana nueva no tiene la sesion (sessionStorage vacio)
+        await page.waitFor(`typeof SISDEL !== 'undefined' && !!SISDEL.getSession()`, 'el portal cargado');
+        await page.evaluate('sessionStorage.clear()');
+        await page.goto(`${BASE}/index.html`);
+        await page.waitFor(`${at('vecino.html')} && typeof SISDEL !== 'undefined' && !!SISDEL.getSession()`, 'entrar solo al abrir garita.app');
+        equal('al abrir garita.app de nuevo entra solo a su portal, sin tocar nada', [await page.evaluate(at('vecino.html')), (await session()).userId, (await live('u-ana'))[0].uses], [true, 'u-ana', 3]);
+        await logout();
+        await sleep(2500);
+        equal('despues de Salir ya no entra solo: queda su nombre con el boton', [await page.evaluate(at('index.html')), await page.evaluate(shown('easyBox')), await text('easyName'), await page.evaluate(`localStorage.getItem('sisdel_ingreso_facil_salio') !== null`)], [true, true, 'Ana García', true]);
+        await page.evaluate('sessionStorage.clear()');
+        await openLogin();
+        await sleep(2500);
+        equal('ni al abrirla otra vez, hasta que vuelva a entrar', [await page.evaluate(at('index.html')), (await live('u-ana'))[0].uses], [true, 3]);
+        await tap('easyBtn');
+        await page.waitFor(at('vecino.html'), 'entrar con el boton');
+        equal('al entrar con el boton, la proxima vez vuelve a entrar solo', await page.evaluate(`localStorage.getItem('sisdel_ingreso_facil_salio')`), null);
+
         console.log('\nYa recordado: entrar otra vez con la clave y la casilla no lo repite');
         await logout();
         await setRemember(true);

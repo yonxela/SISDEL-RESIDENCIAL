@@ -1136,6 +1136,9 @@ const SISDEL = (() => {
     // `to`: pagina a la que se va al salir (por defecto el login). RONDIN vive en rondin/ y sale a ../index.html
     function logout(to) {
         const destination = typeof to === 'string' && to ? to : 'index.html';
+        // Salio a proposito: el equipo que recuerda su clave ya no entra solo al abrir garita.app (ingreso-facil.js, OUT_KEY)
+        // hasta que vuelva a entrar con un toque o con su clave
+        try { localStorage.setItem('sisdel_ingreso_facil_salio', JSON.stringify(new Date().toISOString())); } catch { /* sin almacenamiento */ }
         clearSession();
         const cleared = clearFinanceCache();
         const leave = () => { window.location.href = destination; };

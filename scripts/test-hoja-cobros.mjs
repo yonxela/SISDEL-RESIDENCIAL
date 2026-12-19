@@ -83,7 +83,11 @@ const stateOf = (id) => SisdelMora.stateOf(id, plan.movements.filter((t) => t.re
 equal('una casa que pago todo lo cargado no debe nada (capital vencido 0), y el diciembre adelantado le queda a favor (saldo del libro y saldo a favor, Q150)', [stateOf('prueba-1').capital, stateOf('prueba-1').balance, stateOf('prueba-1').credit], [0, 150, 150]);
 equal('quien pago hasta junio no debe nada ni tiene saldo a favor (no se le inventaron cuotas)', [stateOf('prueba-2').capital, stateOf('prueba-2').balance, stateOf('prueba-2').credit], [0, 0, 0]);
 const monthly = Reportes.monthBalance(plan.movements, { from: '2026-01-01', to: '2026-12-31' });
-equal('Ingresos por mes: lo cargado de cada mes (el adelantado de diciembre cuenta en noviembre, cuando se cobro)', monthly.months.filter((m) => m.income).map((m) => [m.key, m.income]).slice(0, 3), [['2026-01', 400], ['2026-02', 300], ['2026-03', 400]]);
+const loadedByMonth = {};
+plan.movements.filter((t) => t.type === 'income').forEach((t) => { const k = String(t.date).slice(0, 7); loadedByMonth[k] = (loadedByMonth[k] || 0) + t.amount; });
+equal('lo cargado de cada mes (el adelantado de diciembre se cobro en noviembre)', Object.entries(loadedByMonth).sort().slice(0, 3), [['2026-01', 400], ['2026-02', 300], ['2026-03', 400]]);
+// Desde el 2026-12-15 la carga no es caja: los reportes de dinero solo cuentan lo registrado a mano en el sistema
+equal('y la carga no es caja: Ingresos por mes no la cuenta (solo lo registrado a mano)', monthly.months.filter((m) => m.income).length, 0);
 
 console.log('\nCuotas pendientes (los meses vencidos sin pago se ven en rojo)');
 yes('sin la opcion no se cargan cuotas pendientes', !plan.movements.some((t) => t.pendiente));

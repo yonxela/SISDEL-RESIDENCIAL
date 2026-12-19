@@ -194,9 +194,9 @@
     <script src="https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/12.19.0/firebase-functions-compat.js"></script>
     <script src="firebase-client.js?v=20260929"></script>
-    <script src="privilegios.js?v=20261211c"></script>
-    <script src="sisdel-core.js?v=20261211c"></script>
-    <script src="ingreso-facil.js?v=20261218a"></script>
+    <script src="privilegios.js?v=20261218a"></script>
+    <script src="sisdel-core.js?v=20261218a"></script>
+    <script src="ingreso-facil.js?v=20261218b"></script>
     <script src="rondas-core.js?v=20261125a"></script>
     <script src="avisos-push.js?v=20261130b"></script>
     <script>
@@ -333,14 +333,16 @@
             }
 
             // Lo que sigue a un ingreso correcto, con la clave o con el ingreso facil
-            async function afterLogin(result, { offer }) {
+            async function afterLogin(result, { offer, auto = false }) {
                 const userName = result.user ? result.user.name : 'Administrador Master';
                 SISDEL.showToast(`Bienvenido, ${userName}`, 'success');
                 // Primero los avisos (la pregunta del permiso tiene que salir pegada al toque de Ingresar), despues recordar la
                 // clave (si marco la casilla) y al final la ubicacion
                 await enableNoticesAtLogin();
                 if (offer) await rememberAfterLogin();
-                await askLocationAtLogin();
+                // Al entrar solo (auto) no se espera la ubicacion: en una emergencia el boton de panico tiene que estar a la vista de
+                // inmediato; el portal la pide por su cuenta
+                if (!auto) await askLocationAtLogin();
                 // Si venia de otro modulo (por ejemplo RONDIN) y su usuario puede entrar, vuelve ahi
                 let target = result.redirect;
                 const next = new URLSearchParams(window.location.search).get('next');
@@ -351,15 +353,16 @@
                 if (target === 'vecino.html' && new URLSearchParams(window.location.search).get('abrir') === 'mensajes') target += '#mensajes';
                 setTimeout(() => {
                     window.location.href = target;
-                }, 500);
+                }, auto ? 150 : 500);
             }
 
-            // El boton del ingreso facil
-            $('easyBtn').addEventListener('click', async () => {
+            // Entrar con el ingreso facil: con el toque del boton o, con la clave recordada, solo al abrir la pagina (auto)
+            async function enterEasy(auto) {
                 const btn = $('easyBtn');
                 if (btn.disabled) return;
                 btn.disabled = true;
                 show($('easySpinner'), true);
+                if (auto) $('easyNote').textContent = 'Entrando…';
                 const startedAt = performance.now();
                 let result = null;
                 try {
@@ -370,14 +373,15 @@
                     console.error('Ingreso facil:', err);
                     result = { success: false, error: 'Error de conexión remota' };
                 }
-                if (result.success) return afterLogin(result, { offer: false });
-                shake();
-                SISDEL.showToast(result.error || 'No se pudo entrar. Escriba su clave.', result.canceled ? 'warning' : 'error');
+                if (result.success) return afterLogin(result, { offer: false, auto });
+                if (!auto) shake();
+                SISDEL.showToast(auto ? `No se pudo entrar solo. ${result.error || ''} Toque el botón o escriba su clave.`.replace(/\s+/g, ' ') : (result.error || 'No se pudo entrar. Escriba su clave.'), result.canceled ? 'warning' : 'error');
                 btn.disabled = false;
                 show($('easySpinner'), false);
                 paintEasy(); // si el servidor ya no reconoce este equipo, el boton se va y queda el formulario de la clave
                 if (!easy.hint()) accessCodeInput.focus();
-            });
+            }
+            $('easyBtn').addEventListener('click', () => enterEasy(false));
             $('easyForget').addEventListener('click', async () => {
                 const h = easy.hint();
                 const bio = !!h && h.kind === 'biometria';
@@ -387,6 +391,20 @@
                 SISDEL.showToast(`Listo: ${HERE} ya no recuerda su clave.`, 'success');
                 accessCodeInput.focus();
             });
+
+            // ENTRA SOLO HASTA QUE PRESIONE SALIR (pedido del usuario el 2026-12-18: "que el programa permanezca abierto hasta que el
+            // usuario lo cierre"). Una pagina no puede impedir que el telefono la cierre, asi que al volver a abrir garita.app el equipo
+            // que recuerda la clave entra solo, sin tocar nada, hasta que la persona presione Salir (SISDEL.logout deja la marca).
+            // Por si algo falla despues de entrar (la pagina de destino devuelve al ingreso), no se intenta dos veces en 30 segundos
+            (() => {
+                if (!easy.autoEnter() || SISDEL.getSession()) return;
+                const AUTO_KEY = 'sisdel_entrada_auto';
+                let last = 0;
+                try { last = Number(sessionStorage.getItem(AUTO_KEY)) || 0; } catch { /* sin almacenamiento */ }
+                if (Date.now() - last < 30000) return;
+                try { sessionStorage.setItem(AUTO_KEY, String(Date.now())); } catch { /* sin almacenamiento */ }
+                enterEasy(true);
+            })();
 
             // --- Auth Logic ---
             loginForm.addEventListener('submit', async (e) => {

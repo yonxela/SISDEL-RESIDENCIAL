@@ -463,6 +463,14 @@ const SESSION = { userId: 'u-ana', condominioId: 'c1', userName: 'Nombre u-ana',
     equal('la proxima vez entra con un toque', [byToken.success, byToken.via, old.state.calls, await old.easy.prefetch()], [true, 'recordado', ['token'], false]);
     const none = fakeBrowser({ phone: null, session: GUARD });
     equal('al guardia sin Face ID ni huella se le ofrece recordar (desde el 2026-12-18), sin llamar al servidor; con Face ID, las dos; al Master, nunca', [await none.easy.offerFor({ role: 'policia' }), [...none.state.calls], await none.easy.prepare(), await b.easy.offerFor({ role: 'policia' }), await b.easy.offerFor({ role: 'master' }), await b.easy.offerFor(null)], [{ biometria: false, recordar: true }, [], { biometria: false, recordar: true, name: 'Nombre u-guardia', condo: 'Residencial Prueba' }, { biometria: true, recordar: true }, null, null]);
+    // Entra solo hasta que presione Salir (2026-12-18): con el ingreso recordado y sin la marca de Salir
+    equal('con el ingreso recordado entra solo al abrir la pagina', old.easy.autoEnter(), true);
+    old.storage.set(Easy.OUT_KEY, JSON.stringify(new Date().toISOString()));
+    equal('despues de Salir (la marca que deja SISDEL.logout) ya no', old.easy.autoEnter(), false);
+    old.state.session = null;
+    equal('al entrar de nuevo con el boton se quita la marca y vuelve a entrar solo', [(await old.easy.enter()).success, old.storage.has(Easy.OUT_KEY), old.easy.autoEnter()], [true, false, true]);
+    const withFace = fakeBrowser({ phone: null, session: ANA, storage: new Map([[Easy.HINT_KEY, JSON.stringify({ v: 1, kind: 'biometria', c: 'c1', userId: 'u-ana', key: 'llave-1' })]]) });
+    equal('con el Face ID nunca entra solo (necesita el toque de la persona); sin nada recordado, tampoco', [withFace.easy.hint().kind, withFace.easy.autoEnter(), fakeBrowser({ phone: null, session: ANA }).easy.autoEnter()], ['biometria', false, false]);
     const priv = fakeBrowser({ phone: null, session: ANA });
     priv.env.localStorage.setItem = () => { throw new Error('modo privado'); };
     equal('si el navegador no deja guardar (modo privado) se dice', /modo privado/.test((await priv.easy.remember(SESSION)).error), true);
@@ -495,7 +503,9 @@ console.log('\nLa pagina de ingreso, las reglas y las funciones');
     yes('a quien la marca, VECINO o PERSONAL, se le recuerda sin ninguna pregunta (ni Face ID ni ventana; 2026-12-18)', /if \(h\) await easy\.forget\(\);[\s\S]{0,300}const result = await easy\.remember\(logged\);/.test(page) && !/logged\.role === 'vecino'/.test(page));
     yes('el Master nunca; el equipo recuerda a UNA persona y no repite a quien ya recuerda', /if \(logged\.role === 'master'\) \{[^}]*return; \}/.test(page) && /if \(h && h\.c === logged\.condominioId && h\.userId === logged\.userId\) return;/.test(page) && /if \(h\) await easy\.forget\(\);/.test(page));
     yes('ya no hay ventana del Face ID para el personal (la pidio quitar el usuario el 2026-12-18)', !/id="modalEasy"/.test(page) && !/askEasy/.test(page) && !/easy\.prepare\(\)/.test(page));
-    yes('entrar con el ingreso facil no vuelve a preguntar', /afterLogin\(result, \{ offer: false \}\)/.test(page));
+    yes('entrar con el ingreso facil no vuelve a preguntar', /afterLogin\(result, \{ offer: false, auto \}\)/.test(page));
+    yes('entra solo al abrir la pagina si el equipo recuerda la clave, sin sesion abierta y no dos veces en 30 s; sin esperar la ubicacion', /if \(!easy\.autoEnter\(\) \|\| SISDEL\.getSession\(\)\) return;[\s\S]{0,400}Date\.now\(\) - last < 30000[\s\S]{0,200}enterEasy\(true\);/.test(page) && /if \(!auto\) await askLocationAtLogin\(\);/.test(page));
+    yes('Salir deja la marca en el equipo (sisdel-core.js logout)', /function logout\(to\) \{[\s\S]{0,400}localStorage\.setItem\('sisdel_ingreso_facil_salio'/.test(core));
     yes('la sesion del ingreso facil la abre el nucleo, igual que la de la clave', /SISDEL\.openSession\(data, startedAt\)/.test(page) && /async function openSession\(data, startedAt/.test(core) && /return openSession\(result\.data, startedAt\);/.test(core) && /login, openSession, getSession/.test(core));
     yes('los nombres se pintan como texto (no como HTML)', /\$\('easyName'\)\.textContent = /.test(page) && /\$\('easyCondo'\)\.textContent = /.test(page) && !/easy[A-Za-z]*'\)\.innerHTML/.test(page));
     yes('sin ingreso facil el cursor queda en la clave; con el, no (el teclado taparia el boton)', /if \(easy\.hint\(\)\) \{[\s\S]{0,400}\} else \{[\s\S]{0,300}accessCodeInput\.focus\(\);/.test(page));

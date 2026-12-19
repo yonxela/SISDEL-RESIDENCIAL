@@ -249,6 +249,8 @@ const SisdelAudioPanico = (() => {
                     await sleep(answered ? 3000 : WAIT_EVERY_MS);
                     if (done) return;
                     const w = await call('wait', { callId }).catch(() => null);
+                    // Colgo mientras se preguntaba: la conexion ya esta cerrada y aplicar la respuesta daria un error (2026-12-18)
+                    if (done) return;
                     if (!w) continue;
                     if (w.state === 'conectado' && w.answer && !answered) {
                         answered = true;

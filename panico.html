@@ -185,12 +185,12 @@
     </main>
 
     <!-- Sin el SDK de Firebase: el servidor se llama con fetch (panico-qr.js) para que la pagina abra rapido en una emergencia -->
-    <script src="rondas-core.js?v=20261125a"></script>
+    <script src="rondas-core.js?v=20261218a"></script>
     <script src="sirena.js?v=20261209b"></script>
     <script src="audio-panico.js?v=20261218c"></script>
     <script src="gps-ayuda.js?v=20261120a"></script>
     <script src="panico-boton.js?v=20261120b"></script>
-    <script src="panico-prueba.js?v=20261125a"></script>
+    <script src="panico-prueba.js?v=20261218a"></script>
     <script src="panico-qr.js?v=20261122a"></script>
     <script>
         (() => {
@@ -523,7 +523,14 @@
                 });
             }
             // Mientras la prueba espera a la garita o al WhatsApp (los primeros 2 minutos), se pregunta cada 5 s
-            const drillPending = (a) => !!a && a.simulacro === true && (!a.whatsapp || !a.receivedAt) && Date.now() - (Date.parse(a.createdAt) || 0) < 120000;
+            // Sigue preguntando mientras espera a la garita o al WhatsApp (2 minutos) o la respuesta del encargado de la Central (hasta que
+            // la pantalla de la Central la cierra sola, 5 minutos: SisdelPanicoPrueba.AUTO_CLOSE_MS)
+            const drillPending = (a) => {
+                if (!a || a.simulacro !== true) return false;
+                const age = Date.now() - (Date.parse(a.createdAt) || 0);
+                if (!a.whatsapp || !a.receivedAt) return age < 120000;
+                return !a.centralReply && ['ACTIVE', 'ATTENDED'].includes(a.status) && age < SisdelPanicoPrueba.AUTO_CLOSE_MS;
+            };
             // ── Alerta de OTRO de la casa (otro telefono o el portal del vecino): en rojo, con quien, cuando y el mapa, y la sirena
             // sonando mientras siga sin atender (se puede silenciar). No traba el boton grande: aqui tambien se puede pedir ayuda ──
             const HOUSE_HEAD = { ACTIVE: 'ALERTA DE PÁNICO DE SU CASA', ATTENDED: 'ALERTA DE SU CASA: YA LA ATIENDEN', RESOLVED: 'ALERTA DE SU CASA: RESUELTA', CANCELLED: 'ALERTA DE SU CASA: CANCELADA' };

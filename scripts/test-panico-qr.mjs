@@ -409,7 +409,18 @@ let secretAna = '';
     store.set(drillPath, { ...store.get(drillPath), status: 'RESOLVED', resolvedAt: '2026-11-25T14:02:03.000Z', resolvedByName: 'Garita norte' });
     const closed = (await device({ action: 'status', c: 'c1', v: 'u-ana', secret: secretAna, alertId: drill.alert.id })).alert;
     equal('cerrada sola despues, la recepcion se queda', [closed.status, closed.receivedAt, closed.receivedBy], ['RESOLVED', '2026-11-25T14:00:03.000Z', 'Garita norte']);
+    // Respuesta del encargado de la Central (2026-12-18): el telefono del QR la recibe en el resumen, solo de una prueba y sin el id de quien la dio
+    equal('sin respuesta de la Central: el resumen no la trae', closed.centralReply, undefined);
+    store.set(drillPath, { ...store.get(drillPath), centralReply: { kind: 'sin_coordenadas', at: '2026-12-18T14:00:30.000Z', byId: 'u-pedro', byName: 'Pedro Ramirez' } });
+    const replied = (await device({ action: 'status', c: 'c1', v: 'u-ana', secret: secretAna, alertId: drill.alert.id })).alert;
+    equal('la respuesta de la Central llega al telefono: tipo, hora y quien (nunca el id)', replied.centralReply, { kind: 'sin_coordenadas', at: '2026-12-18T14:00:30.000Z', byName: 'Pedro Ramirez' });
+    store.set(drillPath, { ...store.get(drillPath), centralReply: { kind: 'otra_cosa', at: 'x', byName: 'x' } });
+    equal('una respuesta con un tipo que no existe no se entrega', (await device({ action: 'status', c: 'c1', v: 'u-ana', secret: secretAna, alertId: drill.alert.id })).alert.centralReply, undefined);
     const notDrill = await device({ action: 'alert', c: 'c1', v: 'u-ana', secret: secretAna, simulacro: 'si' });
+    store.set(`condominios/c1/alertas_panico/${notDrill.alert.id}`, { ...store.get(`condominios/c1/alertas_panico/${notDrill.alert.id}`), centralReply: { kind: 'recibida', at: 'x', byName: 'x' } });
+    equal('una alerta de verdad nunca entrega respuesta de prueba', (await device({ action: 'status', c: 'c1', v: 'u-ana', secret: secretAna, alertId: notDrill.alert.id })).alert.centralReply, undefined);
+    store.set(`condominios/c1/alertas_panico/${notDrill.alert.id}`, (({ centralReply, ...rest }) => rest)(store.get(`condominios/c1/alertas_panico/${notDrill.alert.id}`)));
+
     equal('solo simulacro: true cuenta (cualquier otra cosa es una alerta de verdad)', [store.get(`condominios/c1/alertas_panico/${notDrill.alert.id}`).simulacro, notDrill.alert.simulacro], [undefined, undefined]);
     // Avisos de la casa (2026-11-24): otro telefono de Ana activa los avisos; cuando Ana envia una alerta, le llega a el y no al que la envio
     const other = await link('c1', 'u-ana', 'VA101');

@@ -8,6 +8,11 @@
    PRUEBA DEL VECINO, "TODO SIN NOVEDAD" (la alerta con simulacro: true; pedido del usuario el
    2026-11-25): en verde, SIN sirena ni destello, y con { autoReceiveTests } (la garita) esta
    pantalla la recibe sola y la cierra sola a los 2 minutos (panico-prueba.js: lo que ve el vecino).
+   RESPUESTA A LA PRUEBA (pedido del usuario el 2026-12-18): en la prueba en verde, el encargado de la Central tiene dos botones,
+   "Confirmar: recibido correctamente" e "Informar: no llegaron las coordenadas" (esta la pide cuando la prueba salio sin GPS, y
+   entonces la primera se apaga: no se puede confirmar como correcta una prueba sin coordenadas). La respuesta queda en la alerta
+   (centralReply) y el vecino la ve en su resultado (panico-prueba.js). Con respuesta, la prueba se cierra sola 1 minuto despues; sin
+   ella, a los 5 minutos.
    La usan garita.html (Control Garita), admin.html y finanzas.html (OIKOS);
    RONDIN tiene su propia alarma de panico.
    AUDIO (2026-11-24): "Escuchar / Hablar" en cada alerta de un vecino llama al
@@ -30,6 +35,13 @@ const SisdelPanico = (() => {
         .pan-item.drill { background: #047857; animation: none; }
         .pan-item.drill.attended { background: #065f46; }
         .pan-item.drill button.solid { color: #047857; }
+        /* Respuesta del encargado a la prueba (2026-12-18): confirmar en blanco, "no llegaron las coordenadas" en ambar (late si la prueba salio sin GPS) */
+        .pan-item button.reply { background: #fff; color: #047857; border-color: #fff; }
+        .pan-item button.reply.warn { background: #fbbf24; color: #1f2937; border-color: #fbbf24; }
+        .pan-item button.reply.warn.attn { animation: panWant 1s ease-in-out infinite; }
+        .pan-item button.reply.sent { background: #064e3b; color: #fff; border-color: #34d399; }
+        .pan-item button.reply.warn.sent { background: #78350f; color: #fff; border-color: #fbbf24; }
+        .pan-item button.reply:disabled { opacity: 0.55; cursor: not-allowed; }
         .pan-item .pan-text { flex: 1; min-width: 200px; font-size: 0.9rem; line-height: 1.35; }
         .pan-item .pan-title { font-weight: 800; letter-spacing: 0.04em; font-size: 0.95rem; }
         .pan-item a, .pan-item button { font: inherit; font-size: 0.8rem; font-weight: 700; color: #fff; text-decoration: none; cursor: pointer;
@@ -103,7 +115,15 @@ const SisdelPanico = (() => {
     // prueba exige que sean iguales: el vecino ve "automatico" por esa nota)
     const AUTO_RECEIVED_NOTE = 'Prueba recibida automáticamente por la pantalla de la garita: todo sin novedad.';
     const AUTO_CLOSE_NOTE = 'Prueba del vecino: la recibió la pantalla de la garita, todo sin novedad. Se cerró sola.';
-    const AUTO_CLOSE_MS = 120000;
+    // 5 minutos (hasta el 2026-12-18 eran 2): ahora un encargado puede responderla; con su respuesta se cierra 1 minuto despues
+    const AUTO_CLOSE_MS = 300000;
+    const REPLY_CLOSE_MS = 60000;
+    // Las dos respuestas del encargado (las mismas que lee panico-prueba.js)
+    const REPLY_RECEIVED = 'recibida';
+    const REPLY_NO_COORDS = 'sin_coordenadas';
+    const replyOf = (a) => (a && a.centralReply && (a.centralReply.kind === REPLY_RECEIVED || a.centralReply.kind === REPLY_NO_COORDS) ? a.centralReply : null);
+    const hasCoords = (a) => typeof a.lat === 'number' && typeof a.lng === 'number';
+    const clock = (iso) => { const t = Date.parse(iso || ''); return Number.isFinite(t) ? new Date(t).toLocaleTimeString('es-GT', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Guatemala' }) : ''; };
 
     // Empieza a escuchar las alertas. options: { canResolve, readOnly, autoReceiveTests (la garita: recibe y cierra sola cada prueba
     // del vecino), condoName (el nombre del condominio, en grande arriba de las alertas), onChange(alerts) }
@@ -284,6 +304,15 @@ const SisdelPanico = (() => {
                 const state = a.status === 'ATTENDED' ? ` · ${drill ? (a.notes === AUTO_RECEIVED_NOTE ? 'Recibida automáticamente por la pantalla de' : 'Recibida por') : 'Atendida por'} ${esc(a.attendedByName || '')}` : '';
                 // El vecino pidio hablar (y todavia no se le llamo despues de pedirlo)
                 const wants = a.source === 'vecino' && wantsToTalk(a);
+                // La respuesta del encargado a la prueba del vecino (solo quien puede atender; mientras la prueba siga abierta)
+                const reply = drill ? replyOf(a) : null;
+                const coords = hasCoords(a);
+                const canReply = drill && !options.readOnly && ['ACTIVE', 'ATTENDED'].includes(a.status);
+                const replyLine = reply ? ` · Su respuesta al vecino (${esc(clock(reply.at))}${reply.byName ? ', ' + esc(reply.byName) : ''}): ${reply.kind === REPLY_RECEIVED ? 'recibida correctamente' : 'no llegaron las coordenadas'}.` : '';
+                const replyButtons = canReply
+                    ? `<button class="reply${reply && reply.kind === REPLY_RECEIVED ? ' sent' : ''}" data-reply="${REPLY_RECEIVED}" data-alert="${esc(a.id)}"${coords ? '' : ' disabled title="Esta prueba llegó SIN coordenadas: no se puede confirmar como correcta. Informe que no llegaron."'}>${reply && reply.kind === REPLY_RECEIVED ? 'Confirmado al vecino' : 'Confirmar: recibido correctamente'}</button>`
+                        + `<button class="reply warn${coords ? '' : ' attn'}${reply && reply.kind === REPLY_NO_COORDS ? ' sent' : ''}" data-reply="${REPLY_NO_COORDS}" data-alert="${esc(a.id)}" title="Le avisa al vecino que la Central no recibió las coordenadas de su ubicación">${reply && reply.kind === REPLY_NO_COORDS ? 'Informado al vecino' : 'Informar: no llegaron las coordenadas'}</button>`
+                    : '';
                 const wantBadge = wants ? `<span class="pan-want">${a.audioWant.mic === false ? 'PIDE HABLAR · SIN MICRÓFONO' : 'PIDE HABLAR'}</span>` : '';
                 return `
                 <div class="pan-item ${a.status === 'ACTIVE' ? 'active' : 'attended'}${drill ? ' drill' : ''}" role="${drill ? 'status' : 'alert'}">
@@ -291,11 +320,12 @@ const SisdelPanico = (() => {
                     <div class="pan-text">
                         <div class="pan-title">${drill ? 'PRUEBA DEL VECINO · TODO SIN NOVEDAD' : 'ALERTA DE PÁNICO'}</div>
                         <div>${who}${phone}${wantBadge}</div>
-                        <div style="font-size:0.78rem;opacity:0.9;">${esc(ago(a.createdAt))}${state}${drill ? ' · No es una emergencia: no hay que ir al lugar. El vecino está comprobando que su botón funciona.' : ''}</div>
+                        <div style="font-size:0.78rem;opacity:0.9;">${esc(ago(a.createdAt))}${state}${drill ? ' · No es una emergencia: no hay que ir al lugar. El vecino está comprobando que su botón funciona.' : ''}${replyLine}</div>
                     </div>
                     ${map}
                     ${a.status === 'ACTIVE' && !drill && !silenced.has(a.id) ? `<button class="pan-mute" data-mute="${esc(a.id)}" title="Calla la sirena de esta alerta (la alerta sigue en pantalla)">Silenciar</button>` : ''}
                     ${canCall && a.source === 'vecino' ? `<button data-call="${esc(a.id)}"${wants ? ' class="want"' : ''} title="Llama al teléfono del vecino por internet: escucha lo que pasa y puede hablarle (contesta solo si tiene abierta la página del botón)">Escuchar / Hablar</button>` : ''}
+                    ${replyButtons}
                     ${a.status === 'ACTIVE' && !options.readOnly ? `<button class="solid" data-attend="${esc(a.id)}">${drill ? 'Marcar recibida' : 'Atender'}</button>` : ''}
                     ${options.canResolve && !options.readOnly ? `<button data-resolve="${esc(a.id)}" data-drill="${drill ? '1' : ''}">${drill ? 'Cerrar prueba' : 'Resolver'}</button>` : ''}
                 </div>`;
@@ -309,6 +339,25 @@ const SisdelPanico = (() => {
             if (mute) { silenced.add(mute.dataset.mute); updateSiren(); render(); return; }
             const callBtn = e.target.closest('[data-call]');
             if (callBtn) { const a = alerts.find((x) => x.id === callBtn.dataset.call); if (a) openCall(a); return; }
+            const replyBtn = e.target.closest('[data-reply]');
+            if (replyBtn) {
+                if (replyBtn.disabled) return;
+                const a = alerts.find((x) => x.id === replyBtn.dataset.alert);
+                if (!a) return;
+                const kind = replyBtn.dataset.reply;
+                // Informar que NO llegaron las coordenadas cuando si se ven en el mapa seria un error del encargado: se pregunta
+                if (kind === REPLY_NO_COORDS && hasCoords(a) && !confirm('Esta prueba SÍ trae coordenadas (se ven en el mapa).\n\n¿Informarle al vecino que NO llegaron?')) return;
+                replyBtn.disabled = true;
+                try {
+                    await SisdelRondas.replyToTest(a.id, kind, a.status);
+                    SISDEL.showToast(kind === REPLY_RECEIVED ? 'Se le confirmó al vecino que su prueba llegó bien' : 'Se le informó al vecino que no llegaron las coordenadas');
+                } catch (error) {
+                    console.error('Respuesta a la prueba:', error);
+                    SISDEL.showToast('No se pudo enviar la respuesta al vecino', 'error');
+                    replyBtn.disabled = false;
+                }
+                return;
+            }
             const attend = e.target.closest('[data-attend]');
             const resolve = e.target.closest('[data-resolve]');
             try {
@@ -336,14 +385,22 @@ const SisdelPanico = (() => {
                     autoTried.add(a.id);
                     SisdelRondas.attendPanic(a.id, AUTO_RECEIVED_NOTE).catch((e) => console.warn('prueba del vecino', e && (e.code || e.message)));
                 }
-                if (a.status === 'ATTENDED' && options.canResolve && !closeTimers.has(a.id)) {
-                    const wait = Math.max(0, (Date.parse(a.attendedAt || '') || Date.now()) + AUTO_CLOSE_MS - Date.now());
-                    closeTimers.set(a.id, setTimeout(() => {
-                        const cur = alerts.find((x) => x.id === a.id);
-                        if (cur && cur.status === 'ATTENDED' && cur.simulacro === true) {
-                            SisdelRondas.resolvePanic(a.id, AUTO_CLOSE_NOTE).catch((e) => console.warn('prueba del vecino', e && (e.code || e.message)));
-                        }
-                    }, wait));
+                if (a.status === 'ATTENDED' && options.canResolve) {
+                    // Sin respuesta: 5 minutos despues de recibirla. Con la respuesta del encargado: 1 minuto despues de ella (cada
+                    // respuesta nueva vuelve a contar)
+                    const reply = replyOf(a);
+                    const replyAt = reply ? Date.parse(reply.at || '') : NaN;
+                    const due = Number.isFinite(replyAt) ? replyAt + REPLY_CLOSE_MS : (Date.parse(a.attendedAt || '') || Date.now()) + AUTO_CLOSE_MS;
+                    const prev = closeTimers.get(a.id);
+                    if (!prev || prev.due !== due) {
+                        if (prev) clearTimeout(prev.timer);
+                        closeTimers.set(a.id, { due, timer: setTimeout(() => {
+                            const cur = alerts.find((x) => x.id === a.id);
+                            if (cur && cur.status === 'ATTENDED' && cur.simulacro === true) {
+                                SisdelRondas.resolvePanic(a.id, AUTO_CLOSE_NOTE).catch((e) => console.warn('prueba del vecino', e && (e.code || e.message)));
+                            }
+                        }, Math.max(0, due - Date.now())) });
+                    }
                 }
             });
         }
@@ -370,7 +427,7 @@ const SisdelPanico = (() => {
         // Refresca el "hace N min"
         const timer = setInterval(render, 30000);
         return () => {
-            unsubscribe(); clearInterval(timer); alerts = []; closeTimers.forEach((t) => clearTimeout(t)); closeTimers.clear(); updateSiren(); stopSiren(); closeCall();
+            unsubscribe(); clearInterval(timer); alerts = []; closeTimers.forEach((t) => clearTimeout(t.timer)); closeTimers.clear(); updateSiren(); stopSiren(); closeCall();
             offReady(); bar.remove(); flash.remove(); if (soundBtn) soundBtn.remove();
         };
     }

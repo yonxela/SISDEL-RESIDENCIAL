@@ -32,7 +32,7 @@ console.log('\nTodo funciono: 100 %');
     const a = { ...base, status: 'ATTENDED', attendedAt: at(3), attendedByName: 'Juan Pérez', notes: P.AUTO_RECEIVED_NOTE,
         whatsapp: { sent: true, simulacro: true, recipients: [{ nombre: 'Central SISDEL', exito: true }, { nombre: 'Garita', exito: true }, { nombre: 'Ana García', exito: true }] } };
     const r = P.report(a, T0 + 20000);
-    equal('todo en verde', states(r), { envio: 'ok', gps: 'ok', garita: 'ok', whatsapp: 'ok' });
+    equal('todo en verde', states(r), { envio: 'ok', gps: 'ok', garita: 'ok', central: 'info', whatsapp: 'ok' });
     equal('dice que funciona al 100 %', [r.state, r.title], ['ok', 'TODO SIN NOVEDAD: SU BOTÓN DE PÁNICO FUNCIONA AL 100 %']);
     equal('quien la recibio en la garita', /Juan Pérez/.test(row(r, 'garita').detail), true);
     equal('cuantos avisos de WhatsApp salieron', row(r, 'whatsapp').title, 'Aviso de prueba por WhatsApp: 3 enviados');
@@ -58,11 +58,31 @@ console.log('\nLo que hay que revisar');
     equal('el tope de pruebas con WhatsApp del dia no es una falla: funciona al 100 %', [quota.state, row(quota, 'whatsapp').state], ['ok', 'info']);
 }
 
+console.log('\nRespuesta del encargado de la Central (2026-12-18)');
+{
+    const done = { ...base, status: 'ATTENDED', attendedAt: at(3), attendedByName: 'Juan Pérez', notes: P.AUTO_RECEIVED_NOTE,
+        whatsapp: { sent: true, simulacro: true, recipients: [{ nombre: 'Central SISDEL', exito: true }] } };
+    const none = P.report(done, T0 + 20000);
+    equal('sin respuesta: fila informativa, la prueba sigue funcionando al 100 %', [none.state, row(none, 'central').state, none.title], ['ok', 'info', 'TODO SIN NOVEDAD: SU BOTÓN DE PÁNICO FUNCIONA AL 100 %']);
+    equal('sin respuesta y abierta: dice que espera al encargado y que no es necesaria', [/Esperando la respuesta/.test(row(none, 'central').title), /No es necesaria/.test(row(none, 'central').detail)], [true, true]);
+    const closed = P.report({ ...done, status: 'RESOLVED', resolvedAt: at(305) }, T0 + 400000);
+    equal('cerrada sin respuesta: dice que ningun encargado respondio y que igual llego', [closed.state, row(closed, 'central').title], ['ok', 'Ningún encargado respondió']);
+    const ok = P.report({ ...done, centralReply: { kind: 'recibida', at: at(30), byId: 'u1', byName: 'Ana Ruiz' } }, T0 + 40000);
+    equal('recibida: fila verde con la hora y quien, y el titulo lo dice', [ok.state, row(ok, 'central').state, row(ok, 'central').title, /Ana Ruiz/.test(row(ok, 'central').detail), ok.title], ['ok', 'ok', 'La Central de Monitoreo confirmó: su mensaje fue recibido correctamente', true, 'LA CENTRAL CONFIRMÓ: SU BOTÓN DE PÁNICO FUNCIONA AL 100 %']);
+    const no = P.report({ ...done, centralReply: { kind: 'sin_coordenadas', at: at(30), byId: 'u1', byName: 'Ana Ruiz' } }, T0 + 40000);
+    equal('sin coordenadas: falla, dice como activar la ubicacion y es algo por revisar', [no.state, row(no, 'central').state, /Activar ubicación/.test(row(no, 'central').detail), no.title], ['check', 'fail', true, 'LA CENTRAL INFORMA: NO LLEGÓ SU UBICACIÓN']);
+    equal('la respuesta sigue a la vista cuando la prueba ya se cerro', row(P.report({ ...done, status: 'RESOLVED', resolvedAt: at(95), centralReply: { kind: 'recibida', at: at(30), byId: 'u1', byName: 'Ana Ruiz' } }, T0 + 120000), 'central').state, 'ok');
+    equal('una respuesta que no es de las dos se ignora', [P.replyOf({ centralReply: { kind: 'otra', at: at(1) } }), P.replyOf({ centralReply: 'recibida' }), P.replyOf({})], [null, null, null]);
+    const qr = { id: 'q1', simulacro: true, status: 'ATTENDED', createdAt: at(0), hasLocation: true, accuracy: 20, receivedAt: at(4), receivedBy: 'Garita norte', whatsapp: { done: true, sent: 2, reason: '' }, centralReply: { kind: 'sin_coordenadas', at: at(30), byName: 'Ana Ruiz' } };
+    equal('el resumen del QR (sin byId) tambien trae la respuesta', row(P.report(qr, T0 + 40000), 'central').state, 'fail');
+    equal('la prueba cancelada antes de recibirse no muestra fila de la Central', row(P.report({ ...base, status: 'CANCELLED', cancelledAt: at(4) }, T0 + 10000), 'central'), undefined);
+}
+
 console.log('\nEl resumen del QR de panico (panicDevice)');
 {
     const qr = { id: 'q1', simulacro: true, status: 'ATTENDED', createdAt: at(0), hasLocation: true, accuracy: 20, receivedAt: at(4), receivedBy: 'Garita norte', whatsapp: { done: true, sent: 2, reason: '' } };
     const r = P.report(qr, T0 + 15000);
-    equal('con hasLocation, receivedAt y whatsapp.sent tambien funciona al 100 %', [r.state, states(r)], ['ok', { envio: 'ok', gps: 'ok', garita: 'ok', whatsapp: 'ok' }]);
+    equal('con hasLocation, receivedAt y whatsapp.sent tambien funciona al 100 %', [r.state, states(r)], ['ok', { envio: 'ok', gps: 'ok', garita: 'ok', central: 'info', whatsapp: 'ok' }]);
     equal('quien la recibio', /Garita norte/.test(row(r, 'garita').detail), true);
     equal('sin ubicacion en el QR', row(P.report({ ...qr, hasLocation: false, accuracy: undefined }, T0 + 15000), 'gps').state, 'fail');
 }
@@ -71,11 +91,12 @@ console.log('\nTextos y constantes');
 {
     equal('el boton dice "Prueba: todo sin novedad"', P.LABEL, 'Prueba: todo sin novedad');
     equal('la confirmacion avisa que no suena la sirena ni se avisa a los contactos ni a la PNC', /No suena ninguna sirena/.test(P.CONFIRM) && /NO se avisa a sus contactos de emergencia ni a la PNC/.test(P.CONFIRM), true);
-    equal('la garita la cierra sola a los 2 minutos', P.AUTO_CLOSE_MS, 120000);
+    equal('la garita la cierra sola a los 5 minutos (antes 2: ahora un encargado puede responderla) y 1 minuto despues de su respuesta', [P.AUTO_CLOSE_MS, P.REPLY_CLOSE_MS], [300000, 60000]);
     const banner = fs.readFileSync(new URL('../panico-alertas.js', import.meta.url), 'utf8');
     const val = (txt, k) => (txt.match(new RegExp(`const ${k} = '([^']*)'`)) || [])[1];
     equal('las notas de la garita son las mismas que lee el vecino', [val(banner, 'AUTO_RECEIVED_NOTE'), val(banner, 'AUTO_CLOSE_NOTE')], [P.AUTO_RECEIVED_NOTE, P.AUTO_CLOSE_NOTE]);
     equal('la garita espera lo mismo para cerrarla', Number(val(banner, 'AUTO_CLOSE_MS') || (banner.match(/const AUTO_CLOSE_MS = (\d+);/) || [])[1]), P.AUTO_CLOSE_MS);
+    equal('las dos respuestas y su cierre son los mismos en la barra de la Central que lee el vecino', [banner.match(/const REPLY_RECEIVED = '([^']*)'/)[1], banner.match(/const REPLY_NO_COORDS = '([^']*)'/)[1], Number(banner.match(/const REPLY_CLOSE_MS = (\d+);/)[1])], [P.REPLY_RECEIVED, P.REPLY_NO_COORDS, P.REPLY_CLOSE_MS]);
     equal('nada de esto se pinta como HTML (solo los iconos fijos)', (fs.readFileSync(new URL('../panico-prueba.js', import.meta.url), 'utf8').match(/innerHTML/g) || []).length, 1);
 }
 

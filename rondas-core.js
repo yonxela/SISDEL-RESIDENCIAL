@@ -176,6 +176,15 @@ const SisdelRondas = (() => {
         await col('alertas_panico').doc(id).update({ status: 'ATTENDED', attendedBy: uid(), attendedByName: session.userName || '', attendedAt: nowIso(), ...(notes ? { notes } : {}) });
     }
 
+    // Respuesta del encargado de la Central a la prueba "todo sin novedad" del vecino (2026-12-18): 'recibida' (le llego bien) o
+    // 'sin_coordenadas' (no le llegaron las coordenadas). Queda en la alerta (centralReply) y el vecino la ve en su resultado. Si la
+    // prueba seguia sin recibir, tambien la recibe. Las reglas la dejan escribir solo en pruebas (simulacro), a quien atiende y a su nombre
+    async function replyToTest(id, kind, status) {
+        const reply = { kind, at: nowIso(), byId: uid(), byName: String(session.userName || '').slice(0, 80) };
+        const attend = status === 'ACTIVE' ? { status: 'ATTENDED', attendedBy: uid(), attendedByName: session.userName || '', attendedAt: nowIso() } : {};
+        await col('alertas_panico').doc(id).update({ ...attend, centralReply: reply });
+    }
+
     async function resolvePanic(id, notes) {
         await col('alertas_panico').doc(id).update({ status: 'RESOLVED', resolvedBy: uid(), resolvedByName: session.userName || '', resolvedAt: nowIso(), notes: notes || '' });
     }
@@ -214,7 +223,7 @@ const SisdelRondas = (() => {
     return {
         init, getPosition, mapsLink,
         gps: { start: gpsStart, ask: gpsAsk, stop: gpsStop, state: gpsState, permission: gpsPermission, watchPermission: gpsWatchPermission, onChange: gpsOnChange, bestPosition },
-        raisePanic, subscribeActivePanics, subscribePanic, attendPanic, resolvePanic, cancelPanic, myLatestPanic,
+        raisePanic, subscribeActivePanics, subscribePanic, attendPanic, replyToTest, resolvePanic, cancelPanic, myLatestPanic,
         getContacts, saveContacts, neighborPanicEnabled
     };
 })();

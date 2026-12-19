@@ -542,13 +542,27 @@ yes('admin.html carga la pantalla de privilegios', /privilegios-ui\.js/.test(rea
             const order = (h, ids) => ids.every((id, i) => i === 0 || h.indexOf(`id="${ids[i - 1]}"`) < h.indexOf(`id="${id}"`));
             yes('prueba: el boton va justo debajo del boton de panico (portal: despues de la ubicacion y antes de los contactos; QR: antes del estado)', order(vecino, ['panicBtnHost', 'panicGps', 'btnPanicDrill', 'panicStatus', 'btnContacts'])
                 && order(qrPage, ['panicBtnHost', 'pqNoGps', 'pqDrill', 'panicStatus']) && [vecino, qrPage].every((h) => />Prueba: todo sin novedad</.test(h)));
-            yes('prueba: el portal y el QR cargan panico-prueba.js con la misma version y pintan el resultado con el', [vecino, qrPage].every((h) => h.includes('panico-prueba.js?v=20261125a') && /SisdelPanicoPrueba\.render\(panicStatus,/.test(h)));
+            yes('prueba: el portal y el QR cargan panico-prueba.js con la misma version y pintan el resultado con el', [vecino, qrPage].every((h) => h.includes('panico-prueba.js?v=20261218a') && /SisdelPanicoPrueba\.render\(panicStatus,/.test(h)));
             yes('prueba: no suena ninguna sirena (ni unos segundos): solo una alerta real sin atender', !/DRILL_SIREN_MS|drillUntil|want\.drill/.test(banner) && /if \(want\.real\) \{ startSiren\(\); ownSiren = true; \}/.test(banner));
             yes('prueba: solo la pantalla de la garita la recibe y la cierra sola, con las mismas notas que lee el vecino', /autoReceiveTests: true/.test(garitaPage) && !/autoReceiveTests/.test(read('admin.html')) && !/autoReceiveTests/.test(read('finanzas.html'))
                 && /SisdelRondas\.attendPanic\(a\.id, AUTO_RECEIVED_NOTE\)/.test(banner) && /SisdelRondas\.resolvePanic\(a\.id, AUTO_CLOSE_NOTE\)/.test(banner)
                 && ['AUTO_RECEIVED_NOTE', 'AUTO_CLOSE_NOTE'].every((k) => { const v = (txt) => (txt.match(new RegExp(`const ${k} = '([^']*)'`)) || [])[1]; return !!v(banner) && v(banner) === v(prueba); })
                 && /async function attendPanic\(id, notes\)/.test(core));
             yes('prueba: el QR sabe cuando y quien la recibio en la garita y la precision del GPS', /out\.receivedAt = /.test(qrFn) && /out\.receivedBy = /.test(qrFn) && /out\.accuracy = Math\.round\(a\.accuracy\)/.test(qrFn));
+            // Respuesta del encargado de la Central a la prueba (pedido del usuario el 2026-12-18): dos botones en la prueba en verde, queda en
+            // la alerta (centralReply), las reglas la dejan escribir solo en pruebas y el vecino la ve en su resultado (portal y QR)
+            const rulesTxt = read('firestore.rules');
+            yes('respuesta a la prueba: la barra de la Central trae "Confirmar: recibido correctamente" e "Informar: no llegaron las coordenadas" solo en la prueba y a quien atiende', /data-reply="\$\{REPLY_RECEIVED\}"/.test(banner) && /data-reply="\$\{REPLY_NO_COORDS\}"/.test(banner)
+                && /Confirmar: recibido correctamente/.test(banner) && /Informar: no llegaron las coordenadas/.test(banner) && /const canReply = drill && !options\.readOnly && \['ACTIVE', 'ATTENDED'\]\.includes\(a\.status\)/.test(banner));
+            yes('respuesta a la prueba: con la prueba sin coordenadas no se puede confirmar como correcta (el boton se apaga) y "no llegaron" late', /\$\{coords \? '' : ' disabled title=/.test(banner) && /\$\{coords \? '' : ' attn'\}/.test(banner));
+            yes('respuesta a la prueba: informar que no llegaron cuando SI traia coordenadas pide confirmar antes', /kind === REPLY_NO_COORDS && hasCoords\(a\) && !confirm\(/.test(banner));
+            yes('respuesta a la prueba: la escribe replyToTest (centralReply con quien y cuando; si la prueba seguia sin recibir, tambien la recibe) y rondas-core la exporta', /async function replyToTest\(id, kind, status\)/.test(core) && /centralReply: reply/.test(core) && /byId: uid\(\)/.test(core) && /status === 'ACTIVE' \? \{ status: 'ATTENDED'/.test(core) && /attendPanic, replyToTest, resolvePanic/.test(core));
+            yes('respuesta a la prueba: la pantalla cierra sola la prueba a los 5 minutos y 1 minuto despues de la respuesta, no encima del temporizador de antes', /const AUTO_CLOSE_MS = 300000;/.test(banner) && /const REPLY_CLOSE_MS = 60000;/.test(banner) && /replyAt \+ REPLY_CLOSE_MS/.test(banner) && /prev\.due !== due/.test(banner) && /clearTimeout\(t\.timer\)/.test(banner));
+            yes('respuesta a la prueba: la barra dice cuando y quien respondio', /Su respuesta al vecino/.test(banner) && /reply\.byName/.test(banner));
+            yes('respuesta a la prueba: el vecino la ve como una fila de su resultado (portal y QR) y el QR sigue preguntando hasta que haya respuesta', /key: 'central'/.test(prueba) && /LA CENTRAL CONFIRMÓ/.test(prueba) && /LA CENTRAL INFORMA: NO LLEGÓ SU UBICACIÓN/.test(prueba)
+                && /out\.centralReply = \{ kind: r\.kind/.test(qrFn) && /!a\.centralReply && \['ACTIVE', 'ATTENDED'\]\.includes\(a\.status\) && age < SisdelPanicoPrueba\.AUTO_CLOSE_MS/.test(qrPage));
+            yes('respuesta a la prueba: las reglas aceptan centralReply solo de quien atiende, en una prueba, con su id y sin campos de mas', /function centralReplyOk\(\)/.test(rulesTxt) && /resource\.data\.get\('simulacro', false\) == true/.test(rulesTxt) && /r\.keys\(\)\.hasOnly\(\['kind', 'at', 'byId', 'byName'\]\)/.test(rulesTxt)
+                && /r\.kind in \['recibida', 'sin_coordenadas'\]/.test(rulesTxt) && /r\.byId == request\.auth\.uid/.test(rulesTxt) && /'notes', 'centralReply'\]\)/.test(rulesTxt) && /hasAny\(\['centralReply'\]\) \|\| centralReplyOk\(\)/.test(rulesTxt));
             // Sirena de alerta maxima, avisos de la casa y audio de doble via (2026-11-24)
             const sirena = read('sirena.js'); const audio = read('audio-panico.js'); const sw = read('sw-avisos.js'); const fin = read('finanzas.html'); const fnIndex = read('functions/index.js');
             // Central de Monitoreo (2026-11-25): la sirena siempre encendida y a la vista
@@ -626,8 +640,8 @@ yes('admin.html carga la pantalla de privilegios', /privilegios-ui\.js/.test(rea
                 && /calledWant\.set\(a\.id, a\.audioWant\.at\)/.test(banner) && /if \(!first && !S\.playing\(\)\) beep\(\);/.test(banner));
             yes('avisos de la casa: el QR los activa con su propio registro (alcance /panico) y el aviso de panico se queda hasta tocarlo y abre el boton', /register\('sw-avisos\.js', \{ scope: '\.\/panico' \}\)/.test(qrPage) && /if \(p\.kind === 'panico'\) options\.vibrate/.test(sw)
                 && /event\.notification\.data\.kind === 'panico'/.test(sw) && /if \(a\.mine === false && a\.simulacro !== true\) \{ showHouse\(a\); return; \}/.test(qrPage));
-            yes('simulacro: los mismos scripts en todas las paginas (rondas-core, panico-alertas)', ['index.html', 'vecino.html', 'garita.html', 'admin.html', 'panico.html', 'finanzas.html'].every((f) => read(f).includes('rondas-core.js?v=20261125a'))
-                && ['garita.html', 'admin.html', 'finanzas.html'].every((f) => read(f).includes('panico-alertas.js?v=20261130b')));
+            yes('simulacro: los mismos scripts en todas las paginas (rondas-core, panico-alertas)', ['index.html', 'vecino.html', 'garita.html', 'admin.html', 'panico.html', 'finanzas.html'].every((f) => read(f).includes('rondas-core.js?v=20261218a'))
+                && ['garita.html', 'admin.html', 'finanzas.html'].every((f) => read(f).includes('panico-alertas.js?v=20261218a')));
             // Pedido del usuario el 2026-11-30: arriba de las alertas, el nombre del condominio en letras grandes (las alertas una linea abajo)
             yes('alertas: el nombre del condominio en grande arriba de las alertas, escapado, con Minimizar en la misma franja',
                 /\.pan-head \.pan-condo \{[^}]*font-size: clamp\(1\.3rem, 3\.6vw, 2\.3rem\)[^}]*font-weight: 900/.test(banner)

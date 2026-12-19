@@ -118,6 +118,11 @@ function publicAlert(a, deviceId) {
         out.receivedAt = String(a.attendedAt || (a.status === 'RESOLVED' ? a.resolvedAt || '' : '')).slice(0, 40);
         out.receivedBy = String(a.attendedByName || (a.status === 'RESOLVED' ? a.resolvedByName || '' : '')).slice(0, 80);
         if (typeof a.accuracy === 'number' && Number.isFinite(a.accuracy)) out.accuracy = Math.round(a.accuracy);
+        // La respuesta del encargado de la Central (2026-12-18): "recibida" o "sin_coordenadas", con la hora y quien la dio
+        const r = a.centralReply;
+        if (r && typeof r === 'object' && (r.kind === 'recibida' || r.kind === 'sin_coordenadas')) {
+            out.centralReply = { kind: r.kind, at: String(r.at || '').slice(0, 40), byName: String(r.byName || '').slice(0, 80) };
+        }
     }
     return out;
 }

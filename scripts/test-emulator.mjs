@@ -798,6 +798,25 @@ async function run() {
         await allowed('el vecino ve como salio su simulacro', () => getDoc(rref(ana, 'alertas_panico', 'pan-s3')));
         await denied('nadie lee ni escribe el contador de simulacros desde el navegador', () => getDoc(rref(admin, 'panico_simulacros', drillDay)));
         await allowed('el vecino termina su simulacro', () => updateDoc(rref(ana, 'alertas_panico', 'pan-s1'), { status: 'CANCELLED', cancelledAt: ts() }));
+        // Respuesta del encargado de la Central a la prueba "todo sin novedad" (2026-12-18): centralReply { kind, at, byId, byName }
+        // solo en una prueba, solo de quien atiende alertas y a su nombre; el vecino nunca la escribe
+        const reply = (kind, extra = {}) => ({ kind, at: ts(), byId: 'u-pedro', byName: 'Pedro', ...extra });
+        await allowed('el vecino envia otra prueba para que la Central la responda', () => setDoc(rref(ana, 'alertas_panico', 'pan-s9'), panico('pan-s9', { simulacro: true, createdAt: drillAt(4) })));
+        await denied('el vecino no se responde a si mismo la prueba', () => updateDoc(rref(ana, 'alertas_panico', 'pan-s9'), { centralReply: reply('recibida', { byId: 'u-ana' }) }));
+        await denied('el auditor no responde la prueba', () => updateDoc(rref(auditor, 'alertas_panico', 'pan-s9'), { status: 'ATTENDED', attendedBy: 'u-sofia', centralReply: reply('recibida', { byId: 'u-sofia' }) }));
+        await denied('una respuesta con un tipo que no existe se rechaza', () => updateDoc(rref(guard, 'alertas_panico', 'pan-s9'), { status: 'ATTENDED', attendedBy: 'u-pedro', attendedByName: 'Pedro', attendedAt: ts(), centralReply: reply('todo_bien') }));
+        await denied('la respuesta a nombre de otra persona se rechaza', () => updateDoc(rref(guard, 'alertas_panico', 'pan-s9'), { status: 'ATTENDED', attendedBy: 'u-pedro', attendedByName: 'Pedro', attendedAt: ts(), centralReply: reply('recibida', { byId: 'u-samuel' }) }));
+        await denied('la respuesta con campos de mas se rechaza', () => updateDoc(rref(guard, 'alertas_panico', 'pan-s9'), { status: 'ATTENDED', attendedBy: 'u-pedro', attendedByName: 'Pedro', attendedAt: ts(), centralReply: reply('recibida', { extra: 'x' }) }));
+        await denied('la respuesta que no es un mapa se rechaza', () => updateDoc(rref(guard, 'alertas_panico', 'pan-s9'), { status: 'ATTENDED', attendedBy: 'u-pedro', attendedByName: 'Pedro', attendedAt: ts(), centralReply: 'recibida' }));
+        await denied('un nombre de mas de 80 letras se rechaza', () => updateDoc(rref(guard, 'alertas_panico', 'pan-s9'), { status: 'ATTENDED', attendedBy: 'u-pedro', attendedByName: 'Pedro', attendedAt: ts(), centralReply: reply('recibida', { byName: 'x'.repeat(81) }) }));
+        await allowed('el guardia responde la prueba (la recibe y confirma que llego bien)', () => updateDoc(rref(guard, 'alertas_panico', 'pan-s9'), { status: 'ATTENDED', attendedBy: 'u-pedro', attendedByName: 'Pedro', attendedAt: ts(), centralReply: reply('recibida') }));
+        await allowed('el guardia cambia su respuesta a "no llegaron las coordenadas" (una prueba ya recibida)', () => updateDoc(rref(guard, 'alertas_panico', 'pan-s9'), { centralReply: reply('sin_coordenadas') }));
+        await allowed('el vecino lee la respuesta a su prueba', async () => {
+            const r = (await getDoc(rref(ana, 'alertas_panico', 'pan-s9'))).data().centralReply;
+            if (!r || r.kind !== 'sin_coordenadas' || r.byId !== 'u-pedro') throw new Error('la respuesta no esta: ' + JSON.stringify(r));
+        });
+        await denied('la respuesta no cambia otros datos de la alerta a la vez', () => updateDoc(rref(guard, 'alertas_panico', 'pan-s9'), { centralReply: reply('recibida'), userName: 'Otro' }));
+        await denied('una alerta de verdad (no es prueba) no lleva respuesta de la Central', () => updateDoc(rref(guard, 'alertas_panico', 'pan-z'), { status: 'ATTENDED', attendedBy: 'u-pedro', attendedByName: 'Pedro', attendedAt: ts(), centralReply: reply('recibida') }));
     }
 
     // Avisos de la casa (2026-11-24): un telefono de la casa de Ana con el boton de panico y los avisos activados recibe el aviso al

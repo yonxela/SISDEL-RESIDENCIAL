@@ -9,6 +9,15 @@
   AUTO_RECEIVED_NOTE) y la cierra sola a los AUTO_CLOSE_MS, y el vecino ve, punto por punto, que funciono: llego al sistema, llevo su
   ubicacion, la pantalla de la garita la recibio y salio el aviso por WhatsApp. "Funciona al 100 %" solo cuando todo eso paso.
 
+  RESPUESTA DE LA CENTRAL (pedido del usuario el 2026-12-18, con la prueba en verde de la Central de Monitoreo a la vista:
+  "colocar un boton para que el encargado pueda presionar y responder: su mensaje fue recibido correctamente; si no llegaron las
+  coordenadas lo debe informar"): el encargado de la Central ve en la prueba dos botones (panico-alertas.js), "Confirmar: recibido
+  correctamente" e "Informar: no llegaron las coordenadas", y su respuesta queda en la alerta (centralReply: { kind, at, byId,
+  byName }). El vecino la ve como una fila mas de su resultado (la fila "central"): confirmada en verde o, si no llegaron las
+  coordenadas, en rojo con lo que debe hacer. La respuesta es OPCIONAL: la pantalla la recibe sola igual y, sin respuesta, la prueba
+  no se queda esperando (fila informativa). Como ahora hay una persona que responder, la pantalla cierra sola la prueba a los 5
+  minutos (antes 2) o 1 minuto despues de la respuesta.
+
   Lo usan vecino.html (la alerta como esta en la base) y panico.html (la que resume panicDevice: hasLocation, receivedAt,
   receivedBy, whatsapp { done, sent, reason }). UMD: el navegador y las pruebas (scripts/test-panico-prueba.mjs).
   Todo se pinta con textContent: el nombre de quien la recibio lo escribio otra persona.
@@ -26,8 +35,13 @@
     // La nota que deja la pantalla de la garita al recibirla sola, y la de cuando la cierra
     const AUTO_RECEIVED_NOTE = 'Prueba recibida automáticamente por la pantalla de la garita: todo sin novedad.';
     const AUTO_CLOSE_NOTE = 'Prueba del vecino: la recibió la pantalla de la garita, todo sin novedad. Se cerró sola.';
-    // La garita la cierra sola 2 minutos despues de recibirla (asi no se le amontonan las pruebas en la pantalla)
-    const AUTO_CLOSE_MS = 120000;
+    // La garita la cierra sola 5 minutos despues de recibirla (asi no se le amontonan las pruebas en la pantalla): hasta el 2026-12-18
+    // eran 2; ahora un encargado puede responderla, y 1 minuto despues de su respuesta (el vecino ya la vio)
+    const AUTO_CLOSE_MS = 300000;
+    const REPLY_CLOSE_MS = 60000;
+    // Las dos respuestas del encargado de la Central (las mismas que escribe panico-alertas.js)
+    const REPLY_RECEIVED = 'recibida';
+    const REPLY_NO_COORDS = 'sin_coordenadas';
     // Cuanto se espera antes de decir que la garita o el WhatsApp no respondieron
     const GARITA_WAIT_MS = 90000;
     const WHATSAPP_WAIT_MS = 90000;
@@ -51,6 +65,14 @@
         // Cerrada sin pasar por "recibida" (alguien la cerro directo): tambien la vio la garita
         if (a.status === 'RESOLVED') return { at: a.resolvedAt || '', by: a.resolvedByName || '' };
         return null;
+    }
+
+    // La respuesta del encargado de la Central, limpia: { kind, at, byName } o null (la alerta de la base y el resumen del QR la traen igual)
+    function replyOf(a) {
+        const r = a && a.centralReply;
+        if (!r || typeof r !== 'object') return null;
+        if (r.kind !== REPLY_RECEIVED && r.kind !== REPLY_NO_COORDS) return null;
+        return { kind: r.kind, at: String(r.at || ''), byName: String(r.byName || '') };
     }
 
     // El WhatsApp de la prueba: la alerta de la base trae recipients; el resumen del QR, sent
@@ -88,6 +110,18 @@
             rows.push({ key: 'garita', state: 'warn', title: 'La pantalla de la garita todavía no la recibe', detail: 'Puede que la pantalla de la garita esté cerrada. Avísele a la administración; su prueba sigue esperando.' });
         }
 
+        // Lo que respondio el encargado de la Central (opcional: sin respuesta la prueba no se queda esperando)
+        const reply = replyOf(a);
+        if (reply && reply.kind === REPLY_RECEIVED) {
+            rows.push({ key: 'central', state: 'ok', title: 'La Central de Monitoreo confirmó: su mensaje fue recibido correctamente', detail: [reply.at ? `A las ${time(reply.at)}` : '', reply.byName].filter(Boolean).join(' · ') });
+        } else if (reply && reply.kind === REPLY_NO_COORDS) {
+            rows.push({ key: 'central', state: 'fail', title: 'La Central de Monitoreo informa: NO le llegaron las coordenadas de su ubicación', detail: ['Active la ubicación (GPS) del teléfono, toque «Activar ubicación» y repita la prueba.', [reply.at ? `A las ${time(reply.at)}` : '', reply.byName].filter(Boolean).join(' · ')].filter(Boolean).join(' ') });
+        } else if (got && ['ACTIVE', 'ATTENDED'].includes(a.status) && age < AUTO_CLOSE_MS) {
+            rows.push({ key: 'central', state: 'info', title: 'Esperando la respuesta del encargado de la Central...', detail: 'No es necesaria: la pantalla ya recibió su prueba. Si el encargado está, le confirmará aquí que le llegó bien.' });
+        } else if (got && a.status !== 'CANCELLED') {
+            rows.push({ key: 'central', state: 'info', title: 'Ningún encargado respondió', detail: 'La recibió sola la pantalla de la Central: la prueba llegó.' });
+        }
+
         const w = whatsappOf(a.whatsapp);
         if (!w) {
             rows.push(age < WHATSAPP_WAIT_MS
@@ -104,9 +138,11 @@
 
         const states = rows.map((r) => r.state);
         const state = states.includes('wait') ? 'wait' : (states.includes('fail') || states.includes('warn')) ? 'check' : 'ok';
-        const title = state === 'ok' ? 'TODO SIN NOVEDAD: SU BOTÓN DE PÁNICO FUNCIONA AL 100 %'
-            : state === 'wait' ? 'PRUEBA ENVIADA: COMPROBANDO...'
-                : 'PRUEBA ENVIADA: HAY ALGO POR REVISAR';
+        // Un "NO llegaron las coordenadas" de la Central cuenta como algo por revisar aunque el vecino creyera que su GPS salio
+        const title = reply && reply.kind === REPLY_NO_COORDS ? 'LA CENTRAL INFORMA: NO LLEGÓ SU UBICACIÓN'
+            : state === 'ok' ? (reply ? 'LA CENTRAL CONFIRMÓ: SU BOTÓN DE PÁNICO FUNCIONA AL 100 %' : 'TODO SIN NOVEDAD: SU BOTÓN DE PÁNICO FUNCIONA AL 100 %')
+                : state === 'wait' ? 'PRUEBA ENVIADA: COMPROBANDO...'
+                    : 'PRUEBA ENVIADA: HAY ALGO POR REVISAR';
         return { state, title, text: 'Es una prueba: no sonó ninguna sirena y no se avisó a sus contactos de emergencia ni a la PNC.', rows };
     }
 
@@ -206,7 +242,8 @@
     }
 
     return {
-        LABEL, NOTE, CONFIRM, AUTO_RECEIVED_NOTE, AUTO_CLOSE_NOTE, AUTO_CLOSE_MS, GARITA_WAIT_MS, WHATSAPP_WAIT_MS, ACCURACY_GOOD_M,
-        isTest, report, render
+        LABEL, NOTE, CONFIRM, AUTO_RECEIVED_NOTE, AUTO_CLOSE_NOTE, AUTO_CLOSE_MS, REPLY_CLOSE_MS, REPLY_RECEIVED, REPLY_NO_COORDS,
+        GARITA_WAIT_MS, WHATSAPP_WAIT_MS, ACCURACY_GOOD_M,
+        isTest, report, replyOf, render
     };
 });

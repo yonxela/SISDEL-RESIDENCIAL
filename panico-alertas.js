@@ -42,6 +42,15 @@ const SisdelPanico = (() => {
         .pan-item button.reply.sent { background: #064e3b; color: #fff; border-color: #34d399; }
         .pan-item button.reply.warn.sent { background: #78350f; color: #fff; border-color: #fbbf24; }
         .pan-item button.reply:disabled { opacity: 0.55; cursor: not-allowed; }
+        /* Llegaron o no las coordenadas (pedido del usuario el 2026-12-18): arriba de "Ver ubicacion", un chequesito verde si llegaron y
+           una X roja si no, en un circulo blanco para que se vea igual sobre la alerta roja y sobre la prueba verde */
+        .pan-loc { display: flex; flex-direction: column; align-items: center; gap: 0.3rem; }
+        .pan-loc-mark { display: inline-flex; align-items: center; gap: 0.4rem; font-size: 0.78rem; font-weight: 800; white-space: nowrap; }
+        .pan-loc-mark i { display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; border-radius: 50%; background: #fff; flex: none; }
+        .pan-loc-mark svg { width: 20px; height: 20px; fill: none; stroke-width: 3.4; stroke-linecap: round; stroke-linejoin: round; }
+        .pan-loc.ok .pan-loc-mark svg { stroke: #16a34a; }
+        .pan-loc.no .pan-loc-mark svg { stroke: #dc2626; }
+        .pan-loc.no .pan-loc-mark { text-transform: uppercase; }
         .pan-item .pan-text { flex: 1; min-width: 200px; font-size: 0.9rem; line-height: 1.35; }
         .pan-item .pan-title { font-weight: 800; letter-spacing: 0.04em; font-size: 0.95rem; }
         .pan-item a, .pan-item button { font: inherit; font-size: 0.8rem; font-weight: 700; color: #fff; text-decoration: none; cursor: pointer;
@@ -299,7 +308,11 @@ const SisdelPanico = (() => {
             bar.innerHTML = head + alerts.map((a) => {
                 const who = a.source === 'guardia' ? `Guardia: ${esc(a.userName)}` : `Vecino: ${esc(a.userName)}${a.casa ? ' · ' + esc(a.casa) : ''}`;
                 const phone = a.phone ? ` · Tel. <a href="tel:${esc(a.phone)}" style="border:none;padding:0;background:none;text-decoration:underline;">${esc(a.phone)}</a>` : '';
-                const map = (typeof a.lat === 'number' && typeof a.lng === 'number') ? `<a href="${esc(SisdelRondas.mapsLink(a.lat, a.lng))}" target="_blank" rel="noopener">Ver ubicación</a>` : '<span style="font-size:0.75rem;opacity:0.85;">Sin GPS</span>';
+                // Arriba de "Ver ubicacion", si llegaron las coordenadas: chequesito verde (con la precision del GPS si la trae) o X roja
+                const acc = typeof a.accuracy === 'number' && Number.isFinite(a.accuracy) ? ` (±${Math.round(a.accuracy)} m)` : '';
+                const map = (typeof a.lat === 'number' && typeof a.lng === 'number')
+                    ? `<div class="pan-loc ok"><span class="pan-loc-mark" title="Llegaron las coordenadas de su ubicación${esc(acc)}"><i><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg></i>Coordenadas recibidas${esc(acc)}</span><a href="${esc(SisdelRondas.mapsLink(a.lat, a.lng))}" target="_blank" rel="noopener">Ver ubicación</a></div>`
+                    : '<div class="pan-loc no"><span class="pan-loc-mark" title="El teléfono no envió las coordenadas: no se sabe dónde está"><i><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></i>Sin coordenadas</span></div>';
                 const drill = a.simulacro === true;
                 const state = a.status === 'ATTENDED' ? ` · ${drill ? (a.notes === AUTO_RECEIVED_NOTE ? 'Recibida automáticamente por la pantalla de' : 'Recibida por') : 'Atendida por'} ${esc(a.attendedByName || '')}` : '';
                 // El vecino pidio hablar (y todavia no se le llamo despues de pedirlo)

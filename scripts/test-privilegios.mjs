@@ -566,6 +566,8 @@ yes('admin.html carga la pantalla de privilegios', /privilegios-ui\.js/.test(rea
             yes('respuesta a la prueba: en el telefono un aviso grande 30 segundos ("SU MENSAJE FUE RECIBIDO CON ÉXITO") y despues la prueba se cierra sola, sin reiniciar la cuenta con cada novedad', /const REPLY_SHOW_MS = 30000;/.test(prueba) && /SU MENSAJE FUE RECIBIDO CON ÉXITO/.test(prueba)
                 && /const noticeSeen = new Map\(\)/.test(prueba) && /seen\.onClose\(\); \}, REPLY_SHOW_MS\)/.test(prueba) && /\.pp-notice-title \{ font-size: clamp\(1\.6rem/.test(prueba));
             yes('respuesta a la prueba: el QR no vuelve a abrir una prueba que se cerro mientras preguntaba', /if \(!current \|\| current\.id !== a\.id\) return;\s*if \(res\.ok && res\.alert\) \{ showAlert\(res\.alert\);/.test(qrPage));
+            yes('coordenadas: arriba de "Ver ubicación" un chequesito verde si llegaron y una X roja si no, en la prueba y en la alerta de verdad', /<div class="pan-loc ok">/.test(banner) && /<div class="pan-loc no">/.test(banner) && /Coordenadas recibidas/.test(banner) && /Sin coordenadas/.test(banner)
+                && /\.pan-loc\.ok \.pan-loc-mark svg \{ stroke: #16a34a; \}/.test(banner) && /\.pan-loc\.no \.pan-loc-mark svg \{ stroke: #dc2626; \}/.test(banner) && /\.pan-loc \{ display: flex; flex-direction: column;/.test(banner));
             // Sirena de alerta maxima, avisos de la casa y audio de doble via (2026-11-24)
             const sirena = read('sirena.js'); const audio = read('audio-panico.js'); const sw = read('sw-avisos.js'); const fin = read('finanzas.html'); const fnIndex = read('functions/index.js');
             // Central de Monitoreo (2026-11-25): la sirena siempre encendida y a la vista
@@ -644,7 +646,7 @@ yes('admin.html carga la pantalla de privilegios', /privilegios-ui\.js/.test(rea
             yes('avisos de la casa: el QR los activa con su propio registro (alcance /panico) y el aviso de panico se queda hasta tocarlo y abre el boton', /register\('sw-avisos\.js', \{ scope: '\.\/panico' \}\)/.test(qrPage) && /if \(p\.kind === 'panico'\) options\.vibrate/.test(sw)
                 && /event\.notification\.data\.kind === 'panico'/.test(sw) && /if \(a\.mine === false && a\.simulacro !== true\) \{ showHouse\(a\); return; \}/.test(qrPage));
             yes('simulacro: los mismos scripts en todas las paginas (rondas-core, panico-alertas)', ['index.html', 'vecino.html', 'garita.html', 'admin.html', 'panico.html', 'finanzas.html'].every((f) => read(f).includes('rondas-core.js?v=20261218a'))
-                && ['garita.html', 'admin.html', 'finanzas.html'].every((f) => read(f).includes('panico-alertas.js?v=20261218a')));
+                && ['garita.html', 'admin.html', 'finanzas.html'].every((f) => read(f).includes('panico-alertas.js?v=20261218b')));
             // Pedido del usuario el 2026-11-30: arriba de las alertas, el nombre del condominio en letras grandes (las alertas una linea abajo)
             yes('alertas: el nombre del condominio en grande arriba de las alertas, escapado, con Minimizar en la misma franja',
                 /\.pan-head \.pan-condo \{[^}]*font-size: clamp\(1\.3rem, 3\.6vw, 2\.3rem\)[^}]*font-weight: 900/.test(banner)

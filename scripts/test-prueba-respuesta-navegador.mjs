@@ -60,6 +60,7 @@ try {
     await waitFor('la Central ve la prueba en verde con los dos botones de respuesta', () => garita.evaluate(`!!document.querySelector('.pan-item.drill [data-reply="recibida"]') && !!document.querySelector('.pan-item.drill [data-reply="sin_coordenadas"]')`));
     equal('los botones dicen lo que se pidio', await garita.evaluate(`[document.querySelector('[data-reply="recibida"]').textContent, document.querySelector('[data-reply="sin_coordenadas"]').textContent]`),
         ['Confirmar: recibido correctamente', 'Informar: no llegaron las coordenadas']);
+    equal('arriba de "Ver ubicación", el chequesito verde de "Coordenadas recibidas" con la precision', await garita.evaluate(`(() => { const loc = document.querySelector('.pan-item.drill .pan-loc'); const mark = loc.querySelector('.pan-loc-mark'); const link = loc.querySelector('a'); return [loc.classList.contains('ok'), /Coordenadas recibidas \\(±15 m\\)/.test(mark.innerText), getComputedStyle(mark.querySelector('svg')).stroke, !!link && link.textContent === 'Ver ubicación', mark.getBoundingClientRect().bottom <= link.getBoundingClientRect().top + 1]; })()`), [true, true, 'rgb(22, 163, 74)', true, true]);
     equal('con coordenadas, "recibido correctamente" esta habilitado y "no llegaron" no late', await garita.evaluate(`[document.querySelector('[data-reply="recibida"]').disabled, document.querySelector('[data-reply="sin_coordenadas"]').classList.contains('attn')]`), [false, false]);
     await waitFor('el vecino ve que esperan la respuesta del encargado (la prueba ya funciona sin ella)', () => vecino.evaluate(`/Esperando la respuesta del encargado de la Central/.test(document.getElementById('panicStatus').innerText) && /TODO SIN NOVEDAD/.test(document.getElementById('panicStatus').innerText)`), 30000);
 
@@ -104,7 +105,8 @@ try {
     await waitFor('el vecino ve su prueba sin ubicacion', () => vecino.evaluate(`/La prueba salió sin su ubicación/.test(document.getElementById('panicStatus').innerText)`), 30000);
     await waitFor('la Central la ve y "Informar: no llegaron las coordenadas" late (la prueba salio sin GPS)', () => garita.evaluate(`!!document.querySelector('[data-reply="sin_coordenadas"].attn')`));
     equal('sin coordenadas no se puede confirmar como correcta: el boton esta apagado y dice por que', await garita.evaluate(`(() => { const b = document.querySelector('[data-reply="recibida"]'); return [b.disabled, /SIN coordenadas/.test(b.title)]; })()`), [true, true]);
-    equal('la Central ve que la prueba no trae GPS', await garita.evaluate(`/Sin GPS/.test(document.querySelector('.pan-item.drill').innerText)`), true);
+    // Arriba de "Ver ubicacion" (2026-12-18): X roja si no llegaron las coordenadas (y no hay "Ver ubicacion")
+    equal('la Central ve la X roja de "Sin coordenadas" y no hay "Ver ubicación"', await garita.evaluate(`(() => { const it = document.querySelector('.pan-item.drill'); const loc = it.querySelector('.pan-loc'); return [loc.classList.contains('no'), /Sin coordenadas/i.test(loc.innerText), getComputedStyle(loc.querySelector('svg')).stroke, !loc.querySelector('a')]; })()`), [true, true, 'rgb(220, 38, 38)', true]);
     await garita.evaluate(`window.__confirmMsg = null; window.confirm = (m) => { window.__confirmMsg = m; return true; }; document.querySelector('[data-reply="sin_coordenadas"]').click();`);
     const noCoords = await waitFor('la respuesta "sin coordenadas" queda en la alerta', async () => {
         const r = (await alerts().doc(ref.id).get()).data().centralReply;
@@ -115,6 +117,14 @@ try {
     await waitFor('el vecino ve en grande y en rojo que NO se recibio su ubicacion y que hacer', () => vecino.evaluate(`(() => { const n = document.querySelector('#panicStatus .pp-notice.fail[data-reply="sin_coordenadas"]'); return !!n && /NO SE RECIBIÓ SU UBICACIÓN/.test(n.innerText) && /repita la prueba/.test(n.innerText); })()`), 30000);
     equal('la respuesta trae quien y cuando', !!(noCoords && noCoords.byName && noCoords.at), true);
 
+    // Una alerta DE VERDAD tambien lo dice (aqui sin coordenadas): la X roja en la alerta roja
+    const real = alerts().doc();
+    created.push(real.id);
+    await real.set({ id: real.id, condominioId: CONDO, source: 'vecino', userId: 'u-ana', userName: 'Ana García', casa: 'Casa 12', phone: '5555-5678', lat: null, lng: null, status: 'ACTIVE', createdAt: new Date().toISOString() });
+    await waitFor('una alerta de verdad sin coordenadas muestra la X roja', () => garita.evaluate(`(() => { const it = [...document.querySelectorAll('.pan-item:not(.drill)')].find((x) => x.querySelector('[data-attend="${real.id}"]')); return !!it && !!it.querySelector('.pan-loc.no') && /Sin coordenadas/i.test(it.innerText); })()`));
+    await real.update({ lat: 14.54, lng: -90.45, accuracy: 8 });
+    await waitFor('y con coordenadas, el chequesito verde con "Ver ubicación"', () => garita.evaluate(`(() => { const it = [...document.querySelectorAll('.pan-item:not(.drill)')].find((x) => x.querySelector('[data-attend="${real.id}"]')); return !!it && !!it.querySelector('.pan-loc.ok a') && /Coordenadas recibidas \\(±8 m\\)/.test(it.innerText); })()`));
+    await real.update({ status: 'RESOLVED', resolvedAt: new Date().toISOString() });
     equal('sin errores en las paginas (Central y telefono del vecino)', [...garita.errors, ...vecino.errors].filter((e) => !/favicon|manifest/i.test(e)).slice(0, 3), []);
 } finally {
     for (const id of created) await alerts().doc(id).delete().catch(() => {});

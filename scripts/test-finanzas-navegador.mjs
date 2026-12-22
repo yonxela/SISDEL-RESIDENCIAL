@@ -2155,6 +2155,71 @@ async function run() {
         equal('las anulaciones llegan a la nube', await idle(), 'ok');
         equal('en la nube quedan anulados, con su motivo (nada se borra)', [(await txRef(sajSaved.tx.id).get()).get('deleted'), (await txRef(sajDown.tx.id).get()).get('deleted')], [true, true]);
 
+        // Reporte gerencial: correccion de saldos (pedido del usuario el 2026-12-22): las dos actualizaciones de saldo de Ana de arriba
+        console.log('\nReporte gerencial: correccion de saldos (fecha, usuario, lote, monto anterior y monto ajustado)');
+        {
+            const cs = await oikos(`(() => {
+                navigate('reports'); showReportCatalog();
+                const tab = document.getElementById('rep-tab-correcciones');
+                const cat = tab ? tab.closest('.rep-cat') : null;
+                const inCatalog = !!tab && getComputedStyle(tab).display !== 'none' && !!cat && cat.dataset.cat === 'gerencial' && getComputedStyle(cat).display !== 'none';
+                const today = localDayKey(new Date());
+                document.getElementById('rep-from').value = today; document.getElementById('rep-to').value = today;
+                selectReport('correcciones');
+                const filters = document.getElementById('rep-correcciones-filters').style.display !== 'none' && document.getElementById('rep-period-wrap').style.display !== 'none';
+                const d = currentReportData;
+                const rows = d.rows.map((r) => r.map(stripCellHtml));
+                const at = (id) => rows[d.rowsMeta.findIndex((m) => m.txId === id)] || null;
+                const up = at(${JSON.stringify(sajSaved.tx.id)}), down = at(${JSON.stringify(sajDown.tx.id)});
+                const ana = Store.get('residents').find((x) => x.id === 'u-ana');
+                const x = currentReportModel(true);
+                const xRow = x.tables[0].rows[d.rowsMeta.findIndex((m) => m.txId === ${JSON.stringify(sajSaved.tx.id)})];
+                const wa = SisdelReportExport.whatsappText(currentReportModel(false));
+                // Sin las anuladas (las dos de Ana se anularon arriba)
+                const box = document.getElementById('cs-annulled'); box.checked = false; correctionsFiltersChanged();
+                const withoutAnnulled = currentReportData.rowsMeta.some((m) => m.txId === ${JSON.stringify(sajSaved.tx.id)});
+                box.checked = true; correctionsFiltersChanged();
+                // Por usuario: la lista trae a quien las hizo
+                const users = Array.from(document.getElementById('cs-user').options).map((o) => o.value);
+                return { inCatalog, filters, title: document.getElementById('rep-current').textContent, headers: d.headers, up, down, unit: ana.unit, name: ana.name,
+                    who: window.parent.sisdelWho.name, annulled: d.totals[d.totals.length - 1], xNum: [typeof xRow[4], typeof xRow[5], typeof xRow[6]], xVals: [xRow[4], xRow[5], xRow[6]],
+                    wa: /Corrección de saldos/.test(wa), file: x.fileName, withoutAnnulled, users, presetOn: document.querySelector('#cs-presets [aria-pressed="true"]') ? document.querySelector('#cs-presets [aria-pressed="true"]').dataset.cs : '' };
+            })()`);
+            equal('Reportes > Gerencial trae la Correccion de saldos, con el periodo y sus filtros', [cs.inCatalog, cs.filters, cs.title], [true, true, 'Corrección de saldos']);
+            equal('las columnas pedidas y las que se agregaron', cs.headers, ['Fecha', 'Usuario', 'Lote / Casa', 'Residente', 'Monto anterior', 'Monto ajustado', 'Diferencia', 'Motivo', 'Respaldo', 'Estado']);
+            const money = (v) => (v < -0.004 ? '-' : '') + 'Q' + Math.abs(v).toFixed(2).replace(/\d(?=(\d{3})+\.)/g, '$&,');
+            const before = -sajStart.net;
+            record('la que subio: usuario, lote, residente, monto anterior (lo que debia), ajustado (el saldo correcto que se escribio) y +Q150',
+                !!cs.up && cs.up[1] === cs.who && cs.up[2] === cs.unit && cs.up[3] === cs.name && cs.up[4] === money(before) && cs.up[5] === money(sajTarget) && cs.up[6] === '+Q150.00'
+                && /Saldo segun la hoja/.test(cs.up[7]) && cs.up[8] === '1 imagen' && /^Anulada el .* por .*: prueba de anulacion$/.test(cs.up[9]), JSON.stringify({ up: cs.up, before, sajTarget }));
+            record('la que bajo: parte de lo ajustado y baja Q150', !!cs.down && cs.down[4] === money(sajTarget) && cs.down[6] === '-Q150.00' && /^Anulada/.test(cs.down[9]), JSON.stringify(cs.down));
+            equal('las anuladas no suman (total) y se pueden quitar de la lista; el usuario sale en su lista; el atajo del periodo no se marca con un solo dia',
+                [/anulada/.test(cs.annulled), cs.withoutAnnulled, cs.users.includes(cs.who), cs.presetOn], [true, false, true, '']);
+            equal('Excel: los montos van como numeros', [cs.xNum, cs.xVals], [['number', 'number', 'number'], [Math.round(before * 100) / 100, sajTarget, 150]]);
+            record('WhatsApp y el nombre del archivo', cs.wa && /Correcci/i.test(cs.file), cs.file);
+            // Imprimir y PDF: el PDF sale (se cuenta lo dibujado) y la impresion abre su ventana con la tabla
+            const out = await oikos(`(() => {
+                const Orig = window.jspdf.jsPDF; let pages = 0; const texts = [];
+                window.jspdf.jsPDF = function () {
+                    const d = new (Function.prototype.bind.apply(Orig, [null].concat(Array.from(arguments))))();
+                    const t = d.text.bind(d);
+                    d.text = function (x) { texts.push(Array.isArray(x) ? x.join(' ') : String(x)); return t.apply(d, arguments); };
+                    d.save = function () { pages = d.getNumberOfPages(); return d; };
+                    return d;
+                };
+                let err = '';
+                try { downloadCurrentReportPDF(); } catch (e) { err = String(e && e.message || e); }
+                window.jspdf.jsPDF = Orig;
+                const realOpen = window.open; let html = '';
+                window.open = () => ({ document: { open() {}, write(h) { html += h; }, close() {} }, focus() {}, print() {}, addEventListener() {}, onload: null, close() {} });
+                try { printCurrentReport(); } catch (e) { err = err || String(e && e.message || e); }
+                window.open = realOpen;
+                return { err, pages, pdfHas: texts.some((s) => /Monto anterior/.test(s)) && texts.some((s) => /Monto ajustado/.test(s)), printHas: /Monto anterior/.test(html) && /Monto ajustado/.test(html) && /Corrección de saldos/.test(html) };
+            })()`);
+            record('Descargar PDF e Imprimir salen con las columnas', !out.err && out.pages >= 1 && out.pdfHas && out.printHas, JSON.stringify(out));
+            await oikos(`(() => { showReportCatalog(); navigate('accounting'); })()`);
+        }
+
         console.log('\nTablero: una grafica por mes (Ingresos, Egresos y Saldo), con flechas');
         // Un gasto de hace 4 meses registrado "en otro equipo" (directo en la nube): asi hay meses atras a donde ir
         const gtNow = new Date(Date.now() - 6 * 3600000);
@@ -3100,11 +3165,11 @@ async function run() {
             out.alVolver = openOnes();
             return out;
         })()`);
-        equal('cuatro categorías (Seguridad porque el administrador tiene el QR), cada una con cuántos reportes puede abrir, todas cerradas al entrar',
-            [acc.visibles, acc.cuentas, acc.alEntrar], [['dinero', 'cobranza', 'residentes', 'seguridad'], [true, true, true, true], []]);
+        equal('cinco categorías (Gerencial y Seguridad porque el administrador trae la corrección de saldos y el QR), cada una con cuántos reportes puede abrir, todas cerradas al entrar',
+            [acc.visibles, acc.cuentas, acc.alEntrar], [['dinero', 'cobranza', 'residentes', 'gerencial', 'seguridad'], [true, true, true, true, true], []]);
         equal('una abierta a la vez: abrir otra cierra la anterior, se recuerda la abierta y tocarla de nuevo la cierra',
             [acc.cobranza, acc.dinero, acc.cerrada], [[['cobranza'], 'true'], [['dinero'], 'dinero'], [[], null]]);
-        equal('una categoría sin reportes que este usuario pueda abrir no sale', acc.sinResidentes, ['dinero', 'cobranza', 'seguridad']);
+        equal('una categoría sin reportes que este usuario pueda abrir no sale', acc.sinResidentes, ['dinero', 'cobranza', 'gerencial', 'seguridad']);
         equal('al volver de un reporte queda abierta su categoría', acc.alVolver, ['cobranza']);
 
         console.log('\nReportes > Seguridad: el QR de pánico por vecino desde Finanzas');

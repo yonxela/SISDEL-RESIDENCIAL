@@ -28,7 +28,7 @@
     <script src="./sisdel-aplicacion.js?v=20261213a"></script>
     <!-- SISDEL: calculos de los reportes (ingresos, egresos y saldo por mes) y su paso a Excel y WhatsApp con el modulo de
          reportes de SISDEL (reportes-export.js, el mismo del panel Reportes) -->
-    <script src="./sisdel-reportes.js?v=20261215b"></script>
+    <script src="./sisdel-reportes.js?v=20261222a"></script>
     <!-- SISDEL: bancos (que le toca a cada cuenta, libro y saldos) -->
     <script src="./sisdel-bancos.js?v=20261216a"></script>
     <script src="./sisdel-presupuesto.js?v=20261215b"></script>
@@ -1126,6 +1126,19 @@
                                 <li><button type="button" onclick="selectReport('visitas')" id="rep-tab-visitas" class="rep-tab w-full flex items-center justify-between gap-3 px-3 py-2.5 rounded-lg text-left text-[15px] font-medium text-slate-800 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-400/10 hover:text-blue-600 dark:hover:text-blue-400 transition" title="Los pases de visita que autorizó cada vecino: fecha, hora, visitante, placa, tiempo autorizado, cuándo ingresó y cuándo salió del condominio; por vecino, fecha o visitante, con búsqueda por nombre o placa."><span>Visitas autorizadas por residente</span><span class="text-lg leading-none text-slate-400 dark:text-slate-500">&rsaquo;</span></button></li>
                             </ul>
                         </div>
+                            <!-- Gerencial (pedido del usuario el 2026-12-22): lo que solo ve la gerencia, con su privilegio de gerente
+                                 (finanzas.reportes_correcciones: el administrador lo trae; a los demas se les marca a mano) -->
+                        <div class="rep-cat rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 overflow-hidden shadow-sm transition" data-cat="gerencial">
+                            <button type="button" onclick="toggleReportCategory('gerencial')" class="rep-cat-head w-full flex items-center gap-3 px-4 py-3.5 bg-slate-50 dark:bg-slate-700/40 text-left hover:bg-slate-100 dark:hover:bg-slate-700/70 transition" aria-expanded="false">
+                                <i class="fas fa-user-tie w-5 text-center text-lg text-slate-700 dark:text-slate-200"></i>
+                                <span class="flex-1 min-w-0"><span class="block font-bold text-slate-900 dark:text-white">Gerencial</span><span class="block text-xs text-slate-500 dark:text-slate-400 truncate">Solo para la gerencia: cada corrección de saldo, quién la hizo, el monto anterior y el ajustado.</span></span>
+                                <span class="rep-cat-count inline-flex items-center justify-center min-w-[1.6rem] h-6 px-2 rounded-full text-xs font-bold border border-slate-300 dark:border-slate-600 text-slate-500 dark:text-slate-300">1</span>
+                                <i class="fas fa-chevron-down rep-cat-chev text-slate-400 transition-transform"></i>
+                            </button>
+                            <ul class="rep-cat-items hidden p-1.5 border-t border-slate-200 dark:border-slate-700">
+                                <li><button type="button" onclick="selectReport('correcciones')" id="rep-tab-correcciones" class="rep-tab w-full flex items-center justify-between gap-3 px-3 py-2.5 rounded-lg text-left text-[15px] font-medium text-slate-800 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-400/10 hover:text-blue-600 dark:hover:text-blue-400 transition" title="Cada corrección de saldo de un residente: fecha, usuario que la hizo, lote, monto anterior, monto ajustado, la diferencia, el motivo y si se anuló; por período."><span>Corrección de saldos</span><span class="text-lg leading-none text-slate-400 dark:text-slate-500">&rsaquo;</span></button></li>
+                            </ul>
+                        </div>
                             <!-- Seguridad: el QR de panico por vecino (reportes.panico_qr), el mismo reporte de Administracion > Reportes. Lo abre
                                  finanzas.html encima de OIKOS (window.parent.sisdelPanicQrReport, que solo existe con ese privilegio) -->
                         <div id="rep-security" class="hidden rep-cat rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 overflow-hidden shadow-sm transition" data-cat="seguridad">
@@ -1454,6 +1467,47 @@
                                         <option value="0">Las más antiguas primero</option>
                                     </select>
                                 </div>
+                            </div>
+                            <!-- SISDEL: filtros de la Correccion de saldos (reporte gerencial, pedido del usuario el 2026-12-22): busqueda,
+                                 usuario que corrigio, que correcciones, orden, atajos del periodo (Desde y Hasta son los de arriba) y las anuladas -->
+                            <div id="rep-correcciones-filters" class="flex flex-wrap items-end gap-3" style="display:none">
+                                <div class="min-w-[16rem] flex-1 max-w-md">
+                                    <label for="cs-search" class="block text-[11px] font-semibold uppercase text-slate-500 dark:text-slate-400 mb-1">Buscar</label>
+                                    <div class="relative">
+                                        <i class="fas fa-search absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-sm pointer-events-none"></i>
+                                        <input type="search" id="cs-search" autocomplete="off" spellcheck="false" oninput="correctionsSearchChanged()" placeholder="Lote o casa, residente, usuario o motivo..." class="w-full pl-9 pr-3 py-2 bg-slate-50 dark:bg-slate-700 dark:text-white border border-slate-200 dark:border-slate-600 rounded-lg outline-none text-sm" />
+                                    </div>
+                                </div>
+                                <div>
+                                    <label for="cs-user" class="block text-[11px] font-semibold uppercase text-slate-500 dark:text-slate-400 mb-1">Usuario</label>
+                                    <select id="cs-user" onchange="correctionsFiltersChanged()" class="px-3 py-2 bg-slate-50 dark:bg-slate-700 dark:text-white border border-slate-200 dark:border-slate-600 rounded-lg outline-none text-sm cursor-pointer"></select>
+                                </div>
+                                <div>
+                                    <label for="cs-kind" class="block text-[11px] font-semibold uppercase text-slate-500 dark:text-slate-400 mb-1">Correcciones</label>
+                                    <select id="cs-kind" onchange="correctionsFiltersChanged()" class="px-3 py-2 bg-slate-50 dark:bg-slate-700 dark:text-white border border-slate-200 dark:border-slate-600 rounded-lg outline-none text-sm cursor-pointer">
+                                        <option value="saldo">Actualizaciones de saldo</option>
+                                        <option value="all">Actualizaciones y descuentos de mora</option>
+                                        <option value="mora">Solo descuentos de mora</option>
+                                    </select>
+                                </div>
+                                <div>
+                                    <label for="cs-order" class="block text-[11px] font-semibold uppercase text-slate-500 dark:text-slate-400 mb-1">Ordenar por</label>
+                                    <select id="cs-order" onchange="correctionsFiltersChanged()" class="px-3 py-2 bg-slate-50 dark:bg-slate-700 dark:text-white border border-slate-200 dark:border-slate-600 rounded-lg outline-none text-sm cursor-pointer">
+                                        <option value="recent">Las más recientes primero</option>
+                                        <option value="old">Las más antiguas primero</option>
+                                        <option value="unit">Lote o casa</option>
+                                        <option value="amount">El ajuste más grande primero</option>
+                                    </select>
+                                </div>
+                                <div>
+                                    <span class="block text-[11px] font-semibold uppercase text-slate-500 dark:text-slate-400 mb-1">Período</span>
+                                    <div class="flex flex-wrap gap-1.5" id="cs-presets">
+                                        <button type="button" onclick="correctionsPeriod('month')" data-cs="month" class="cs-preset px-3 py-2 rounded-lg text-sm font-semibold bg-slate-100 dark:bg-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-600 transition">Este mes</button>
+                                        <button type="button" onclick="correctionsPeriod('year')" data-cs="year" class="cs-preset px-3 py-2 rounded-lg text-sm font-semibold bg-slate-100 dark:bg-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-600 transition">Este año</button>
+                                        <button type="button" onclick="correctionsPeriod('all')" data-cs="all" class="cs-preset px-3 py-2 rounded-lg text-sm font-semibold bg-slate-100 dark:bg-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-600 transition">Todo</button>
+                                    </div>
+                                </div>
+                                <label class="flex items-center gap-2 text-sm text-slate-600 dark:text-slate-300 pb-2 cursor-pointer"><input type="checkbox" id="cs-annulled" onchange="correctionsFiltersChanged()" class="w-4 h-4" checked> Mostrar las anuladas</label>
                             </div>
                             <button onclick="renderCurrentReport()" class="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg font-semibold text-sm transition">
                                 <i class="fas fa-sync-alt mr-1.5"></i>Actualizar
@@ -11814,7 +11868,8 @@
             visitas: 'Visitas autorizadas por residente',
             'mora-discounts': 'Descuentos de mora',
             'account-statement': 'Estado de cuenta general',
-            anulados: 'Ingresos y egresos anulados'
+            anulados: 'Ingresos y egresos anulados',
+            correcciones: 'Corrección de saldos'
         };
 
         // SISDEL: muestra la lista de reportes o el reporte abierto (uno a la vez)
@@ -11880,7 +11935,7 @@
             // El filtro de fechas aplica a todos menos 'morosos'.
             const periodWrap = document.getElementById('rep-period-wrap');
             const periodWrapTo = document.getElementById('rep-period-wrap-to');
-            const showPeriod = key === 'income' || key === 'expense-cat' || key === 'account-statement' || key === 'month-balance' || key === 'mora-discounts' || key === 'visitas' || key === 'historial' || key === 'anulados';
+            const showPeriod = key === 'income' || key === 'expense-cat' || key === 'account-statement' || key === 'month-balance' || key === 'mora-discounts' || key === 'visitas' || key === 'historial' || key === 'anulados' || key === 'correcciones';
             if (periodWrap) periodWrap.style.display = showPeriod ? '' : 'none';
             if (periodWrapTo) periodWrapTo.style.display = showPeriod ? '' : 'none';
             // SISDEL: el Listado general de propietarios trae sus propios filtros (periodo por meses, fase, orden y a quienes mostrar)
@@ -11908,6 +11963,9 @@
             const visitasWrap = document.getElementById('rep-visitas-filters');
             if (visitasWrap) visitasWrap.style.display = key === 'visitas' ? '' : 'none';
             if (key === 'visitas') visitsPrepareFilters();
+            const correctionsWrap = document.getElementById('rep-correcciones-filters');
+            if (correctionsWrap) correctionsWrap.style.display = key === 'correcciones' ? '' : 'none';
+            if (key === 'correcciones') correctionsPrepareFilters();
             // SISDEL: lote o casa: el filtro va en los reportes por residente
             const typeWrap = document.getElementById('rep-type-wrap');
             const byResident = key === 'morosos' || key === 'mora-list' || key === 'pay-map' || key === 'owners' || key === 'adelantados' || key === 'marbetes' || key === 'visitas';
@@ -11935,6 +11993,7 @@
             else if (currentReportKey === 'marbetes') currentReportData = buildMarbetesReport();
             else if (currentReportKey === 'visitas') currentReportData = buildVisitsReport();
             else if (currentReportKey === 'mora-discounts') currentReportData = buildMoraDiscountReport();
+            else if (currentReportKey === 'correcciones') currentReportData = buildCorrectionsReport();
             paintReportTable();
             paintMarbetesView();
             if (repChartVisible) paintReportChart();
@@ -12712,6 +12771,166 @@
                 chartLabel: 'Mora descontada',
                 chartColors: 'rgba(245,158,11,0.7)',
                 chartColorsBorder: '#D97706',
+            };
+        }
+
+        // ─── SISDEL: Reporte gerencial: correccion de saldos (pedido del usuario el 2026-12-22) ───
+        // "Reporte gerencial ... correccion de saldos, con columnas fecha, usuario, lote, monto anterior y monto ajustado, por periodo,
+        // con opcion a imprimir, descargar en PDF y exportar a Excel". Cada Actualizacion de saldo (y, si se elige, cada Descuento de
+        // mora) con quien la hizo y lo que debia el residente antes y despues; las anuladas salen con quien, cuando y por que, y no
+        // suman. Privilegio de gerente finanzas.reportes_correcciones (el administrador lo trae; a los demas se les marca a mano). El
+        // calculo es balanceCorrections de finanzas/sisdel-reportes.js. `var`: el reporte puede pintarse antes de que corra una
+        // variable de aqui.
+        var correctionsSearch = '';
+        var correctionsSearchTimer = null;
+        var correctionsUser = '';
+        var correctionsKind = 'saldo';
+        var correctionsOrder = (function () { try { const v = localStorage.getItem('sisdel_correcciones_orden'); return ['old', 'unit', 'amount'].includes(v) ? v : 'recent'; } catch (e) { return 'recent'; } })();
+        var correctionsAnnulled = true;
+        function correctionsPrepareFilters() {
+            const set = function (id, v) { const el = document.getElementById(id); if (el) el.value = v; };
+            set('cs-search', correctionsSearch || '');
+            set('cs-kind', correctionsKind || 'saldo');
+            set('cs-order', correctionsOrder || 'recent');
+            const box = document.getElementById('cs-annulled');
+            if (box) box.checked = correctionsAnnulled !== false;
+        }
+        function correctionsSearchChanged() {
+            clearTimeout(correctionsSearchTimer);
+            correctionsSearchTimer = setTimeout(function () {
+                const el = document.getElementById('cs-search');
+                const next = el ? el.value.trim() : '';
+                if (next === correctionsSearch) return;
+                correctionsSearch = next;
+                renderCurrentReport();
+            }, 160);
+        }
+        function correctionsFiltersChanged() {
+            const val = function (id) { const el = document.getElementById(id); return el ? el.value : ''; };
+            correctionsUser = val('cs-user');
+            correctionsKind = ['all', 'mora'].includes(val('cs-kind')) ? val('cs-kind') : 'saldo';
+            correctionsOrder = ['old', 'unit', 'amount'].includes(val('cs-order')) ? val('cs-order') : 'recent';
+            const box = document.getElementById('cs-annulled');
+            correctionsAnnulled = !box || box.checked;
+            try { localStorage.setItem('sisdel_correcciones_orden', correctionsOrder); } catch (e) { /* solo se pierde la preferencia */ }
+            renderCurrentReport();
+        }
+        function correctionsPeriodRange(which) {
+            const today = localDayKey(new Date());
+            if (which === 'all') return { from: '', to: today };
+            if (which === 'month') return { from: today.slice(0, 8) + '01', to: today };
+            return { from: today.slice(0, 4) + '-01-01', to: today };
+        }
+        function correctionsPeriod(which) {
+            const range = correctionsPeriodRange(which);
+            const fromEl = document.getElementById('rep-from'), toEl = document.getElementById('rep-to');
+            if (fromEl) fromEl.value = range.from;
+            if (toEl) toEl.value = range.to;
+            renderCurrentReport();
+        }
+        function paintCorrectionsPresets(from, to) {
+            document.querySelectorAll('#cs-presets .cs-preset').forEach(function (b) {
+                const r = correctionsPeriodRange(b.dataset.cs);
+                const on = r.from === from && r.to === to;
+                b.classList.toggle('bg-blue-600', on); b.classList.toggle('text-white', on);
+                b.classList.toggle('bg-slate-100', !on); b.classList.toggle('dark:bg-slate-700', !on);
+                b.setAttribute('aria-pressed', on ? 'true' : 'false');
+            });
+        }
+        // La lista de usuarios: los que corrigieron en el periodo (el elegido se conserva aunque ya no tenga correcciones)
+        function paintCorrectionsUsers(users) {
+            const select = document.getElementById('cs-user');
+            if (!select) return;
+            const esc = SisdelBusqueda.escapeHtml;
+            const list = users.slice();
+            if (correctionsUser && !list.some(function (u) { return u.name === correctionsUser; })) list.push({ name: correctionsUser, count: 0 });
+            select.innerHTML = ['<option value="">Todos los usuarios</option>'].concat(list.map(function (u) {
+                return '<option value="' + esc(u.name) + '">' + esc(u.name) + ' (' + u.count + ')</option>';
+            })).join('');
+            select.value = correctionsUser || '';
+        }
+        function buildCorrectionsReport() {
+            const R = SisdelReportesOikos;
+            const settings = Store.get('settings') || {};
+            const from = (document.getElementById('rep-from') || {}).value || '';
+            const to = (document.getElementById('rep-to') || {}).value || '';
+            const residents = new Map((Store.getRaw('residents') || []).filter(Boolean).map(function (r) { return [String(r.id), r]; }));
+            const base = {
+                from, to, dayKey: localDayKey, kind: correctionsKind, annulled: correctionsAnnulled !== false, user: correctionsUser,
+                order: correctionsOrder, residentOf: function (id) { const r = residents.get(String(id)); return r ? { unit: r.unit, name: r.name } : null; }
+            };
+            const text = String(correctionsSearch || '').trim();
+            let keep = null;
+            if (text) {
+                // La busqueda inteligente de siempre (con su segunda pasada mas floja si nada coincide por el principio)
+                const pool = R.balanceCorrections(Store.getRaw('transactions') || [], base).rows;
+                const ids = new Set(SisdelBusqueda.filter(pool, text, function (x) { return [x.unit, x.name, x.by, x.reason, x.kindLabel]; }).map(function (x) { return x.id; }));
+                keep = function (x) { return ids.has(x.id); };
+            }
+            const list = R.balanceCorrections(Store.getRaw('transactions') || [], Object.assign({}, base, { keep: keep || undefined }));
+            paintCorrectionsUsers(list.users);
+            paintCorrectionsPresets(from, to);
+            const t = list.totals;
+            const esc = SisdelBusqueda.escapeHtml;
+            const mark = function (v) { return text ? SisdelBusqueda.highlight(v, text) : esc(v); };
+            const money = function (v) { return v === null || v === undefined ? '—' : (v < -0.004 ? '-' : '') + formatMoney(Math.abs(v)); };
+            const delta = function (v) { return (v > 0.004 ? '+' : v < -0.004 ? '-' : '') + formatMoney(Math.abs(v)); };
+            const day = function (d) { return d ? R.dayLabel(d) : ''; };
+            const when = function (iso) { const d = new Date(iso); return isNaN(d) ? '' : d.toLocaleDateString('es-MX') + ' ' + d.toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit' }); };
+            const state = function (x) {
+                if (!x.deleted) return 'Vigente';
+                const at = x.deletedAt ? new Date(x.deletedAt) : null;
+                return 'Anulada' + (at && !isNaN(at) ? ' el ' + at.toLocaleDateString('es-MX') : '') + (x.deletedBy ? ' por ' + x.deletedBy : '') + (x.deletedReason ? ': ' + x.deletedReason : '');
+            };
+            const proofs = function (x) { return x.kind !== 'saldo' ? '—' : x.proofs === 1 ? '1 imagen' : x.proofs ? x.proofs + ' imágenes' : 'Sin respaldo'; };
+            const withKind = list.kind !== 'saldo';
+            const what = list.kind === 'mora' ? 'descuentos de mora' : list.kind === 'all' ? 'actualizaciones de saldo y descuentos de mora' : 'actualizaciones de saldo';
+            const periodText = from || to ? 'del ' + (from ? day(from) : 'inicio') + ' al ' + day(to || localDayKey(new Date())) : 'desde el inicio';
+            const filtersText = [correctionsUser ? 'usuario: ' + correctionsUser : '', text ? 'búsqueda: "' + text + '"' : '', correctionsAnnulled === false ? 'sin las anuladas' : ''].filter(Boolean).join(' · ');
+            const headers = ['Fecha', 'Usuario', 'Lote / Casa', 'Residente', 'Monto anterior', 'Monto ajustado', 'Diferencia'].concat(withKind ? ['Corrección'] : []).concat(['Motivo', 'Respaldo', 'Estado']);
+            const k = withKind ? 1 : 0;
+            const people = list.users.map(function (u) { return u.name + ' (' + u.count + ')'; }).join(', ');
+            return {
+                title: 'Corrección de saldos',
+                summary: what + ' ' + periodText + ' · ' + t.count + (t.count === 1 ? ' vigente' : ' vigentes') + ' · efecto neto ' + delta(t.net) + (t.annulled ? ' · ' + t.annulled + (t.annulled === 1 ? ' anulada' : ' anuladas') : '') + (filtersText ? ' · ' + filtersText : ''),
+                hideSummary: true,
+                kpisFromTotals: false,
+                highlights: [
+                    { tone: 'total', value: String(t.count), label: t.count === 1 ? 'corrección vigente' : 'correcciones vigentes' },
+                    { tone: 'owed', value: delta(t.up.amount), label: 'subieron lo que deben (' + t.up.count + ')' },
+                    { tone: 'paid', value: delta(-t.down.amount), label: 'bajaron lo que deben (' + t.down.count + ')' },
+                    { tone: t.net > 0.004 ? 'owed' : t.net < -0.004 ? 'paid' : 'none', value: delta(t.net), label: 'efecto neto en lo que deben los residentes' },
+                    { tone: 'mora', value: String(t.residents), label: t.residents === 1 ? 'residente corregido' : 'residentes corregidos' },
+                    { tone: 'none', value: String(t.annulled), label: t.annulled === 1 ? 'anulada (no suma)' : 'anuladas (no suman)' }
+                ],
+                highlightsNote: (settings.name ? settings.name + ' · ' : '') + what + ' ' + periodText + (people ? ' · las hicieron: ' + people : '') + (filtersText ? ' · ' + filtersText : ''),
+                hint: 'Toque una fila para ver la corrección con su motivo y su respaldo',
+                notice: 'Una corrección de saldo no es dinero: cambia lo que debe el residente. Monto anterior es lo que debía antes de la corrección y monto ajustado lo que quedó debiendo (con signo menos, saldo a favor). Las anuladas se muestran con su motivo y no suman. El período es el día de la corrección.',
+                emptyText: from || to ? 'No hay correcciones de saldo en este período.' : 'Todavía no se ha hecho ninguna corrección de saldo.',
+                headers: headers,
+                leftCols: [1, 2, 3, 7 + k, 8 + k, 9 + k].concat(withKind ? [7] : []),
+                nowrapCols: [0, 2, 4, 5, 6],
+                numericCols: [4, 5, 6],
+                rows: list.rows.map(function (x) {
+                    return [when(x.date), mark(x.by || '—'), mark(x.unit || '—'), mark(x.name), money(x.before), money(x.after), delta(x.diff)]
+                        .concat(withKind ? [mark(x.kindLabel)] : [])
+                        .concat([mark(x.reason || '—'), proofs(x), esc(state(x))]);
+                }),
+                rowsMeta: list.rows.map(function (x) { return { kind: 'tx', txId: x.id, title: 'Ver la corrección' }; }),
+                totals: ['TOTAL', list.users.length + (list.users.length === 1 ? ' usuario' : ' usuarios'), '', t.residents + (t.residents === 1 ? ' residente' : ' residentes'), '', '', delta(t.net)]
+                    .concat(withKind ? [''] : []).concat([t.count + (t.count === 1 ? ' vigente' : ' vigentes'), '', t.annulled ? t.annulled + (t.annulled === 1 ? ' anulada' : ' anuladas') : '']),
+                compact: {
+                    headers: ['Fecha', 'Lote', 'Usuario', 'Anterior', 'Ajustado'],
+                    rows: list.rows.filter(function (x) { return !x.deleted; }).map(function (x) { return [day(x.day), esc(x.unit || x.name), esc(x.by || '—'), money(x.before), money(x.after)]; }),
+                    totals: ['TOTAL', t.count + (t.count === 1 ? ' vigente' : ' vigentes'), '', '', ''],
+                    numericCols: [3, 4]
+                },
+                chartType: 'bar',
+                chartLabels: list.months.map(function (m) { return m.label; }),
+                chartDatasets: [
+                    { label: 'Subieron lo que deben', data: list.months.map(function (m) { return m.up; }), color: 'rgba(244,63,94,0.7)', border: '#E11D48' },
+                    { label: 'Bajaron lo que deben', data: list.months.map(function (m) { return m.down; }), color: 'rgba(16,185,129,0.7)', border: '#059669' }
+                ]
             };
         }
 

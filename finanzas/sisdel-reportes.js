@@ -1570,5 +1570,95 @@
     // "el mismo día" / "1 día" / "12 días" (lo que paso entre registrar el movimiento y anularlo)
     const daysLabel = (days) => (days == null ? '' : days === 0 ? 'el mismo día' : days === 1 ? '1 día' : `${days} días`);
 
-    return { MAX_MONTHS, NO_FASE, monthBalance, cashMonths, periodSummary, paymentMap, moraList, ownersList, advancedList, marbetesList, visitsReport, VISIT_STATUS, dayLabel, hourLabel, localStamp, stampLabel, stayLabel, periodLabel, accountDebt, pendingRows, withDueDates, monthCollection, debtAging, expenseCategories, AGING_GROUPS, pendingByYear, plain, moneyValue, pageTotalModes, pageTotals, slug, exportModel, addMonths, monthLong, creditCoverage, isOpeningCredit, isLoaded, paymentHistory, HISTORY_KINDS, receiptControl, receiptNumber, annulledList, daysLabel };
+    // Reporte gerencial: correccion de saldos (pedido del usuario el 2026-12-22: "reporte gerencial ... correccion de saldos, con
+    // columnas fecha, usuario, lote, monto anterior y monto ajustado, por periodo"). Cada Actualizacion de saldo (saldoAjuste) y, si
+    // se pide, cada Descuento de mora: quien la hizo, el monto anterior (lo que debia el residente), el ajustado (lo que quedo
+    // debiendo) y la diferencia. Los montos son lo que DEBE (con signo menos, saldo a favor), como el kardex. El periodo es el dia
+    // de la correccion. Las anuladas se listan con quien, cuando y por que, pero no suman.
+    // opts: { from, to, dayKey, kind: 'saldo' (por defecto) | 'mora' | 'all', annulled (true por defecto), user, residentOf(id)
+    //         -> { unit, name }, keep(row) -> bool (la busqueda), order: 'recent' (por defecto) | 'old' | 'unit' | 'amount' }
+    const CORRECTION_KINDS = { saldo: 'Actualización de saldo', mora: 'Descuento de mora' };
+    function balanceCorrections(txs, opts) {
+        const options = opts || {};
+        const dayOf = dayKeyOf(options);
+        const from = validDay(options.from) ? options.from : '';
+        const to = validDay(options.to) ? options.to : '';
+        const kind = ['saldo', 'mora', 'all'].includes(options.kind) ? options.kind : 'saldo';
+        const withAnnulled = options.annulled !== false;
+        const user = String(options.user || '');
+        const residentOf = typeof options.residentOf === 'function' ? options.residentOf : () => null;
+        const keep = typeof options.keep === 'function' ? options.keep : () => true;
+        const num = (v) => (v === null || v === undefined || v === '' || !Number.isFinite(Number(v)) ? null : Math.round(Number(v) * 100));
+        const all = [];
+        (txs || []).forEach((t) => {
+            if (!t || !t.date) return;
+            const isSaldo = t.saldoAjuste === true && (t.type === 'income' || t.type === 'charge');
+            const isMora = t.type === 'mora_discount';
+            if (!isSaldo && !isMora) return;
+            if ((kind === 'saldo' && !isSaldo) || (kind === 'mora' && !isMora)) return;
+            const day = dayOf(t.date);
+            if (from && day < from) return;
+            if (to && day > to) return;
+            if (t.deleted === true && !withAnnulled) return;
+            const amount = cents(t.amount);
+            // Lo que sube (+) o baja (-) lo que debe: una actualizacion que sube es un cargo; la que baja, un pago que no es dinero
+            const diff = isSaldo && t.type === 'charge' ? amount : -amount;
+            // Antes y despues: la actualizacion guarda el neto (negativo = debe); el descuento, lo que debia (positivo = debe)
+            let before = isSaldo ? (t.before ? num(t.before.net) : null) : (t.before ? num(t.before.total) : null);
+            let after = isSaldo ? (t.after ? num(t.after.net) : null) : (t.after ? num(t.after.total) : null);
+            if (isSaldo) { before = before === null ? null : -before; after = after === null ? null : -after; }
+            if (before === null && after !== null) before = after - diff;
+            if (after === null && before !== null) after = before + diff;
+            const r = residentOf(t.resiId) || {};
+            all.push({
+                id: t.id, kind: isSaldo ? 'saldo' : 'mora', kindLabel: CORRECTION_KINDS[isSaldo ? 'saldo' : 'mora'],
+                at: String(t.created_at || t.date), date: String(t.date), day,
+                by: String(t.byName || t.byId || ''), resiId: String(t.resiId || ''), unit: String(r.unit || ''), name: String(r.name || (t.resiId ? 'Residente ' + t.resiId : '')),
+                before: before === null ? null : fromCents(before), after: after === null ? null : fromCents(after),
+                diff: fromCents(diff), amount: fromCents(amount), up: diff > 0,
+                reason: String(t.reason || ''), proofs: Array.isArray(t.respaldoIds) ? t.respaldoIds.length : 0, mode: String(t.mode || ''),
+                deleted: t.deleted === true, deletedAt: String(t.deleted_at || ''), deletedBy: String(t.deleted_by_name || t.deleted_by || ''), deletedReason: String(t.deleted_reason || '')
+            });
+        });
+        // Quienes corrigieron en el periodo, con cuantas (tambien las anuladas, si se listan: un gerente busca por usuario lo que hizo
+        // aunque despues se anulara). Es la lista para elegir usuario: no depende del usuario elegido ni de la busqueda
+        const byUser = new Map();
+        all.forEach((x) => { const k = x.by || 'Sin dato'; byUser.set(k, (byUser.get(k) || 0) + 1); });
+        const users = Array.from(byUser.entries()).map(([name, count]) => ({ name, count })).sort((a, b) => b.count - a.count || a.name.localeCompare(b.name, 'es'));
+        const rows = all.filter((x) => (!user || (x.by || 'Sin dato') === user) && keep(x));
+        const natural = (a, b) => String(a || '').localeCompare(String(b || ''), 'es', { sensitivity: 'base', numeric: true });
+        const recent = (a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0);
+        const order = options.order;
+        rows.sort(order === 'old' ? (a, b) => -recent(a, b)
+            : order === 'unit' ? (a, b) => (!a.unit - !b.unit) || natural(a.unit, b.unit) || natural(a.name, b.name) || recent(a, b)
+            : order === 'amount' ? (a, b) => Math.abs(b.diff) - Math.abs(a.diff) || recent(a, b)
+            : recent);
+        const totals = { count: 0, up: { count: 0, amount: 0 }, down: { count: 0, amount: 0 }, net: 0, annulled: 0, residents: 0, proofs: 0 };
+        const residents = new Set();
+        const months = new Map();
+        rows.forEach((x) => {
+            if (x.deleted) { totals.annulled++; return; }
+            const c = cents(x.diff);
+            totals.count++;
+            totals.net += c;
+            const side = c > 0 ? totals.up : totals.down;
+            side.count++; side.amount += Math.abs(c);
+            if (x.resiId) residents.add(x.resiId);
+            if (x.proofs) totals.proofs++;
+            const m = monthOf(x.day);
+            const sums = months.get(m) || { up: 0, down: 0 };
+            if (c > 0) sums.up += c; else sums.down += -c;
+            months.set(m, sums);
+        });
+        totals.residents = residents.size;
+        totals.net = fromCents(totals.net);
+        totals.up.amount = fromCents(totals.up.amount);
+        totals.down.amount = fromCents(totals.down.amount);
+        return {
+            from, to, kind, rows, totals, users,
+            months: Array.from(months.keys()).sort().map((key) => ({ key, label: periodLabel(key), up: fromCents(months.get(key).up), down: fromCents(months.get(key).down) }))
+        };
+    }
+
+    return { MAX_MONTHS, NO_FASE, balanceCorrections, CORRECTION_KINDS, monthBalance, cashMonths, periodSummary, paymentMap, moraList, ownersList, advancedList, marbetesList, visitsReport, VISIT_STATUS, dayLabel, hourLabel, localStamp, stampLabel, stayLabel, periodLabel, accountDebt, pendingRows, withDueDates, monthCollection, debtAging, expenseCategories, AGING_GROUPS, pendingByYear, plain, moneyValue, pageTotalModes, pageTotals, slug, exportModel, addMonths, monthLong, creditCoverage, isOpeningCredit, isLoaded, paymentHistory, HISTORY_KINDS, receiptControl, receiptNumber, annulledList, daysLabel };
 });

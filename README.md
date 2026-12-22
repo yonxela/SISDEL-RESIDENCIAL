@@ -41,7 +41,7 @@ Dónde se usa: en `admin.html`, botón **Configuración** (`admin.html#configura
 
 <!-- BEGIN tabla-privilegios (scripts/generar-tabla-privilegios.mjs) -->
 
-175 privilegios: 35 paraguas y 140 acciones. **Garantía** dice quién hace cumplir cada uno: *Reglas* = las reglas de Firestore (o el servidor) lo rechazan aunque se salten la pantalla; *Pantalla* = solo oculta o bloquea en la interfaz (lectura de datos que las reglas no separan por campo).
+176 privilegios: 35 paraguas y 141 acciones. **Garantía** dice quién hace cumplir cada uno: *Reglas* = las reglas de Firestore (o el servidor) lo rechazan aunque se salten la pantalla; *Pantalla* = solo oculta o bloquea en la interfaz (lectura de datos que las reglas no separan por campo).
 
 ### Privilegios de gerente
 
@@ -56,6 +56,7 @@ Dónde se usa: en `admin.html`, botón **Configuración** (`admin.html#configura
 | `finanzas.cuotas_meses` | Cargar cuotas por mes a un residente. Elegir los meses que se le cobran al crear o editar un residente ("Cargar cuotas por mes"). Empieza apagado: solo lo tiene a quien se le marque aquí. | los de su paraguas | Reglas |
 | `finanzas.cuotas_corregir` | Corregir cuotas duplicadas **(sensible)**. Anular en bloque las cuotas repetidas. | los de su paraguas | Reglas |
 | `finanzas.saldos_ajustar` | Actualización de saldo de un residente **(sensible)**. La opción «Actualización de saldo» del menú de cada residente y del estado de cuenta: escribir el saldo correcto (o cuánto sube o baja lo que debe), con el motivo y al menos una imagen de respaldo. No registra dinero; cada cambio queda con quién lo hizo, su motivo y su respaldo, y se puede anular. | los de su paraguas | Reglas |
+| `finanzas.reportes_correcciones` | Reporte gerencial: corrección de saldos **(sensible)**. Reportes > Gerencial > Corrección de saldos: cada actualización de saldo (y, si se elige, cada descuento de mora) con su fecha, el usuario que la hizo, el lote, el monto anterior, el monto ajustado, la diferencia, el motivo, el respaldo y si se anuló; por período, usuario o búsqueda, con gráfica, Imprimir, PDF, Excel y WhatsApp (sacarlo pide «Exportar e imprimir»). | los de su paraguas | Pantalla |
 | `finanzas.pagos_fecha` | Cambiar la fecha de un pago al registrarlo **(sensible)**. Registrar un pago con una fecha anterior a hoy (por ejemplo, una boleta de días atrás); la fecha cuenta para la mora. Sin este privilegio el pago queda con la fecha y la hora en que se registra. | los de su paraguas | Reglas |
 | `finanzas.pagos_anular` | Anular ingresos (pagos) **(sensible)**. Anular un pago registrado por error (Contabilidad > Anular, o desde su detalle). El residente vuelve a deber ese monto y, si entró a una cuenta de Bancos, se quita de ella. Queda con su motivo y quién lo anuló; nunca se borra. | los de su paraguas | Reglas |
 | `finanzas.pagos_aplicar` | Corregir a qué se aplicó un pago **(sensible)**. En el detalle de un pago: «Corregir a qué se aplicó», marcar los meses o cargos a los que corresponde (por ejemplo, un pago de noviembre que se aplicó a octubre porque debía octubre). El monto, el residente, la fecha y el comprobante no cambian; queda el motivo, quién lo corrigió y cómo estaba antes. | los de su paraguas | Reglas |

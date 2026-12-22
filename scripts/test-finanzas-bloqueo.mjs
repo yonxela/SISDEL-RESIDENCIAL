@@ -314,6 +314,14 @@ equal('las otras pestanas del ingreso no lo piden', ["setIncTab('pago')", "setIn
 equal('el reporte de descuentos pide su privilegio y abre Reportes aunque sea el unico', [blocked("selectReport('mora-discounts')", only('reportes_descuentos')), blocked("selectReport('mora-discounts')", only('reportes_morosos')), B.viewAllowed('reports', only('reportes_descuentos')), B.firstReport(only('reportes_descuentos'))], [false, true, true, 'mora-discounts']);
 equal('sin descontar mora se ocultan la pestana y su panel; sin el reporte, su boton y el enlace', [B.cssFor(only('pagos_registrar')).includes('#inc-tab-descuento'), B.cssFor(only('pagos_registrar')).includes('#inc-pane-descuento'), B.cssFor(only('mora_descontar')).includes('#inc-tab-descuento'), B.cssFor(only('mora_descontar')).includes('#rep-tab-mora-discounts'), B.cssFor(only('mora_descontar')).includes('#disc-report-link')], [true, true, false, true, true]);
 
+// Correccion de saldos (reporte gerencial, 2026-12-22): su privilegio de gerente; abrir el reporte, sus filtros y sus atajos lo piden
+equal('la correccion de saldos pide su privilegio (no la dan el libro, morosos ni descontar mora) y abre Reportes aunque sea el unico',
+    [blocked("selectReport('correcciones')", only('reportes_correcciones')), blocked("selectReport('correcciones')", only('reportes_libro', 'reportes_morosos', 'reportes_descuentos', 'saldos_ajustar')),
+        blocked("correctionsPeriod('month')", only('reportes_libro')), blocked("correctionsPeriod('year')", only('reportes_correcciones')),
+        B.viewAllowed('reports', only('reportes_correcciones')), B.firstReport(only('reportes_correcciones'))],
+    [false, true, true, false, true, 'correcciones']);
+equal('sin el privilegio se ocultan su boton y sus filtros', [B.cssFor(only('reportes_libro')).includes('#rep-tab-correcciones'), B.cssFor(only('reportes_libro')).includes('#rep-correcciones-filters'), B.cssFor(only('reportes_correcciones')).includes('#rep-tab-correcciones')], [true, true, false]);
+
 console.log('\nCobertura del catalogo: ningun privilegio de OIKOS queda sin efecto en pantalla');
 const names = PRIV.ITEMS.filter((i) => i.key.startsWith('finanzas.')).map((i) => i.key.slice('finanzas.'.length));
 const referenced = new Set();

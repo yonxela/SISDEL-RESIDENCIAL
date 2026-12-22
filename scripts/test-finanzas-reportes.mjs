@@ -895,6 +895,62 @@ console.log('\nTablero: cobranza del mes, morosidad por antiguedad y gastos por 
     yes('el tablero usa estos calculos', /\bR\.monthCollection\(map, now\)/.test(oikos) && /\bR\.debtAging\(list/.test(oikos) && /\bR\.expenseCategories\(d\.txs/.test(oikos));
 }
 
+// Reporte gerencial: correccion de saldos (pedido del usuario el 2026-12-22: fecha, usuario, lote, monto anterior y monto ajustado,
+// por periodo). Los montos son lo que DEBE el residente (con signo menos, saldo a favor)
+console.log('\nReporte gerencial: correccion de saldos');
+{
+    const txs = [
+        // Sube lo que debe: tenia Q253.20 a favor (neto +253.20) y queda debiendo Q506.80 (neto -506.80)
+        { id: 'a', type: 'charge', kind: 'extra', saldoAjuste: true, amount: 760, date: '2026-12-17T15:00:00Z', resiId: 'r1', byName: 'Ana', reason: 'Acta de la junta', respaldoIds: ['x'], mode: 'saldo', before: { net: 253.2 }, after: { net: -506.8 } },
+        // Baja lo que debe: debia Q3,750 y queda debiendo Q900
+        { id: 'b', type: 'income', saldoAjuste: true, amount: 2850, date: '2026-12-03T15:00:00Z', resiId: 'r2', byName: 'Luis', reason: 'Hoja de cobros', respaldoIds: ['y', 'z'], before: { net: -3750 }, after: { net: -900 } },
+        // Anulada: se lista pero no suma
+        { id: 'c', type: 'income', saldoAjuste: true, amount: 100, date: '2026-12-05T15:00:00Z', resiId: 'r2', byName: 'Luis', deleted: true, deleted_at: '2026-12-06T10:00:00Z', deleted_by_name: 'Ana', deleted_reason: 'Error', before: { net: -1000 }, after: { net: -900 } },
+        // Descuento de mora: solo con kind 'all' o 'mora'
+        { id: 'd', type: 'mora_discount', amount: 30, date: '2026-12-06T15:00:00Z', resiId: 'r3', byName: 'Ana', reason: 'Convenio', before: { total: 330 }, after: { total: 300 } },
+        // Sin el antes (se calcula con lo ajustado y la diferencia); en noviembre
+        { id: 'e', type: 'income', saldoAjuste: true, amount: 50, date: '2026-11-20T15:00:00Z', resiId: 'r9', byId: 'u7', after: { net: 0 } },
+        // Un pago y un cargo de siempre no son correcciones
+        { id: 'f', type: 'income', amount: 300, date: '2026-12-06T15:00:00Z', resiId: 'r1' },
+        { id: 'g', type: 'charge', kind: 'extra', amount: 40, date: '2026-12-06T15:00:00Z', resiId: 'r1' },
+        // A medianoche UTC del 1 de diciembre todavia es 30 de noviembre en Guatemala
+        { id: 'h', type: 'charge', saldoAjuste: true, amount: 10, date: '2026-12-01T03:00:00Z', resiId: 'r1', byName: 'Ana', before: { net: 0 }, after: { net: -10 } }
+    ];
+    const units = { r1: { unit: 'A10', name: 'Uno' }, r2: { unit: 'A2', name: 'Dos' }, r3: { unit: 'B1', name: 'Tres' } };
+    const gt = (iso) => { const d = new Date(Date.parse(iso) - 6 * 3600e3); return d.toISOString().slice(0, 10); };
+    const base = { residentOf: (id) => units[id] || null, dayKey: gt };
+    const dec = R.balanceCorrections(txs, { ...base, from: '2026-12-01', to: '2026-12-31' });
+    equal('por defecto solo las actualizaciones de saldo del periodo (dia de Guatemala), las mas recientes primero, con las anuladas',
+        dec.rows.map((x) => x.id), ['a', 'c', 'b']);
+    equal('monto anterior y ajustado son lo que debia y lo que quedo debiendo (con signo menos, saldo a favor) y la diferencia sube o baja',
+        dec.rows.map((x) => [x.id, x.before, x.after, x.diff, x.up]), [['a', -253.2, 506.8, 760, true], ['c', 1000, 900, -100, false], ['b', 3750, 900, -2850, false]]);
+    equal('trae la fecha, el usuario, el lote, el residente, el motivo, el respaldo y la anulacion',
+        [dec.rows[0].by, dec.rows[0].unit, dec.rows[0].name, dec.rows[0].reason, dec.rows[0].proofs, dec.rows[2].proofs, dec.rows[1].deleted, dec.rows[1].deletedBy, dec.rows[1].deletedReason, dec.rows[0].kindLabel],
+        ['Ana', 'A10', 'Uno', 'Acta de la junta', 1, 2, true, 'Ana', 'Error', 'Actualización de saldo']);
+    equal('los totales son de las vigentes: subieron, bajaron, efecto neto, residentes y anuladas',
+        [dec.totals.count, dec.totals.up, dec.totals.down, dec.totals.net, dec.totals.residents, dec.totals.annulled, dec.totals.proofs],
+        [2, { count: 1, amount: 760 }, { count: 1, amount: 2850 }, -2090, 2, 1, 2]);
+    equal('quienes corrigieron (tambien la anulada, que se lista) y la grafica por mes (solo vigentes)', [dec.users, dec.months.map((m) => [m.key, m.up, m.down])],
+        [[{ name: 'Luis', count: 2 }, { name: 'Ana', count: 1 }], [['2026-12', 760, 2850]]]);
+    equal('sin las anuladas, la lista de usuarios tampoco las cuenta', R.balanceCorrections(txs, { ...base, from: '2026-12-01', to: '2026-12-31', annulled: false }).users,
+        [{ name: 'Ana', count: 1 }, { name: 'Luis', count: 1 }]);
+    equal('sin las anuladas', R.balanceCorrections(txs, { ...base, from: '2026-12-01', to: '2026-12-31', annulled: false }).rows.map((x) => x.id), ['a', 'b']);
+    equal('con los descuentos de mora (o solo ellos): lo que debia y lo que quedo debiendo, y la diferencia es el descuento',
+        [R.balanceCorrections(txs, { ...base, from: '2026-12-01', to: '2026-12-31', kind: 'all' }).rows.map((x) => x.id),
+            R.balanceCorrections(txs, { ...base, kind: 'mora' }).rows.map((x) => [x.id, x.before, x.after, x.diff, x.kindLabel, x.proofs])],
+        [['a', 'd', 'c', 'b'], [['d', 330, 300, -30, 'Descuento de mora', 0]]]);
+    const all = R.balanceCorrections(txs, base);
+    equal('sin periodo: todas; la de medianoche UTC cuenta en noviembre; sin el antes se calcula; un residente que no esta y sin nombre de usuario',
+        [all.rows.map((x) => x.id), all.rows.find((x) => x.id === 'h').day, all.rows.find((x) => x.id === 'e').before, all.rows.find((x) => x.id === 'e').name, all.rows.find((x) => x.id === 'e').by],
+        [['a', 'c', 'b', 'h', 'e'], '2026-11-30', 50, 'Residente r9', 'u7']);
+    const byUser = R.balanceCorrections(txs, { ...base, user: 'Luis' });
+    equal('por usuario: solo las suyas, pero la lista de usuarios sigue con todos', [byUser.rows.map((x) => x.id), byUser.users.map((u) => u.name)], [['c', 'b'], ['Ana', 'Luis', 'u7']]);
+    equal('la busqueda (keep) filtra antes de los totales', R.balanceCorrections(txs, { ...base, keep: (x) => x.unit === 'A2' }).totals.count, 1);
+    equal('orden: lote o casa en orden natural (A2 antes que A10; sin lote al final), el ajuste mas grande o las mas antiguas primero',
+        [R.balanceCorrections(txs, { ...base, order: 'unit' }).rows.map((x) => x.id), R.balanceCorrections(txs, { ...base, order: 'amount' }).rows.map((x) => x.id), R.balanceCorrections(txs, { ...base, order: 'old' }).rows.map((x) => x.id)],
+        [['c', 'b', 'a', 'h', 'e'], ['b', 'a', 'c', 'e', 'h'], ['e', 'h', 'b', 'c', 'a']]);
+}
+
 console.log(`\nResultado: ${passed} correctas, ${failures.length} fallas`);
 if (failures.length) failures.forEach((f) => console.log(`  - ${f}`));
 process.exit(failures.length ? 1 : 0);

@@ -31,7 +31,7 @@
     const PREFIX = 'finanzas.';
     // SISDEL: el reporte financiero (reportes_resumen) tambien abre Reportes: ahi estan el de ingresos, egresos y saldo
     // por mes y el acceso a su ventana
-    const REPORT_KEYS = ['reportes_ingresos', 'reportes_morosos', 'reportes_gastos', 'reportes_libro', 'reportes_resumen', 'reportes_descuentos', 'reportes_marbetes', 'reportes_visitas', 'reportes_presupuesto'];
+    const REPORT_KEYS = ['reportes_ingresos', 'reportes_morosos', 'reportes_gastos', 'reportes_libro', 'reportes_resumen', 'reportes_descuentos', 'reportes_marbetes', 'reportes_visitas', 'reportes_presupuesto', 'reportes_correcciones'];
     const ANNUL_KEYS = ['pagos_anular', 'egresos_anular', 'cargos_anular', 'mora_descontar', 'saldos_ajustar'];
     const CONFIG_WRITE_KEYS = ['config_general', 'config_cuota', 'config_conceptos'];
     // Los campos del formulario del residente que la edicion LIMITADA no cambia (quedan abiertos res-contact, res-country-code, el tipo
@@ -52,8 +52,8 @@
     };
     const VIEW_ORDER = ['dashboard', 'residents', 'chats', 'accounting', 'banks', 'budget', 'reports', 'settings'];
 
-    const REPORT_TABS = { income: 'reportes_ingresos', morosos: 'reportes_morosos', 'expense-cat': 'reportes_gastos', budget: 'reportes_presupuesto', 'account-statement': 'reportes_libro', 'month-balance': 'reportes_resumen', 'mora-list': 'reportes_morosos', 'pay-map': 'reportes_morosos', adelantados: 'reportes_morosos', historial: 'reportes_morosos', owners: 'reportes_morosos', marbetes: 'reportes_marbetes', visitas: 'reportes_visitas', 'mora-discounts': 'reportes_descuentos', anulados: 'reportes_libro' };
-    const REPORT_TAB_ORDER = ['income', 'expense-cat', 'budget', 'month-balance', 'morosos', 'mora-list', 'pay-map', 'adelantados', 'historial', 'owners', 'marbetes', 'visitas', 'mora-discounts', 'account-statement', 'anulados'];
+    const REPORT_TABS = { income: 'reportes_ingresos', morosos: 'reportes_morosos', 'expense-cat': 'reportes_gastos', budget: 'reportes_presupuesto', 'account-statement': 'reportes_libro', 'month-balance': 'reportes_resumen', 'mora-list': 'reportes_morosos', 'pay-map': 'reportes_morosos', adelantados: 'reportes_morosos', historial: 'reportes_morosos', owners: 'reportes_morosos', marbetes: 'reportes_marbetes', visitas: 'reportes_visitas', 'mora-discounts': 'reportes_descuentos', anulados: 'reportes_libro', correcciones: 'reportes_correcciones' };
+    const REPORT_TAB_ORDER = ['income', 'expense-cat', 'budget', 'month-balance', 'morosos', 'mora-list', 'pay-map', 'adelantados', 'historial', 'owners', 'marbetes', 'visitas', 'mora-discounts', 'account-statement', 'anulados', 'correcciones'];
 
     // Atributo onclick / onsubmit (cada sentencia) -> privilegios de los que basta UNO.
     const ACTIONS = [
@@ -136,6 +136,8 @@
         // "Ver el reporte" de las graficas del tablero abre ese mismo reporte
         [/^openDashMonthReport\(/, ['reportes_resumen']],
         [/^selectReport\('mora-discounts'\)/, ['reportes_descuentos']],
+        // Correccion de saldos (reporte gerencial, 2026-12-22): su privilegio de gerente; sus filtros y atajos del periodo, lo mismo
+        [/^(selectReport\('correcciones'\)|correctionsSearchChanged|correctionsFiltersChanged|correctionsPeriod)\(?/, ['reportes_correcciones']],
         // Impresion de marbetes por fase: el reporte y sus filtros; las calcomanias se imprimen con Exportar e imprimir
         [/^selectReport\('marbetes'\)/, ['reportes_marbetes']],
         [/^printMarbeteCards\(/, ['reportes_exportar']],
@@ -259,6 +261,7 @@
         [['reportes_presupuesto'], ['#rep-tab-budget', '#rep-budget-filters']],
         [['reportes_libro'], ['#rep-tab-account-statement', '#rep-tab-anulados', '#acc-moves-note button[onclick="openMovementsReport()"]', '#btn-recibos', '#dash-recibos', '#modal-recibos']],
         [['reportes_descuentos'], ['#rep-tab-mora-discounts', '#disc-report-link']],
+        [['reportes_correcciones'], ['#rep-tab-correcciones', '#rep-correcciones-filters']],
         [['reportes_marbetes'], ['#rep-tab-marbetes', 'button[onclick^="openMarbete("]', '#modal-marbete', 'button[onclick^="openVisitModal("]', '#modal-visita']],
         [['reportes_visitas'], ['#rep-tab-visitas', '#rep-visitas-filters']],
         [['reportes_exportar'], ['#mbm-print', '#mbm-pdf', '#vsm-print', '#vsm-pdf']],

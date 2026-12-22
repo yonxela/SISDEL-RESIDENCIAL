@@ -28,7 +28,7 @@
     <script src="./sisdel-aplicacion.js?v=20261213a"></script>
     <!-- SISDEL: calculos de los reportes (ingresos, egresos y saldo por mes) y su paso a Excel y WhatsApp con el modulo de
          reportes de SISDEL (reportes-export.js, el mismo del panel Reportes) -->
-    <script src="./sisdel-reportes.js?v=20261222a"></script>
+    <script src="./sisdel-reportes.js?v=20261222b"></script>
     <!-- SISDEL: bancos (que le toca a cada cuenta, libro y saldos) -->
     <script src="./sisdel-bancos.js?v=20261216a"></script>
     <script src="./sisdel-presupuesto.js?v=20261215b"></script>
@@ -1559,6 +1559,10 @@
                             <p id="rep-empty-text">No hay datos para mostrar con los filtros actuales.</p>
                         </div>
                     </div>
+
+                    <!-- SISDEL: tablas de resumen al final de un reporte (extraTables; p. ej. cuantos vecinos deben cada mes en el Listado de
+                         vecinos con morosidad, 2026-12-22). Las pinta paintReportExtras; tambien van a Imprimir, PDF, Excel y WhatsApp -->
+                    <div id="rep-extra" class="hidden space-y-6"></div>
 
                     <!-- SISDEL: los marbetes de la Impresion de marbetes por fase, como los ve el vecino (los pinta paintMarbetesView) -->
                     <div id="rep-mb-cards" class="hidden space-y-6"></div>
@@ -12044,7 +12048,30 @@
             return Object.assign({}, d, { headers: d.headers.slice(0, n), rows: (d.rows || []).map(cut), totals: d.totals ? cut(d.totals) : d.totals, cellStatus: d.cellStatus ? d.cellStatus.map(cut) : d.cellStatus });
         }
 
+        // SISDEL: tablas de resumen al final del reporte (extraTables: [{ title, note, headers, rows, numericCols, totals }]); las
+        // celdas ya vienen escapadas como las de la tabla principal; el titulo y la nota se escapan aqui
+        function paintReportExtras(d) {
+            const el = document.getElementById('rep-extra');
+            if (!el) return;
+            const tables = (d && d.extraTables) || [];
+            el.classList.toggle('hidden', !tables.length);
+            const esc = (v) => String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+            el.innerHTML = tables.map(function (t) {
+                const num = new Set(t.numericCols || []);
+                const cls = (i) => 'px-4 py-2.5 whitespace-nowrap ' + (i > 0 && num.has(i) ? 'text-right font-mono' : 'text-left');
+                const cell = (tag, i, html) => '<' + tag + ' class="' + cls(i) + '">' + html + '</' + tag + '>';
+                return '<div class="rep-extra-table bg-white dark:bg-slate-800 rounded-2xl shadow-sm border border-slate-100 dark:border-slate-700 overflow-hidden">'
+                    + '<div class="px-5 py-3 border-b border-slate-100 dark:border-slate-700"><h4 class="text-base font-semibold dark:text-white">' + esc(t.title) + '</h4>'
+                    + (t.note ? '<p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">' + esc(t.note) + '</p>' : '') + '</div>'
+                    + '<div class="overflow-x-auto"><table class="w-full text-sm">'
+                    + '<thead class="bg-slate-50 dark:bg-slate-700/50 text-[11px] uppercase tracking-wider text-slate-600 dark:text-slate-300"><tr>' + (t.headers || []).map(function (h, i) { return cell('th', i, esc(h)); }).join('') + '</tr></thead>'
+                    + '<tbody class="divide-y divide-slate-100 dark:divide-slate-700 text-slate-700 dark:text-slate-200">' + (t.rows || []).map(function (r) { return '<tr>' + r.map(function (c, i) { return cell('td', i, c); }).join('') + '</tr>'; }).join('') + '</tbody>'
+                    + (t.totals ? '<tfoot class="bg-slate-50 dark:bg-slate-700/30 font-bold text-slate-900 dark:text-white border-t-2 border-slate-200 dark:border-slate-600"><tr>' + t.totals.map(function (c, i) { return cell('td', i, c); }).join('') + '</tr></tfoot>' : '')
+                    + '</table></div></div>';
+            }).join('');
+        }
         function paintReportTable() {
+            paintReportExtras(currentReportData);
             const d = reportScreenView(currentReportData);
             const titleEl = document.getElementById('rep-title');
             const summaryEl = document.getElementById('rep-summary');
@@ -12302,6 +12329,18 @@
             const totalsRow = d.totals ? '<tr style="background:#f1f5f9;font-weight:700">' + d.totals.map((cell, i) => {
                 return `<td style="padding:8px 10px;border-top:2px solid #475569;font-size:12px;text-align:${alignOf(i)}">${escText(stripCellHtml(cell))}</td>`;
             }).join('') + '</tr>' : '';
+            // SISDEL: las tablas de resumen al final (extraTables; p. ej. cuantos vecinos deben cada mes), cada una sin partirse entre hojas
+            const extraHtml = (d.extraTables || []).map((t) => {
+                const num = new Set(t.numericCols || []);
+                const al = (i) => (i > 0 && num.has(i) ? 'right' : 'left');
+                const td = (c, i, extra) => `<td style="padding:6px 10px;border-bottom:1px solid #e2e8f0;font-size:12px;white-space:nowrap;text-align:${al(i)}${extra || ''}">${escText(stripCellHtml(c))}</td>`;
+                return `<div style="break-inside:avoid;page-break-inside:avoid;margin-top:26px">
+                    <h2 style="margin:0 0 4px;font-size:15px;color:#1e4e8c">${escText(t.title)}</h2>
+                    ${t.note ? `<p style="margin:0 0 8px;font-size:11px;color:#64748b">${escText(t.note)}</p>` : ''}
+                    <table style="width:auto;min-width:55%"><thead><tr>${(t.headers || []).map((h, i) => `<th style="padding:7px 10px;text-align:${al(i)};font-size:11px;text-transform:uppercase;color:#475569;background:#f1f5f9;border-bottom:2px solid #cbd5e1;white-space:nowrap">${escText(h)}</th>`).join('')}</tr></thead>
+                    <tbody>${(t.rows || []).map((r) => '<tr>' + r.map((c, i) => td(c, i)).join('') + '</tr>').join('')}</tbody>
+                    ${t.totals ? `<tfoot><tr style="background:#f1f5f9;font-weight:700">${t.totals.map((c, i) => td(c, i, ';border-top:2px solid #475569')).join('')}</tr></tfoot>` : ''}</table></div>`;
+            }).join('');
             const html = `<!DOCTYPE html><html><head><title>${escText(d.title)} - ${escText(s.name || 'OIKOS')}</title>
                 <style>@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap');
                     body{font-family:'Inter',sans-serif;margin:0;padding:30px;color:#1e293b;-webkit-print-color-adjust:exact;print-color-adjust:exact}
@@ -12326,6 +12365,7 @@
                 ${(d.highlights || []).length && d.highlightsNote ? `<p style="margin:0 0 ${(d.legend || []).length ? '8px' : '16px'};font-size:11px;color:#64748b">${escText(d.highlightsNote)}</p>` : ''}
                 ${(d.legend || []).length ? `<div style="display:flex;flex-wrap:wrap;gap:6px 22px;margin:0 0 16px;font-size:11px;color:#475569">${d.legend.map(l => `<span style="display:inline-flex;align-items:center;gap:6px"><span style="display:inline-block;width:12px;height:12px;border-radius:3px;border:1px solid #94a3b8;background:${SISDEL_LEGEND_COLORS[l.tone] || '#ffffff'}"></span>${escText(l.text)}</span>`).join('')}</div>` : ''}
                 <table><thead><tr>${headerCells}</tr></thead><tbody>${bodyRows}</tbody><tfoot>${totalsRow}</tfoot></table>
+                ${extraHtml}
                 <p style="text-align:center;color:#94a3b8;font-size:11px;margin-top:24px">Generado el ${new Date().toLocaleString('es-MX')}</p>
                 <script>
                     // SISDEL: si la tabla es mas ancha que la hoja (oficio horizontal con margenes de 10 mm: unos 1170 px), se reduce para que quepa
@@ -12476,6 +12516,7 @@
                     if (!(pageBottom[data.pageNumber] >= bottom)) pageBottom[data.pageNumber] = bottom;
                 },
             });
+            let extraY = 0;   // donde termina lo dibujado (el total del reporte o la ultima tabla de resumen)
             if (d.totals) {
                 const table = doc.lastAutoTable;
                 const cols = (table && table.columns) || [];
@@ -12496,12 +12537,38 @@
                     doc.setFontSize(pdfBodySize);
                     doc.setTextColor(30, 30, 30);
                     const ty = y + totalRowH / 2 + pdfBodySize * 0.3528 * 0.35;
-                    cells.forEach((cell, i) => {
-                        const text = pdfText(cell == null ? '' : cell);
-                        if (!text || xs[i] === undefined) return;
-                        if (i > 0 && numericCols.has(i)) doc.text(text, xs[i] + (cols[i].width || 0) - pad - doc.getTextWidth(text), ty);
-                        else doc.text(text, xs[i] + pad, ty);
-                    });
+                    // SISDEL (2026-12-22, con el Listado de vecinos con morosidad de La Perla: "TOTAL DEL REPORTE" y los montos de las
+                    // columnas angostas se encimaban): cada texto cabe en su lugar. Un texto usa tambien las columnas vacias de al lado
+                    // (a la derecha un texto, a la izquierda un monto); un texto que no cabe y lo sigue otro texto se juntan
+                    // ("TOTAL DEL REPORTE · 40 vecinos"); si aun asi no cabe, la letra se achica hasta que quepa.
+                    const texts = cells.map((c) => pdfText(c == null ? '' : c));
+                    const used = texts.map((t) => !!t);
+                    const widthOf = (i) => (cols[i] && cols[i].width) || 0;
+                    for (let i = 0; i < texts.length; i++) {
+                        let text = texts[i];
+                        if (!text || !used[i] || xs[i] === undefined) continue;
+                        const right = i > 0 && numericCols.has(i);
+                        let a = xs[i], b = xs[i] + widthOf(i);
+                        if (right) { for (let j = i - 1; j >= 0 && !used[j] && xs[j] !== undefined; j--) a = xs[j]; }
+                        else {
+                            let j = i + 1;
+                            for (; j < texts.length && !used[j] && xs[j] !== undefined; j++) b = xs[j] + widthOf(j);
+                            doc.setFontSize(pdfBodySize);
+                            if (doc.getTextWidth(text) > b - a - 2 * pad && j < texts.length && used[j] && !numericCols.has(j) && xs[j] !== undefined) {
+                                text = text + ' · ' + texts[j];
+                                used[j] = false;
+                                b = xs[j] + widthOf(j);
+                                for (let k = j + 1; k < texts.length && !used[k] && xs[k] !== undefined; k++) b = xs[k] + widthOf(k);
+                            }
+                        }
+                        const room = Math.max(1, b - a - 2 * pad);
+                        doc.setFontSize(pdfBodySize);
+                        const w = doc.getTextWidth(text);
+                        if (w > room) doc.setFontSize(Math.max(3.2, Math.floor(pdfBodySize * room / w * 10) / 10));
+                        if (right) doc.text(text, b - pad - doc.getTextWidth(text), ty);
+                        else doc.text(text, a + pad, ty);
+                    }
+                    doc.setFontSize(pdfBodySize);
                     doc.setFont('helvetica', 'normal');
                 };
                 const last = doc.getNumberOfPages();
@@ -12514,7 +12581,11 @@
                     pages.forEach((pt) => {
                         const cells = d.headers.map(() => '');
                         cells[0] = 'Total de esta hoja';
-                        Object.keys(pt.values).forEach((i) => { cells[i] = formatMoney(pt.values[i]); });
+                        // Como el total del reporte: un monto con su moneda, una cuenta (los meses del Listado de morosidad) sin ella
+                        Object.keys(pt.values).forEach((i) => {
+                            const grandText = stripCellHtml(d.totals[i] == null ? '' : d.totals[i]).trim().replace(/^[-+]/, '');
+                            cells[i] = /^[^\d\s.,]/.test(grandText) ? formatMoney(pt.values[i]) : String(Math.round(pt.values[i] * 100) / 100);
+                        });
                         drawTotal(pt.page, endY(pt.page), cells, [241, 245, 249]);
                         if (pt.page === last) lastY = endY(pt.page) + totalRowH;
                     });
@@ -12522,7 +12593,45 @@
                 const grand = d.totals.slice();
                 if (multi) grand[0] = 'TOTAL DEL REPORTE';
                 drawTotal(last, lastY, grand, [203, 213, 225]);
+                extraY = lastY + totalRowH;
             }
+            // SISDEL: las tablas de resumen al final (extraTables; p. ej. cuantos vecinos deben cada mes), cada una con su titulo y su
+            // nota; si no cabe el titulo con unas filas, empieza en otra hoja
+            (d.extraTables || []).forEach((t) => {
+                const pageHeight = doc.internal.pageSize.getHeight();
+                doc.setPage(doc.getNumberOfPages());
+                let y = (extraY || (doc.lastAutoTable && doc.lastAutoTable.finalY) || startY) + 9;
+                if (y + 40 > pageHeight - 16) { doc.addPage(); y = 16; }
+                doc.setFont('helvetica', 'bold'); doc.setFontSize(11); doc.setTextColor(30, 78, 140);
+                doc.text(pdfText(t.title || ''), 14, y);
+                doc.setFont('helvetica', 'normal');
+                if (t.note) {
+                    doc.setFontSize(8); doc.setTextColor(100, 116, 139);
+                    const lines = doc.splitTextToSize(pdfText(t.note), pageW - 28);
+                    doc.text(lines, 14, y + 4.5);
+                    y += 4.5 + lines.length * 3.6;
+                }
+                const num = new Set(t.numericCols || []);
+                const styles = {};
+                num.forEach((i) => { if (i > 0) styles[i] = { halign: 'right' }; });
+                doc.autoTable({
+                    startY: y + 3,
+                    head: [(t.headers || []).map(pdfText)],
+                    body: (t.rows || []).map((r) => r.map(pdfText)),
+                    foot: t.totals ? [t.totals.map(pdfText)] : undefined,
+                    showFoot: 'lastPage',
+                    theme: 'striped',
+                    tableWidth: 'wrap',
+                    margin: { left: 14, bottom: 16 },
+                    styles: { fontSize: 8, cellPadding: 1.6 },
+                    headStyles: { fillColor: [30, 78, 140], textColor: 255, fontSize: 8 },
+                    footStyles: { fillColor: [203, 213, 225], textColor: [30, 30, 30], fontStyle: 'bold' },
+                    columnStyles: styles,
+                    // El encabezado y el total de las columnas de numeros, a la derecha como sus numeros
+                    didParseCell: (data) => { if (data.section !== 'body' && data.column.index > 0 && num.has(data.column.index)) data.cell.styles.halign = 'right'; }
+                });
+                extraY = doc.lastAutoTable.finalY;
+            });
             // SISDEL: pie de cada pagina: el condominio y el reporte a la izquierda y "Pagina X de Y" a la derecha
             const pageCount = doc.getNumberOfPages();
             const pageH = doc.internal.pageSize.getHeight();
@@ -13761,7 +13870,23 @@
             for (let i = 0; i < n; i++) moneyCols.push(lead + i);
             const monthsIdx = lead + n;
             moneyCols.push(monthsIdx + 1, monthsIdx + 2, monthsIdx + 3);
+            // SISDEL (2026-12-22, "al final de ese reporte una tabla con el resumen de la cantidad de vecinos que deben de cada mes ...
+            // cuando menos los meses del ultimo año"): los ultimos 12 meses uno por uno y lo anterior por año (moraMonthSummary)
+            const sum = SisdelReportesOikos.moraMonthSummary(map, list, { today });
+            const top = sum.rows.filter(function (r) { return r.kind === 'month'; }).reduce(function (best, r) { return !best || r.owing > best.owing ? r : best; }, null);
+            const pctText = function (r) { return r.withFee ? r.pct + ' %' : '—'; };
+            const summaryTable = {
+                title: 'Resumen: vecinos que deben por mes',
+                note: 'Los últimos 12 meses' + (period ? ' del período' : '') + ', uno por uno, y lo anterior por año. Con cuota: los vecinos a los que se les cobró ese mes'
+                    + (moraListFase || moraListSearch ? ' (con los filtros del listado)' : '') + '; deben: los del listado que todavía deben algo vencido de ese mes. Un vecino que debe varios meses cuenta en cada mes; el total cuenta a cada vecino una vez.'
+                    + (top && top.owing ? ' El mes con más vecinos que deben: ' + top.label + ' (' + top.owing + ').' : ''),
+                headers: ['Mes', 'Vecinos con cuota', 'Vecinos que deben', '% que debe', 'Cuotas adeudadas'],
+                rows: sum.rows.map(function (r) { return [esc(r.label), String(r.withFee), String(r.owing), pctText(r), r.late > 0 ? formatMoney(r.late) : '—']; }),
+                numericCols: [1, 2, 3, 4],
+                totals: ['TOTAL', '', sum.totals.owing + (sum.totals.owing === 1 ? ' vecino' : ' vecinos'), '', formatMoney(sum.totals.late)]
+            };
             return {
+                extraTables: count ? [summaryTable] : [],
                 title: 'Listado de vecinos con morosidad',
                 summary: count + ' de ' + list.residents + ' vecinos con morosidad (' + pct + ' %) · al ' + today + ' · ' + (period ? '' : 'todo lo que deben · ') + moraListOrderText() + filterText,
                 hideSummary: true,

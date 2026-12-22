@@ -2443,6 +2443,45 @@ async function run() {
         })()`);
         await oikos(`(() => { navigate('reports'); selectReport('mora-list'); })()`);
         await sleep(700);
+        // Al final, cuantos vecinos deben cada mes (pedido del usuario el 2026-12-22): Ana debe 5 meses (uno de hace 14), Beto los 2 ultimos
+        {
+            const sm = await oikos(`(() => {
+                const pk = (back) => { const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - back); return localDayKey(d).slice(0, 7); };
+                const d = currentReportData;
+                const t = (d.extraTables || [])[0];
+                if (!t) return { none: true };
+                const rows = t.rows.map((r) => r.map(stripCellHtml));
+                const row = (back) => rows.find((r) => r[0] === SisdelReportesOikos.periodLabel(pk(back)));
+                const box = document.getElementById('rep-extra');
+                const Orig = window.jspdf.jsPDF; const texts = [];
+                window.jspdf.jsPDF = function () {
+                    const doc = new (Function.prototype.bind.apply(Orig, [null].concat(Array.from(arguments))))();
+                    const tx = doc.text.bind(doc);
+                    doc.text = function (x) { texts.push(Array.isArray(x) ? x.join(' ') : String(x)); return tx.apply(doc, arguments); };
+                    doc.save = function () { return doc; };
+                    return doc;
+                };
+                let err = '';
+                try { downloadCurrentReportPDF(); } catch (e) { err = String(e && e.message || e); }
+                window.jspdf.jsPDF = Orig;
+                const realOpen = window.open; let html = '';
+                window.open = () => ({ document: { open() {}, write(h) { html += h; }, close() {} }, focus() {}, print() {}, close() {} });
+                try { printCurrentReport(); } catch (e) { err = err || String(e && e.message || e); }
+                window.open = realOpen;
+                const x = currentReportModel(true);
+                return { title: t.title, headers: t.headers, months: rows.filter((r) => /^[A-Z][a-z]{2} \\d{4}$/.test(r[0])).length, last: rows[rows.length - 1][0], thisMonth: SisdelReportesOikos.periodLabel(pk(0)),
+                    b5: row(5), b3: row(3), b2: row(2), total: t.totals.map(stripCellHtml), older: rows[0][0],
+                    screen: !box.classList.contains('hidden') && !!box.querySelector('table') && /Resumen: vecinos que deben por mes/.test(box.textContent) && box.querySelectorAll('tbody tr').length === rows.length,
+                    pdf: texts.includes('Resumen: vecinos que deben por mes'), print: /Resumen: vecinos que deben por mes/.test(html), err,
+                    excel: x.tables.length === 2 && x.tables[1].title === 'Resumen: vecinos que deben por mes' && typeof x.tables[1].rows[0][2] === 'number' };
+            })()`);
+            equal('al final del listado: la tabla de cuantos vecinos deben cada mes, con sus columnas', [sm.title, sm.headers], ['Resumen: vecinos que deben por mes', ['Mes', 'Vecinos con cuota', 'Vecinos que deben', '% que debe', 'Cuotas adeudadas']]);
+            equal('los 12 meses mas recientes, uno por uno, hasta este mes; lo de hace 14 meses va antes, por año', [sm.months, sm.last === sm.thisMonth, /^(Año \d{4}|[A-Z][a-z]{2}( a [A-Z][a-z]{2})? \d{4})$/.test(sm.older)], [12, true, true]);
+            equal('cada mes: con cuota, cuantos deben, el % y lo que deben (Ana el de hace 5; Ana y Beto los de hace 3 y 2)', [sm.b5, sm.b3, sm.b2].map((r) => r && r.slice(1)),
+                [['3', '1', '33.3 %', 'Q300.00'], ['3', '2', '66.7 %', 'Q600.00'], ['3', '2', '66.7 %', 'Q600.00']]);
+            equal('el total cuenta a cada vecino una vez', [sm.total[2], sm.total[4]], ['2 vecinos', 'Q2,100.00']);
+            record('en pantalla, en la impresion, en el PDF y en el Excel (otra hoja, con numeros)', sm.screen && sm.print && sm.pdf && sm.excel && !sm.err, JSON.stringify({ screen: sm.screen, print: sm.print, pdf: sm.pdf, excel: sm.excel, err: sm.err }));
+        }
         const MLJS = `(() => {
             const d = currentReportData;
             const txt = (c) => stripCellHtml(c);

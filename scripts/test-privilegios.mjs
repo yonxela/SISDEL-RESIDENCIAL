@@ -848,7 +848,7 @@ yes('admin.html carga la pantalla de privilegios', /privilegios-ui\.js/.test(rea
     yes('el ingreso dice a que meses llega el saldo a favor que deja el pago (o el que ya tiene), dentro de la caja del saldo', /id="inc-bal-cover"/.test(oikos) && oikos.indexOf('id="inc-bal-cover"') > oikos.indexOf('id="inc-balance-box"') && oikos.indexOf('id="inc-bal-cover"') < oikos.indexOf('id="inc-tabs"') && /creditLeft = left > 0\.004 \? left : 0;/.test(oikos) && /creditCoverText\(creditCoverageOf\(r, creditLeft\)\)/.test(oikos));
     yes('el pago que deja saldo a favor lo anota (creditAfter, creditNote) y el comprobante, sus opciones y el detalle del movimiento lo dicen', /if \(creditInfo\) \{ tx\.creditAfter = creditInfo\.after; if \(creditInfo\.note\) tx\.creditNote = creditInfo\.note; \}/.test(oikos) && /doc\.text\('Saldo a favor después de este pago:'/.test(oikos) && /deja un saldo a favor de ' \+ formatMoney\(tx\.creditAfter\)/.test(oikos) && /Dejó un saldo a favor de \$\{esc\(formatMoney\(tx\.creditAfter\)\)\}/.test(oikos));
     yes('la lista de Residentes dice hasta que mes cubre un saldo a favor y el estado de cuenta (pantalla, PDF, impresion, Excel y WhatsApp) a que meses llega', /a favor · \$\{esc\(creditCov\.until\)\}/.test(oikos) && /id="ec-credit-cover"/.test(oikos) && (oikos.match(/ecCreditCover\(r\)/g) || []).length >= 4 && /label: 'Aplicación del saldo a favor'/.test(oikos) && /\$\{creditHtml\}/.test(oikos) && !/if \(d\.credit > 0\) kpis\.push/.test(oikos));
-    yes('OIKOS carga la version nueva de sisdel-reportes.js (con creditCoverage, cashMonths, la Tabla general en una linea por vecino y las graficas del tablero)', /sisdel-reportes\.js\?v=20261222a/.test(oikos));
+    yes('OIKOS carga la version nueva de sisdel-reportes.js (con creditCoverage, cashMonths, la Tabla general en una linea por vecino y las graficas del tablero)', /sisdel-reportes\.js\?v=20261222b/.test(oikos));
     // Las tres graficas del tablero (pedido del usuario, 2026-11-18): Ingresos, Gastos y Saldo del mes de 3 meses, con flechas
     // Plazo de pago de 35 dias (pedido del dueno el 2026-11-19, para todos los condominios): la cuota de un mes se paga durante
     // ese mes y hasta el dia 5 del siguiente; hasta entonces no es mora ni sale en los morosos, y en la Tabla general va en blanco
@@ -1032,7 +1032,7 @@ yes('admin.html carga la pantalla de privilegios', /privilegios-ui\.js/.test(rea
     yes('la ventana del reporte financiero trae grafica, Imprimir, PDF, Excel y WhatsApp', ['toggleSummaryChart()', 'printReport()', 'downloadReportPDF()', 'exportReportExcel()', 'shareReportWhatsApp()'].every((f) => oikos.includes(`onclick="${f}"`)));
     // Totales por hoja del PDF de los reportes (pedido del usuario el 2026-12-13 con el Estado de cuenta general de Delco II)
     const repPdf = oikos.slice(oikos.indexOf('function downloadCurrentReportPDF()'), oikos.indexOf('// SISDEL: opciones comunes de los calculos de finanzas/sisdel-reportes.js'));
-    yes('el PDF de los reportes ya no repite el total en cada hoja: cada hoja lleva el suyo y la ultima el total del reporte', !/\bfoot,/.test(repPdf) && !/showFoot/.test(repPdf) && /SisdelReportesOikos\.pageTotals\(d, rowPage, modes\)/.test(repPdf) && /'Total de esta hoja'/.test(repPdf) && /grand\[0\] = 'TOTAL DEL REPORTE'/.test(repPdf) && /margin: d\.totals \? \{ bottom: 14 \+ 2 \* totalRowH \+ 2 \}/.test(repPdf));
+    yes('el PDF de los reportes ya no repite el total en cada hoja: cada hoja lleva el suyo y la ultima el total del reporte (las tablas de resumen del final si llevan su pie)', !/\bfoot,/.test(repPdf.slice(0, repPdf.indexOf('(d.extraTables || []).forEach'))) && !/showFoot/.test(repPdf.slice(0, repPdf.indexOf('(d.extraTables || []).forEach'))) && repPdf.includes('(d.extraTables || []).forEach') && /SisdelReportesOikos\.pageTotals\(d, rowPage, modes\)/.test(repPdf) && /'Total de esta hoja'/.test(repPdf) && /grand\[0\] = 'TOTAL DEL REPORTE'/.test(repPdf) && /margin: d\.totals \? \{ bottom: 14 \+ 2 \* totalRowH \+ 2 \}/.test(repPdf));
     yes('la impresion de los reportes lleva el total una sola vez, al final (el tfoot no se repite en cada hoja)', /tfoot\{display:table-row-group\}/.test(oikos.slice(oikos.indexOf('function printCurrentReport()'), oikos.indexOf('function downloadCurrentReportPDF()'))));
     yes('el Estado de cuenta general sin saldo inicial en un condominio con settings.statementOpeningBalance = false (Delco II)', /const withOpening = \(Store\.get\('settings'\) \|\| \{\}\)\.statementOpeningBalance !== false;/.test(oikos) && /if \(from && withOpening\) \{/.test(oikos) && /withOpening \? 'Saldo' : 'Saldo del período'/.test(oikos));
     // Listado de vecinos con morosidad (pedido del usuario el 2026-11-20)
@@ -2063,6 +2063,29 @@ console.log('\nReporte gerencial: correccion de saldos');
         && /'reportes_presupuesto', 'reportes_correcciones'\];/.test(blo) && /'anulados', 'correcciones'\];/.test(blo));
     yes('el panel Reportes del administrador lo ofrece (y finanzas.html lo abre por la direccion)', /\{ id: 'correcciones', key: 'finanzas\.reportes_correcciones'/.test(read('reportes-ui.js'))
         && /\|anulados\|correcciones\|resumen\)\$\//.test(read('finanzas.html')));
+}
+
+// Listado de vecinos con morosidad: al final, cuantos vecinos deben cada mes (pedido del usuario el 2026-12-22), en pantalla, la
+// impresion, el PDF, el Excel y WhatsApp; y el PDF ya no encima los totales de las columnas angostas
+console.log('\nListado de vecinos con morosidad: resumen por mes y totales del PDF');
+{
+    const oik = read('finanzas/index.html');
+    const build = oik.slice(oik.indexOf('function buildMoraListReport()'), oik.indexOf('function paintMoraListSend()'));
+    yes('el listado arma la tabla de resumen (los ultimos 12 meses y lo anterior por año) con sus columnas, y solo si hay vecinos',
+        /SisdelReportesOikos\.moraMonthSummary\(map, list, \{ today \}\)/.test(build) && /headers: \['Mes', 'Vecinos con cuota', 'Vecinos que deben', '% que debe', 'Cuotas adeudadas'\]/.test(build)
+        && /extraTables: count \? \[summaryTable\] : \[\],/.test(build) && /title: 'Resumen: vecinos que deben por mes'/.test(build));
+    yes('en pantalla va debajo de la tabla (paintReportExtras, con el titulo y la nota escapados)', /<div id="rep-extra" class="hidden space-y-6"><\/div>/.test(oik)
+        && oik.indexOf('id="rep-table-wrap"') < oik.indexOf('id="rep-extra"') && /function paintReportExtras\(d\)/.test(oik) && /paintReportExtras\(currentReportData\);/.test(oik) && /esc\(t\.title\)/.test(oik));
+    const print = oik.slice(oik.indexOf('function printCurrentReport()'), oik.indexOf('function downloadCurrentReportPDF()'));
+    const pdf = oik.slice(oik.indexOf('function downloadCurrentReportPDF()'), oik.indexOf('function sisdelReportOptions('));
+    yes('la impresion y el PDF la llevan al final, con su titulo, nota y total', /const extraHtml = \(d\.extraTables \|\| \[\]\)\.map/.test(print) && /\$\{extraHtml\}/.test(print)
+        && /\(d\.extraTables \|\| \[\]\)\.forEach\(\(t\) => \{/.test(pdf) && /foot: t\.totals \? \[t\.totals\.map\(pdfText\)\] : undefined,/.test(pdf));
+    yes('el PDF: cada total cabe en su lugar (usa las columnas vacias de al lado, junta la etiqueta con el texto que sigue y achica la letra si hace falta)',
+        /text = text \+ ' · ' \+ texts\[j\];/.test(pdf) && /doc\.setFontSize\(Math\.max\(3\.2, Math\.floor\(pdfBodySize \* room \/ w \* 10\) \/ 10\)\);/.test(pdf) && /if \(right\) \{ for \(let j = i - 1; j >= 0 && !used\[j\]/.test(pdf));
+    yes('el total de cada hoja escribe como el total del reporte: un monto con su moneda y una cuenta (los meses) sin ella; el pie del resumen a la derecha',
+        /cells\[i\] = \/\^\[\^\\d\\s\.,\]\/\.test\(grandText\) \? formatMoney\(pt\.values\[i\]\) : String\(Math\.round\(pt\.values\[i\] \* 100\) \/ 100\);/.test(pdf)
+        && /if \(data\.section !== 'body' && data\.column\.index > 0 && num\.has\(data\.column\.index\)\) data\.cell\.styles\.halign = 'right';/.test(pdf));
+    yes('al Excel y a WhatsApp van como otra tabla (exportModel)', /\(fullReport\.extraTables \|\| \[\]\)\.map\(\(t\) => \{/.test(read('finanzas/sisdel-reportes.js')));
 }
 
 // Finanzas > Reportes en acordeon por categoria ("ordena los reportes segun su categoria en forma de concertina")

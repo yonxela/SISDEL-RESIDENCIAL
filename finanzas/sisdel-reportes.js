@@ -319,14 +319,19 @@
             let lateTotal = 0;
             let pendingTotal = 0;
             let since = null;
+            // Mes por mes, lo vencido y lo cargado (centavos): el resumen del Listado de vecinos con morosidad (moraMonthSummary)
+            const lateBy = new Map();
+            const chargedBy = new Map();
             periods.forEach((p, period) => {
                 // Cuotas de meses que aun no llegan: no se muestran, pero lo que deben va con lo por vencer
                 if (period > curMonth) { pendingTotal += p.owed; return; }
                 firstYear = Math.min(firstYear, Number(period.slice(0, 4)));
+                if (p.charged > 0) chargedBy.set(period, p.charged);
                 const status = statusOf(period, p.owed);
                 if (status === 'owed') {
                     lateMonths++;
                     lateTotal += p.owed;
+                    lateBy.set(period, p.owed);
                     if (!since || period < since) since = period;
                 } else if (status === 'pending') pendingTotal += p.owed;
             });
@@ -338,7 +343,7 @@
             const moraBy = new Map();
             if (moraRaw && typeof moraRaw.forEach === 'function') moraRaw.forEach((v, k) => { if (validMonth(String(k)) && cents(v) > 0) moraBy.set(String(k), cents(v)); });
             moraBy.forEach((v, k) => { if (k <= curMonth) firstYear = Math.min(firstYear, Number(k.slice(0, 4))); });
-            return { resident: r, index, periods, lateMonths, lateTotal, pendingTotal, since, cov, advance, moraBy };
+            return { resident: r, index, periods, lateMonths, lateTotal, pendingTotal, since, cov, advance, moraBy, lateBy, chargedBy };
         });
 
         // Columnas: los anos anteriores (los mas viejos juntos) y los meses del ano en curso hasta hoy
@@ -431,13 +436,17 @@
             const fallback = fromCents(x.lateTotal + x.pendingTotal);
             const total = typeof options.totalOf === 'function' ? Number(options.totalOf(x.resident)) : fallback;
             const mora = typeof options.moraOf === 'function' ? Number(options.moraOf(x.resident)) : 0;
-            return {
+            const out = {
                 resident: x.resident, cells, lateMonths: x.lateMonths, lateTotal: fromCents(x.lateTotal),
                 pendingTotal: fromCents(x.pendingTotal), since: x.since, sinceLabel: x.since ? periodLabel(x.since) : '', index: x.index,
                 credit: x.cov && x.cov.credit > 0 ? fromCents(cents(x.cov.credit)) : 0, paidUntil: (x.cov && x.cov.until) || '',
                 mora: Number.isFinite(mora) && mora > 0 ? fromCents(cents(mora)) : 0,
                 totalOwed: Number.isFinite(total) && total > 0 ? fromCents(cents(total)) : 0
             };
+            // Lo vencido y lo cargado de cada mes (centavos), sin que salga en las copias ni en las comparaciones de la fila
+            Object.defineProperty(out, 'lateBy', { value: x.lateBy, enumerable: false });
+            Object.defineProperty(out, 'chargedBy', { value: x.chargedBy, enumerable: false });
+            return out;
         });
         // De mayor a menor lo que debe en total; a igual, mas meses en mora y mas vencido; despues, en su orden
         const natural = (a, b) => String(a || '').localeCompare(String(b || ''), 'es', { sensitivity: 'base', numeric: true });
@@ -525,6 +534,72 @@
             total: fromCents(sumOf((x) => lateOf(x) + moraOf(x)))
         };
         return { columns, rows, totals, hasMora: totals.mora > 0, residents: all.length, from, to };
+    }
+
+    // ── Resumen del Listado de vecinos con morosidad: cuantos vecinos deben cada mes (pedido del usuario el 2026-12-22: "al final
+    // de ese reporte mostrar una tabla con resumen de cantidad de vecinos que deben de cada mes, enero 2026 deben 40 vecinos,
+    // febrero 2026 deben 20, etc., cuando menos meses del ultimo año") ──
+    // De la lista ya filtrada (moraList) y su mapa de pagos: los ULTIMOS 12 MESES uno por uno (hasta este mes o hasta el "hasta"
+    // del periodo, sin pasar de este mes) y lo anterior por año (un año a medias dice sus meses: "Ene a Feb 2026"); sin periodo,
+    // los años de hace mas de 6 juntos ("Antes de 2020" en 2026), como las columnas del listado. Por fila: cuantos vecinos tenian cuota o
+    // cargo ese mes (de los del mapa: la fase y la busqueda cuentan), cuantos del listado DEBEN algo vencido de ese mes, el % y lo
+    // que deben de esas cuotas. Un vecino que debe varios meses cuenta en cada mes; el total cuenta a cada vecino una vez. Los
+    // años sin cuotas ni deudas no salen; los 12 meses siempre (en cero si nadie debe).
+    // opts: { today: 'AAAA-MM-DD', months: 12, maxYears: 6 }. Devuelve { rows: [{ key, kind: 'month' | 'year' | 'span', label,
+    //   from, to, withFee, owing, pct, late }], totals: { owing, late, rows }, firstMonth, lastMonth }
+    function moraMonthSummary(map, list, opts) {
+        const options = opts || {};
+        const today = validDay(options.today) ? options.today : new Date().toISOString().slice(0, 10);
+        const curMonth = monthOf(today);
+        const curYear = Number(curMonth.slice(0, 4));
+        const span = Math.max(1, Math.floor(Number(options.months) || 12));
+        const maxYears = Math.max(1, Math.floor(Number(options.maxYears) || 6));
+        const from = list && validMonth(String(list.from || '')) ? String(list.from) : '';
+        let last = list && validMonth(String(list.to || '')) ? String(list.to) : curMonth;
+        if (last > curMonth) last = curMonth;
+        let first = addMonths(last, -(span - 1));
+        if (from && first < from) first = from;
+        const listed = ((list && list.rows) || []).map((x) => x.row).filter(Boolean);
+        const everyone = (map && map.rows) || [];
+        const sumIn = (m, a, b) => { let t = 0; if (m) m.forEach((v, k) => { if (k >= a && k <= b) t += v; }); return t; };
+        const bucket = (key, kind, label, a, b) => {
+            let withFee = 0, owing = 0, late = 0;
+            everyone.forEach((x) => { if (sumIn(x.chargedBy, a, b) > 0) withFee++; });
+            listed.forEach((x) => { const v = sumIn(x.lateBy, a, b); if (v > 0) { owing++; late += v; } });
+            return { key, kind, label, from: a, to: b, withFee, owing, pct: withFee ? Math.round(owing * 1000 / withFee) / 10 : 0, late: fromCents(late) };
+        };
+        const rows = [];
+        // Lo anterior a los 12 meses: desde el primer mes con algo (o el "desde" del periodo), por año
+        let oldest = first;
+        const seen = (m) => { if (m) m.forEach((v, k) => { if (k < oldest && v > 0) oldest = k; }); };
+        everyone.forEach((x) => seen(x.chargedBy));
+        listed.forEach((x) => seen(x.lateBy));
+        if (from && oldest < from) oldest = from;
+        if (oldest < first) {
+            const lumpUntil = from ? 0 : curYear - 1 - maxYears;   // sin periodo: como las columnas del listado (6 años sueltos; lo anterior, junto)
+            const startYear = Number(oldest.slice(0, 4));
+            const endYear = Number(addMonths(first, -1).slice(0, 4));
+            if (lumpUntil && startYear <= lumpUntil) {
+                const b = `${Math.min(lumpUntil, endYear)}-12` < addMonths(first, -1) ? `${Math.min(lumpUntil, endYear)}-12` : addMonths(first, -1);
+                rows.push(bucket('older', 'span', `Antes de ${lumpUntil + 1}`, oldest, b));
+            }
+            for (let y = Math.max(startYear, lumpUntil ? lumpUntil + 1 : startYear); y <= endYear; y++) {
+                const a = `${y}-01` < oldest ? oldest : `${y}-01`;
+                const b = `${y}-12` < first ? `${y}-12` : addMonths(first, -1);
+                const whole = a.slice(5) === '01' && b.slice(5) === '12';
+                const label = whole ? `Año ${y}` : (a === b ? periodLabel(a) : `${MONTHS_SHORT[Number(a.slice(5)) - 1]} a ${MONTHS_SHORT[Number(b.slice(5)) - 1]} ${y}`);
+                rows.push(bucket(String(y), 'year', label, a, b));
+            }
+        }
+        const older = rows.filter((r) => r.withFee > 0 || r.owing > 0);
+        const months = [];
+        for (let key = first; key <= last; key = nextMonth(key)) months.push(bucket(key, 'month', periodLabel(key), key, key));
+        const all = older.concat(months);
+        // El total: cada vecino una vez (el que debe algo vencido de lo que cubre el resumen) y lo que deben de esas cuotas
+        const a = all.length ? all[0].from : first;
+        let owing = 0, late = 0;
+        listed.forEach((x) => { const v = sumIn(x.lateBy, a, last); if (v > 0) { owing++; late += v; } });
+        return { rows: all, totals: { owing, late: fromCents(late), rows: all.length }, firstMonth: first, lastMonth: last };
     }
 
     // ── Tablero de OIKOS: cobranza del mes, morosidad por antiguedad y gastos por categoria (pedido del usuario, 2026-12-14) ──
@@ -1248,7 +1323,20 @@
             condoName: options.condoName || '',
             at,
             kpis,
-            tables: [{ title: '', headers: (report.headers || []).map(plain), rows, numeric: [] }],
+            // SISDEL (2026-12-22): las tablas de resumen al final del reporte (extraTables; p. ej. cuantos vecinos deben cada mes):
+            // en el Excel, una hoja cada una (montos como numeros); en WhatsApp, despues de la tabla, con su fila de total
+            tables: [{ title: '', headers: (report.headers || []).map(plain), rows, numeric: [] }].concat((fullReport.extraTables || []).map((t) => {
+                const num = new Set(t.numericCols || []);
+                const conv = (value, i, strong) => {
+                    const text = plain(value);
+                    let out = text;
+                    if (options.excel && num.has(i)) { const n = moneyValue(text); if (n !== null) out = n; }
+                    return strong && options.excel ? { v: out, s: 1 } : out;
+                };
+                const body = (t.rows || []).map((r) => r.map((v, i) => conv(v, i)));
+                if (t.totals) body.push(t.totals.map((v, i) => conv(v, i, true)));
+                return { title: plain(t.title), headers: (t.headers || []).map(plain), rows: body, numeric: [] };
+            })),
             fileName: slug([report.title, options.condoName, day].filter(Boolean).join(' ')) || 'reporte'
         };
     }
@@ -1660,5 +1748,5 @@
         };
     }
 
-    return { MAX_MONTHS, NO_FASE, balanceCorrections, CORRECTION_KINDS, monthBalance, cashMonths, periodSummary, paymentMap, moraList, ownersList, advancedList, marbetesList, visitsReport, VISIT_STATUS, dayLabel, hourLabel, localStamp, stampLabel, stayLabel, periodLabel, accountDebt, pendingRows, withDueDates, monthCollection, debtAging, expenseCategories, AGING_GROUPS, pendingByYear, plain, moneyValue, pageTotalModes, pageTotals, slug, exportModel, addMonths, monthLong, creditCoverage, isOpeningCredit, isLoaded, paymentHistory, HISTORY_KINDS, receiptControl, receiptNumber, annulledList, daysLabel };
+    return { MAX_MONTHS, NO_FASE, moraMonthSummary, balanceCorrections, CORRECTION_KINDS, monthBalance, cashMonths, periodSummary, paymentMap, moraList, ownersList, advancedList, marbetesList, visitsReport, VISIT_STATUS, dayLabel, hourLabel, localStamp, stampLabel, stayLabel, periodLabel, accountDebt, pendingRows, withDueDates, monthCollection, debtAging, expenseCategories, AGING_GROUPS, pendingByYear, plain, moneyValue, pageTotalModes, pageTotals, slug, exportModel, addMonths, monthLong, creditCoverage, isOpeningCredit, isLoaded, paymentHistory, HISTORY_KINDS, receiptControl, receiptNumber, annulledList, daysLabel };
 });

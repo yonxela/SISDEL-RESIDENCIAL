@@ -555,10 +555,14 @@ console.log('\nListado de vecinos con morosidad: resumen de vecinos que deben po
     const pick = (label) => sum.rows.find((r) => r.label === label);
     equal('los 12 meses hasta este mes (dic 2025 a nov 2026) y antes, lo que queda de 2025 con sus meses', sum.rows.map((r) => r.label),
         ['Jun a Nov 2025', 'Dic 2025', 'Ene 2026', 'Feb 2026', 'Mar 2026', 'Abr 2026', 'May 2026', 'Jun 2026', 'Jul 2026', 'Ago 2026', 'Sep 2026', 'Oct 2026', 'Nov 2026']);
-    equal('cada mes: vecinos con cuota, vecinos que deben, el % y lo que deben (noviembre sigue en su plazo: nadie lo debe todavia)',
-        ['Jun a Nov 2025', 'Dic 2025', 'Ene 2026', 'Sep 2026', 'Oct 2026', 'Nov 2026'].map((l) => { const r = pick(l); return [r.withFee, r.owing, r.pct, r.late]; }),
-        [[1, 1, 100, 500], [0, 0, 0, 0], [3, 1, 33.3, 300], [3, 2, 66.7, 600], [3, 2, 66.7, 600], [2, 0, 0, 0]]);
-    equal('el total cuenta a cada vecino una vez (el de solo mora no debe ningun mes) y suma lo que deben', sum.totals, { owing: 2, late: 4100, rows: 13 });
+    equal('cada mes: cuantos deben, cuantos no, el % DE TODOS LOS VECINOS (4, el mismo en cada fila) y lo que deben (noviembre sigue en su plazo)',
+        ['Jun a Nov 2025', 'Dic 2025', 'Ene 2026', 'Sep 2026', 'Oct 2026', 'Nov 2026'].map((l) => { const r = pick(l); return [r.owing, r.notOwing, r.pct, r.late]; }),
+        [[1, 3, 25, 500], [0, 4, 0, 0], [1, 3, 25, 300], [2, 2, 50, 600], [2, 2, 50, 600], [0, 4, 0, 0]]);
+    yes('el % no depende de cuantos tenian cuota cargada ese mes: a mas vecinos que deben, mas % (La Perla: octubre 221 decia 69.3 % y noviembre 296, 68.8 %)',
+        sum.base === 4 && sum.rows.every((r) => r.pct === Math.round(r.owing * 1000 / 4) / 10));
+    equal('el total cuenta a cada vecino una vez (el de solo mora no debe ningun mes) y suma lo que deben', sum.totals, { owing: 2, late: 4100, rows: 13, pct: 50 });
+    const due = R.moraMonthSummary(mlMap, ml, { today: '2026-11-20', lastDue: '2026-10' });
+    equal('con lastDue (el ultimo mes ya vencido) el mes que sigue en su plazo no sale: de noviembre de 2025 a octubre de 2026', [due.rows.filter((r) => r.kind === 'month').map((r) => r.label)[0], due.lastMonth, due.rows.filter((r) => r.kind === 'month').length], ['Nov 2025', '2026-10', 12]);
     const only3 = R.moraMonthSummary(mlMap, R.moraList(mlMap, { minMonths: 3 }), { today: '2026-11-20' });
     equal('cuenta solo a los vecinos del listado (con 3 meses o mas, solo A002), pero los que tienen cuota son todos', [only3.rows.find((r) => r.label === 'Sep 2026').owing, only3.rows.find((r) => r.label === 'Sep 2026').withFee, only3.totals.owing], [1, 3, 1]);
     const later = R.moraMonthSummary(mlMap, ml, { today: '2027-02-10' });
@@ -571,7 +575,7 @@ console.log('\nListado de vecinos con morosidad: resumen de vecinos que deben po
     oldMap.rows.forEach((x) => { x.late = x.lateTotal; x.owed = { mora: 0, pending: x.lateTotal, total: x.lateTotal }; });
     const old = R.moraMonthSummary(oldMap, R.moraList(oldMap), { today: '2026-11-20' });
     equal('lo de hace mas de 6 años va junto ("Antes de 2020") y los años sin cuotas ni deudas no salen', old.rows.filter((r) => r.kind !== 'month').map((r) => [r.label, r.owing]), [['Antes de 2020', 1], ['Año 2021', 1]]);
-    equal('sin vecinos ni mapa no se cae', R.moraMonthSummary({ rows: [] }, { rows: [] }, { today: '2026-11-20' }).totals, { owing: 0, late: 0, rows: 12 });
+    equal('sin vecinos ni mapa no se cae', R.moraMonthSummary({ rows: [] }, { rows: [] }, { today: '2026-11-20' }).totals, { owing: 0, late: 0, rows: 12, pct: 0 });
     // Al Excel (otra hoja, montos como numeros y su total) y a WhatsApp (despues de la tabla)
     const rep = { title: 'Listado', headers: ['Lote', 'Total'], rows: [['A1', 'Q100.00']], numericCols: [1], totals: ['TOTAL', 'Q100.00'],
         extraTables: [{ title: 'Resumen: vecinos que deben por mes', headers: ['Mes', 'Vecinos con cuota', 'Vecinos que deben', '% que debe', 'Cuotas adeudadas'], rows: [['Ene 2026', '3', '1', '33.3 %', 'Q300.00']], numericCols: [1, 2, 3, 4], totals: ['TOTAL', '', '1 vecino', '', 'Q300.00'] }] };

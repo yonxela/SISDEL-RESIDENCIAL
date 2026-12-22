@@ -539,14 +539,19 @@
     // ── Resumen del Listado de vecinos con morosidad: cuantos vecinos deben cada mes (pedido del usuario el 2026-12-22: "al final
     // de ese reporte mostrar una tabla con resumen de cantidad de vecinos que deben de cada mes, enero 2026 deben 40 vecinos,
     // febrero 2026 deben 20, etc., cuando menos meses del ultimo año") ──
-    // De la lista ya filtrada (moraList) y su mapa de pagos: los ULTIMOS 12 MESES uno por uno (hasta este mes o hasta el "hasta"
-    // del periodo, sin pasar de este mes) y lo anterior por año (un año a medias dice sus meses: "Ene a Feb 2026"); sin periodo,
-    // los años de hace mas de 6 juntos ("Antes de 2020" en 2026), como las columnas del listado. Por fila: cuantos vecinos tenian cuota o
-    // cargo ese mes (de los del mapa: la fase y la busqueda cuentan), cuantos del listado DEBEN algo vencido de ese mes, el % y lo
-    // que deben de esas cuotas. Un vecino que debe varios meses cuenta en cada mes; el total cuenta a cada vecino una vez. Los
-    // años sin cuotas ni deudas no salen; los 12 meses siempre (en cero si nadie debe).
-    // opts: { today: 'AAAA-MM-DD', months: 12, maxYears: 6 }. Devuelve { rows: [{ key, kind: 'month' | 'year' | 'span', label,
-    //   from, to, withFee, owing, pct, late }], totals: { owing, late, rows }, firstMonth, lastMonth }
+    // De la lista ya filtrada (moraList) y su mapa de pagos: los ULTIMOS 12 MESES YA VENCIDOS uno por uno (hasta opts.lastDue, el
+    // ultimo mes cuyo plazo ya paso, o hasta el "hasta" del periodo) y lo anterior por año (un año a medias dice sus meses: "Ene a
+    // Feb 2026"); sin periodo, los años de hace mas de 6 juntos ("Antes de 2020" en 2026), como las columnas del listado. Por fila:
+    // cuantos vecinos del listado DEBEN algo vencido de ese mes, cuantos no, el % y lo que deben de esas cuotas.
+    // EL % ES DE TODOS LOS VECINOS DEL LISTADO (`base`: los del mapa, con la fase y la busqueda), el mismo numero en todas las filas
+    // (corregido el mismo dia, pedido del usuario: "octubre dice 69.3 % y noviembre, con muchos mas, 68 %"). Antes se dividia entre
+    // los vecinos con cuota CARGADA ese mes, y en un condominio cargado desde una cartera (La Perla) solo tienen cuota cargada los
+    // meses que se debian: enero tenia 98 "con cuota" de 717 y el % no se podia comparar de un mes a otro.
+    // Un vecino que debe varios meses cuenta en cada mes; el total cuenta a cada vecino una vez. Los años sin cuotas ni deudas no
+    // salen; los 12 meses siempre (en cero si nadie debe).
+    // opts: { today: 'AAAA-MM-DD', lastDue: 'AAAA-MM' (sin el, este mes), months: 12, maxYears: 6 }. Devuelve { rows: [{ key,
+    //   kind: 'month' | 'year' | 'span', label, from, to, owing, notOwing, pct, late, withFee }], totals: { owing, late, rows, pct },
+    //   base, firstMonth, lastMonth }
     function moraMonthSummary(map, list, opts) {
         const options = opts || {};
         const today = validDay(options.today) ? options.today : new Date().toISOString().slice(0, 10);
@@ -557,16 +562,19 @@
         const from = list && validMonth(String(list.from || '')) ? String(list.from) : '';
         let last = list && validMonth(String(list.to || '')) ? String(list.to) : curMonth;
         if (last > curMonth) last = curMonth;
+        if (validMonth(String(options.lastDue || '')) && last > options.lastDue) last = String(options.lastDue);
         let first = addMonths(last, -(span - 1));
         if (from && first < from) first = from;
         const listed = ((list && list.rows) || []).map((x) => x.row).filter(Boolean);
         const everyone = (map && map.rows) || [];
+        const base = Number.isFinite(Number(list && list.residents)) && Number(list.residents) > 0 ? Number(list.residents) : everyone.length;
+        const pctOf = (n) => (base ? Math.round(n * 1000 / base) / 10 : 0);
         const sumIn = (m, a, b) => { let t = 0; if (m) m.forEach((v, k) => { if (k >= a && k <= b) t += v; }); return t; };
         const bucket = (key, kind, label, a, b) => {
             let withFee = 0, owing = 0, late = 0;
             everyone.forEach((x) => { if (sumIn(x.chargedBy, a, b) > 0) withFee++; });
             listed.forEach((x) => { const v = sumIn(x.lateBy, a, b); if (v > 0) { owing++; late += v; } });
-            return { key, kind, label, from: a, to: b, withFee, owing, pct: withFee ? Math.round(owing * 1000 / withFee) / 10 : 0, late: fromCents(late) };
+            return { key, kind, label, from: a, to: b, withFee, owing, notOwing: Math.max(0, base - owing), pct: pctOf(owing), late: fromCents(late) };
         };
         const rows = [];
         // Lo anterior a los 12 meses: desde el primer mes con algo (o el "desde" del periodo), por año
@@ -599,7 +607,7 @@
         const a = all.length ? all[0].from : first;
         let owing = 0, late = 0;
         listed.forEach((x) => { const v = sumIn(x.lateBy, a, last); if (v > 0) { owing++; late += v; } });
-        return { rows: all, totals: { owing, late: fromCents(late), rows: all.length }, firstMonth: first, lastMonth: last };
+        return { rows: all, totals: { owing, late: fromCents(late), rows: all.length, pct: pctOf(owing) }, base, firstMonth: first, lastMonth: last };
     }
 
     // ── Tablero de OIKOS: cobranza del mes, morosidad por antiguedad y gastos por categoria (pedido del usuario, 2026-12-14) ──

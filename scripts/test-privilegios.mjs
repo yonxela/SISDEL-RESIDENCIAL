@@ -848,7 +848,7 @@ yes('admin.html carga la pantalla de privilegios', /privilegios-ui\.js/.test(rea
     yes('el ingreso dice a que meses llega el saldo a favor que deja el pago (o el que ya tiene), dentro de la caja del saldo', /id="inc-bal-cover"/.test(oikos) && oikos.indexOf('id="inc-bal-cover"') > oikos.indexOf('id="inc-balance-box"') && oikos.indexOf('id="inc-bal-cover"') < oikos.indexOf('id="inc-tabs"') && /creditLeft = left > 0\.004 \? left : 0;/.test(oikos) && /creditCoverText\(creditCoverageOf\(r, creditLeft\)\)/.test(oikos));
     yes('el pago que deja saldo a favor lo anota (creditAfter, creditNote) y el comprobante, sus opciones y el detalle del movimiento lo dicen', /if \(creditInfo\) \{ tx\.creditAfter = creditInfo\.after; if \(creditInfo\.note\) tx\.creditNote = creditInfo\.note; \}/.test(oikos) && /doc\.text\('Saldo a favor después de este pago:'/.test(oikos) && /deja un saldo a favor de ' \+ formatMoney\(tx\.creditAfter\)/.test(oikos) && /Dejó un saldo a favor de \$\{esc\(formatMoney\(tx\.creditAfter\)\)\}/.test(oikos));
     yes('la lista de Residentes dice hasta que mes cubre un saldo a favor y el estado de cuenta (pantalla, PDF, impresion, Excel y WhatsApp) a que meses llega', /a favor · \$\{esc\(creditCov\.until\)\}/.test(oikos) && /id="ec-credit-cover"/.test(oikos) && (oikos.match(/ecCreditCover\(r\)/g) || []).length >= 4 && /label: 'Aplicación del saldo a favor'/.test(oikos) && /\$\{creditHtml\}/.test(oikos) && !/if \(d\.credit > 0\) kpis\.push/.test(oikos));
-    yes('OIKOS carga la version nueva de sisdel-reportes.js (con creditCoverage, cashMonths, la Tabla general en una linea por vecino y las graficas del tablero)', /sisdel-reportes\.js\?v=20261222b/.test(oikos));
+    yes('OIKOS carga la version nueva de sisdel-reportes.js (con creditCoverage, cashMonths, la Tabla general en una linea por vecino y las graficas del tablero)', /sisdel-reportes\.js\?v=20261222c/.test(oikos));
     // Las tres graficas del tablero (pedido del usuario, 2026-11-18): Ingresos, Gastos y Saldo del mes de 3 meses, con flechas
     // Plazo de pago de 35 dias (pedido del dueno el 2026-11-19, para todos los condominios): la cuota de un mes se paga durante
     // ese mes y hasta el dia 5 del siguiente; hasta entonces no es mora ni sale en los morosos, y en la Tabla general va en blanco
@@ -2072,7 +2072,8 @@ console.log('\nListado de vecinos con morosidad: resumen por mes y totales del P
     const oik = read('finanzas/index.html');
     const build = oik.slice(oik.indexOf('function buildMoraListReport()'), oik.indexOf('function paintMoraListSend()'));
     yes('el listado arma la tabla de resumen (los ultimos 12 meses y lo anterior por año) con sus columnas, y solo si hay vecinos',
-        /SisdelReportesOikos\.moraMonthSummary\(map, list, \{ today \}\)/.test(build) && /headers: \['Mes', 'Vecinos con cuota', 'Vecinos que deben', '% que debe', 'Cuotas adeudadas'\]/.test(build)
+        /SisdelReportesOikos\.moraMonthSummary\(map, list, \{ today, lastDue \}\)/.test(build) && /headers: \['Mes', 'Vecinos que deben', 'Vecinos que no deben', '% que debe \(de ' \+ sum\.base \+ '\)', 'Cuotas adeudadas'\]/.test(build)
+        && /for \(let i = 0; i < 3 && !\(today > sisdelPeriodDue\(m\)\); i\+\+\) m = p\(m, -1\);/.test(build)
         && /extraTables: count \? \[summaryTable\] : \[\],/.test(build) && /title: 'Resumen: vecinos que deben por mes'/.test(build));
     yes('en pantalla va debajo de la tabla (paintReportExtras, con el titulo y la nota escapados)', /<div id="rep-extra" class="hidden space-y-6"><\/div>/.test(oik)
         && oik.indexOf('id="rep-table-wrap"') < oik.indexOf('id="rep-extra"') && /function paintReportExtras\(d\)/.test(oik) && /paintReportExtras\(currentReportData\);/.test(oik) && /esc\(t\.title\)/.test(oik));
@@ -2085,6 +2086,9 @@ console.log('\nListado de vecinos con morosidad: resumen por mes y totales del P
     yes('el total de cada hoja escribe como el total del reporte: un monto con su moneda y una cuenta (los meses) sin ella; el pie del resumen a la derecha',
         /cells\[i\] = \/\^\[\^\\d\\s\.,\]\/\.test\(grandText\) \? formatMoney\(pt\.values\[i\]\) : String\(Math\.round\(pt\.values\[i\] \* 100\) \/ 100\);/.test(pdf)
         && /if \(data\.section !== 'body' && data\.column\.index > 0 && num\.has\(data\.column\.index\)\) data\.cell\.styles\.halign = 'right';/.test(pdf));
+    yes('la grafica de barras verticales de los ultimos 6 meses (cuantos deben, su % y lo que deben), en pantalla, impresion y PDF',
+        /bars: sum\.rows\.filter\(function \(r\) \{ return r\.kind === 'month'; \}\)\.slice\(-6\)/.test(build) && /function repBarChartHtml\(chart, print\)/.test(oik)
+        && /repBarChartHtml\(t\.chart, false\)/.test(oik) && /repBarChartHtml\(t\.chart, true\)/.test(print) && /repSplitLabel\(b\.label\)\.forEach/.test(pdf) && /doc\.rect\(cx - bw \/ 2, bottom - h, bw, h, 'F'\)/.test(pdf));
     yes('al Excel y a WhatsApp van como otra tabla (exportModel)', /\(fullReport\.extraTables \|\| \[\]\)\.map\(\(t\) => \{/.test(read('finanzas/sisdel-reportes.js')));
 }
 

@@ -2469,17 +2469,26 @@ async function run() {
                 try { printCurrentReport(); } catch (e) { err = err || String(e && e.message || e); }
                 window.open = realOpen;
                 const x = currentReportModel(true);
-                return { title: t.title, headers: t.headers, months: rows.filter((r) => /^[A-Z][a-z]{2} \\d{4}$/.test(r[0])).length, last: rows[rows.length - 1][0], thisMonth: SisdelReportesOikos.periodLabel(pk(0)),
+                // El ultimo mes ya vencido (el mes en curso, y el anterior hasta el dia 5, siguen en su plazo)
+                const today = localDayKey(new Date());
+                let lastDue = pk(0); for (let i = 0; i < 3 && !(today > sisdelPeriodDue(lastDue)); i++) lastDue = SisdelReportesOikos.addMonths(lastDue, -1);
+                const chartBox = box.querySelector('.rep-bar-chart');
+                return { title: t.title, headers: t.headers, months: rows.filter((r) => /^[A-Z][a-z]{2} \\d{4}$/.test(r[0])).length, last: rows[rows.length - 1][0], thisMonth: SisdelReportesOikos.periodLabel(lastDue),
+                    chart: t.chart && t.chart.bars.map((b) => [b.label, b.top, b.sub]), chartScreen: !!chartBox && /Vecinos que deben en los últimos 6 meses/.test(chartBox.textContent),
+                    chartPdf: texts.some((x) => /Vecinos que deben en los .ltimos 6 meses/.test(x)), chartPrint: /class="rep-bar-chart"/.test(html),
                     b5: row(5), b3: row(3), b2: row(2), total: t.totals.map(stripCellHtml), older: rows[0][0],
                     screen: !box.classList.contains('hidden') && !!box.querySelector('table') && /Resumen: vecinos que deben por mes/.test(box.textContent) && box.querySelectorAll('tbody tr').length === rows.length,
                     pdf: texts.includes('Resumen: vecinos que deben por mes'), print: /Resumen: vecinos que deben por mes/.test(html), err,
                     excel: x.tables.length === 2 && x.tables[1].title === 'Resumen: vecinos que deben por mes' && typeof x.tables[1].rows[0][2] === 'number' };
             })()`);
-            equal('al final del listado: la tabla de cuantos vecinos deben cada mes, con sus columnas', [sm.title, sm.headers], ['Resumen: vecinos que deben por mes', ['Mes', 'Vecinos con cuota', 'Vecinos que deben', '% que debe', 'Cuotas adeudadas']]);
-            equal('los 12 meses mas recientes, uno por uno, hasta este mes; lo de hace 14 meses va antes, por año', [sm.months, sm.last === sm.thisMonth, /^(Año \d{4}|[A-Z][a-z]{2}( a [A-Z][a-z]{2})? \d{4})$/.test(sm.older)], [12, true, true]);
-            equal('cada mes: con cuota, cuantos deben, el % y lo que deben (Ana el de hace 5; Ana y Beto los de hace 3 y 2)', [sm.b5, sm.b3, sm.b2].map((r) => r && r.slice(1)),
-                [['3', '1', '33.3 %', 'Q300.00'], ['3', '2', '66.7 %', 'Q600.00'], ['3', '2', '66.7 %', 'Q600.00']]);
-            equal('el total cuenta a cada vecino una vez', [sm.total[2], sm.total[4]], ['2 vecinos', 'Q2,100.00']);
+            equal('al final del listado: la tabla de cuantos vecinos deben cada mes, con sus columnas (el % es de los 3 vecinos)', [sm.title, sm.headers], ['Resumen: vecinos que deben por mes', ['Mes', 'Vecinos que deben', 'Vecinos que no deben', '% que debe (de 3)', 'Cuotas adeudadas']]);
+            equal('los 12 meses mas recientes ya vencidos, uno por uno (el que sigue en su plazo no sale); lo de hace 14 meses va antes, por año', [sm.months, sm.last === sm.thisMonth, /^(Año \d{4}|[A-Z][a-z]{2}( a [A-Z][a-z]{2})? \d{4})$/.test(sm.older)], [12, true, true]);
+            equal('cada mes: cuantos deben, cuantos no, el % de todos y lo que deben (Ana el de hace 5; Ana y Beto los de hace 3 y 2)', [sm.b5, sm.b3, sm.b2].map((r) => r && r.slice(1)),
+                [['1', '2', '33.3 %', 'Q300.00'], ['2', '1', '66.7 %', 'Q600.00'], ['2', '1', '66.7 %', 'Q600.00']]);
+            equal('el total cuenta a cada vecino una vez', [sm.total[1], sm.total[3], sm.total[4]], ['2 vecinos', '66.7 %', 'Q2,100.00']);
+            record('la grafica de barras de los ultimos 6 meses: cuantos deben, su % y lo que deben; en pantalla, impresion y PDF',
+                !!sm.chart && sm.chart.length === 6 && sm.chart.every((b) => /^\d+ vecinos?$/.test(b[1]) && /^[\d.]+ % · Q[\d,]+\.\d{2}$/.test(b[2])) && sm.chart[sm.chart.length - 1][0] === sm.thisMonth && sm.chartScreen && sm.chartPrint && sm.chartPdf,
+                JSON.stringify({ chart: sm.chart, screen: sm.chartScreen, print: sm.chartPrint, pdf: sm.chartPdf }));
             record('en pantalla, en la impresion, en el PDF y en el Excel (otra hoja, con numeros)', sm.screen && sm.print && sm.pdf && sm.excel && !sm.err, JSON.stringify({ screen: sm.screen, print: sm.print, pdf: sm.pdf, excel: sm.excel, err: sm.err }));
         }
         const MLJS = `(() => {

@@ -28,7 +28,7 @@
     <script src="./sisdel-aplicacion.js?v=20261213a"></script>
     <!-- SISDEL: calculos de los reportes (ingresos, egresos y saldo por mes) y su paso a Excel y WhatsApp con el modulo de
          reportes de SISDEL (reportes-export.js, el mismo del panel Reportes) -->
-    <script src="./sisdel-reportes.js?v=20261222b"></script>
+    <script src="./sisdel-reportes.js?v=20261222c"></script>
     <!-- SISDEL: bancos (que le toca a cada cuenta, libro y saldos) -->
     <script src="./sisdel-bancos.js?v=20261216a"></script>
     <script src="./sisdel-presupuesto.js?v=20261215b"></script>
@@ -12050,6 +12050,36 @@
 
         // SISDEL: tablas de resumen al final del reporte (extraTables: [{ title, note, headers, rows, numericCols, totals }]); las
         // celdas ya vienen escapadas como las de la tabla principal; el titulo y la nota se escapan aqui
+        // SISDEL (2026-12-22): grafica de barras verticales de una tabla de resumen (chart: { title, bars: [{ label, value, top, sub }] }):
+        // encima de cada barra el numero (top) y, mas chico, su % (sub); debajo la etiqueta en dos lineas ("Ene" / "2026"). La misma
+        // para la pantalla (print = false: colores con las clases del tema) y la impresion (print = true: colores fijos)
+        function repSplitLabel(label) {
+            const m = /^(.*\S)\s+(\d{4})$/.exec(String(label || ''));
+            return m ? [m[1], m[2]] : [String(label || '')];
+        }
+        function repBarChartHtml(chart, print) {
+            const esc = (v) => String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+            const bars = (chart && chart.bars) || [];
+            if (!bars.length) return '';
+            const max = Math.max(1, ...bars.map((b) => Number(b.value) || 0));
+            const few = bars.length <= 8;   // pocas barras (los ultimos 6 meses): mas anchas y con letra mas grande
+            const ink = print ? 'style="color:#1e293b"' : 'class="text-slate-900 dark:text-white"';
+            const soft = print ? 'style="color:#64748b"' : 'class="text-slate-500 dark:text-slate-400"';
+            const cols = bars.map((b) => {
+                const r = (Number(b.value) || 0) / max;
+                return '<div style="flex:1 1 0;min-width:0;height:100%;display:flex;flex-direction:column;justify-content:flex-end;align-items:center">'
+                    + '<div ' + ink + '><span style="font-weight:700;font-size:' + (few ? 15 : 13) + 'px;line-height:1.15;white-space:nowrap">' + esc(b.top) + '</span></div>'
+                    + '<div ' + soft + '><span style="font-size:' + (few ? 12 : 10) + 'px;line-height:1.25;white-space:nowrap">' + esc(b.sub) + '</span></div>'
+                    + '<div style="width:' + (few ? 55 : 68) + '%;max-width:' + (few ? 110 : 44) + 'px;height:calc((100% - 42px) * ' + r.toFixed(4) + ');background:#dc2626;border-radius:4px 4px 0 0;margin-top:4px"></div></div>';
+            }).join('');
+            const labelBox = 'flex:1 1 0;min-width:0;text-align:center;font-size:' + (few ? 13 : 10) + 'px;line-height:1.25;font-weight:600';
+            const labels = bars.map((b) => (print ? '<div style="' + labelBox + ';color:#475569">' : '<div class="text-slate-600 dark:text-slate-300" style="' + labelBox + '">')
+                + repSplitLabel(b.label).map(esc).join('<br>') + '</div>').join('');
+            return '<div class="rep-bar-chart" style="padding:14px 20px 16px;break-inside:avoid;page-break-inside:avoid">'
+                + '<div ' + (print ? 'style="font-weight:700;font-size:14px;color:#1e4e8c;margin-bottom:8px"' : 'class="text-sm font-semibold text-slate-800 dark:text-slate-100 mb-2"') + '>' + esc(chart.title || '') + '</div>'
+                + '<div style="display:flex;align-items:stretch;gap:6px;height:240px;border-bottom:2px solid #94a3b8">' + cols + '</div>'
+                + '<div style="display:flex;gap:6px;margin-top:5px">' + labels + '</div></div>';
+        }
         function paintReportExtras(d) {
             const el = document.getElementById('rep-extra');
             if (!el) return;
@@ -12067,7 +12097,9 @@
                     + '<thead class="bg-slate-50 dark:bg-slate-700/50 text-[11px] uppercase tracking-wider text-slate-600 dark:text-slate-300"><tr>' + (t.headers || []).map(function (h, i) { return cell('th', i, esc(h)); }).join('') + '</tr></thead>'
                     + '<tbody class="divide-y divide-slate-100 dark:divide-slate-700 text-slate-700 dark:text-slate-200">' + (t.rows || []).map(function (r) { return '<tr>' + r.map(function (c, i) { return cell('td', i, c); }).join('') + '</tr>'; }).join('') + '</tbody>'
                     + (t.totals ? '<tfoot class="bg-slate-50 dark:bg-slate-700/30 font-bold text-slate-900 dark:text-white border-t-2 border-slate-200 dark:border-slate-600"><tr>' + t.totals.map(function (c, i) { return cell('td', i, c); }).join('') + '</tr></tfoot>' : '')
-                    + '</table></div></div>';
+                    + '</table></div>'
+                    + (t.chart ? '<div class="border-t border-slate-100 dark:border-slate-700">' + repBarChartHtml(t.chart, false) + '</div>' : '')
+                    + '</div>';
             }).join('');
         }
         function paintReportTable() {
@@ -12339,7 +12371,8 @@
                     ${t.note ? `<p style="margin:0 0 8px;font-size:11px;color:#64748b">${escText(t.note)}</p>` : ''}
                     <table style="width:auto;min-width:55%"><thead><tr>${(t.headers || []).map((h, i) => `<th style="padding:7px 10px;text-align:${al(i)};font-size:11px;text-transform:uppercase;color:#475569;background:#f1f5f9;border-bottom:2px solid #cbd5e1;white-space:nowrap">${escText(h)}</th>`).join('')}</tr></thead>
                     <tbody>${(t.rows || []).map((r) => '<tr>' + r.map((c, i) => td(c, i)).join('') + '</tr>').join('')}</tbody>
-                    ${t.totals ? `<tfoot><tr style="background:#f1f5f9;font-weight:700">${t.totals.map((c, i) => td(c, i, ';border-top:2px solid #475569')).join('')}</tr></tfoot>` : ''}</table></div>`;
+                    ${t.totals ? `<tfoot><tr style="background:#f1f5f9;font-weight:700">${t.totals.map((c, i) => td(c, i, ';border-top:2px solid #475569')).join('')}</tr></tfoot>` : ''}</table></div>
+                    ${t.chart ? `<div style="margin-top:18px">${repBarChartHtml(t.chart, true)}</div>` : ''}`;
             }).join('');
             const html = `<!DOCTYPE html><html><head><title>${escText(d.title)} - ${escText(s.name || 'OIKOS')}</title>
                 <style>@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap');
@@ -12631,6 +12664,41 @@
                     didParseCell: (data) => { if (data.section !== 'body' && data.column.index > 0 && num.has(data.column.index)) data.cell.styles.halign = 'right'; }
                 });
                 extraY = doc.lastAutoTable.finalY;
+                // La grafica de barras (chart): una barra por fila, con el numero y su % encima y la etiqueta en dos lineas debajo
+                const bars = (t.chart && t.chart.bars) || [];
+                if (bars.length) {
+                    let chartH = 62;
+                    let cy = extraY + 12;
+                    // Si no cabe debajo de la tabla, va en su propia hoja y mas alta (se lee mejor)
+                    if (cy + 16 + chartH + 12 > pageHeight - 14) { doc.addPage(); cy = 18; chartH = Math.min(110, pageHeight - 14 - 12 - 16 - cy); }
+                    doc.setFont('helvetica', 'bold'); doc.setFontSize(10); doc.setTextColor(30, 78, 140);
+                    doc.text(pdfText(t.chart.title || ''), 14, cy);
+                    const x0 = 14, x1 = pageW - 14, bottom = cy + 16 + chartH;
+                    const slot = (x1 - x0) / bars.length;
+                    const few = bars.length <= 8;   // pocas barras (los ultimos 6 meses): mas anchas y con letra mas grande
+                    const bw = few ? Math.min(30, slot * 0.5) : Math.min(14, slot * 0.62);
+                    const max = Math.max(1, ...bars.map((b) => Number(b.value) || 0));
+                    doc.setDrawColor(148, 163, 184); doc.setLineWidth(0.4); doc.line(x0, bottom, x1, bottom);
+                    const centered = (text, cx, y, size) => {
+                        doc.setFontSize(size);
+                        let w = doc.getTextWidth(text);
+                        if (w > slot - 1) { doc.setFontSize(Math.max(4, size * (slot - 1) / w)); w = doc.getTextWidth(text); }
+                        doc.text(text, cx - w / 2, y);
+                    };
+                    bars.forEach((b, i) => {
+                        const cx = x0 + slot * i + slot / 2;
+                        const h = chartH * (Number(b.value) || 0) / max;
+                        if (h > 0) { doc.setFillColor(220, 38, 38); doc.rect(cx - bw / 2, bottom - h, bw, h, 'F'); }
+                        doc.setFont('helvetica', 'bold'); doc.setTextColor(30, 30, 30);
+                        centered(pdfText(b.top), cx, bottom - h - (few ? 6.5 : 5), few ? 11 : 8.5);
+                        doc.setFont('helvetica', 'normal'); doc.setTextColor(100, 116, 139);
+                        centered(pdfText(b.sub), cx, bottom - h - 1.8, few ? 8.5 : 6.5);
+                        doc.setFont('helvetica', 'bold'); doc.setTextColor(51, 65, 85);
+                        repSplitLabel(b.label).forEach((line, k) => centered(pdfText(line), cx, bottom + (few ? 5 : 4) + k * (few ? 4 : 3), few ? 9 : 6.5));
+                    });
+                    doc.setFont('helvetica', 'normal');
+                    extraY = bottom + 10;
+                }
             });
             // SISDEL: pie de cada pagina: el condominio y el reporte a la izquierda y "Pagina X de Y" a la derecha
             const pageCount = doc.getNumberOfPages();
@@ -13871,19 +13939,39 @@
             const monthsIdx = lead + n;
             moneyCols.push(monthsIdx + 1, monthsIdx + 2, monthsIdx + 3);
             // SISDEL (2026-12-22, "al final de ese reporte una tabla con el resumen de la cantidad de vecinos que deben de cada mes ...
-            // cuando menos los meses del ultimo año"): los ultimos 12 meses uno por uno y lo anterior por año (moraMonthSummary)
-            const sum = SisdelReportesOikos.moraMonthSummary(map, list, { today });
+            // cuando menos los meses del ultimo año"): los ultimos 12 meses ya vencidos uno por uno y lo anterior por año
+            // (moraMonthSummary). El % es de TODOS los vecinos del listado (el mismo numero en cada fila) y el mes que sigue en su plazo
+            // no sale (corregido el mismo dia: octubre decia 69.3 % y noviembre, con muchos mas vecinos que deben, 68.8 %).
+            // Debajo, la grafica de barras de cuantos vecinos deben en cada periodo, con el numero y el % encima de cada barra.
+            const lastDue = (function () {
+                const p = SisdelReportesOikos.addMonths;
+                let m = today.slice(0, 7);
+                for (let i = 0; i < 3 && !(today > sisdelPeriodDue(m)); i++) m = p(m, -1);
+                return m;
+            })();
+            const sum = SisdelReportesOikos.moraMonthSummary(map, list, { today, lastDue });
+            const inPlazo = !period && lastDue < today.slice(0, 7);
             const top = sum.rows.filter(function (r) { return r.kind === 'month'; }).reduce(function (best, r) { return !best || r.owing > best.owing ? r : best; }, null);
-            const pctText = function (r) { return r.withFee ? r.pct + ' %' : '—'; };
+            const pctText = function (v) { return String(v).replace(/\.0$/, '') + ' %'; };
             const summaryTable = {
                 title: 'Resumen: vecinos que deben por mes',
-                note: 'Los últimos 12 meses' + (period ? ' del período' : '') + ', uno por uno, y lo anterior por año. Con cuota: los vecinos a los que se les cobró ese mes'
-                    + (moraListFase || moraListSearch ? ' (con los filtros del listado)' : '') + '; deben: los del listado que todavía deben algo vencido de ese mes. Un vecino que debe varios meses cuenta en cada mes; el total cuenta a cada vecino una vez.'
+                note: 'Los últimos 12 meses ya vencidos' + (period ? ' del período' : '') + ', uno por uno, y lo anterior por año. El % es de los ' + sum.base + ' vecinos del listado'
+                    + (moraListFase || moraListSearch ? ' (con sus filtros)' : '') + ', en todas las filas. Un vecino que debe varios meses cuenta en cada mes; el total cuenta a cada vecino una vez.'
+                    + (inPlazo ? ' ' + SisdelReportesOikos.periodLabel(SisdelReportesOikos.addMonths(lastDue, 1)) + ' todavía está en su plazo de pago: no cuenta como deuda.' : '')
                     + (top && top.owing ? ' El mes con más vecinos que deben: ' + top.label + ' (' + top.owing + ').' : ''),
-                headers: ['Mes', 'Vecinos con cuota', 'Vecinos que deben', '% que debe', 'Cuotas adeudadas'],
-                rows: sum.rows.map(function (r) { return [esc(r.label), String(r.withFee), String(r.owing), pctText(r), r.late > 0 ? formatMoney(r.late) : '—']; }),
+                headers: ['Mes', 'Vecinos que deben', 'Vecinos que no deben', '% que debe (de ' + sum.base + ')', 'Cuotas adeudadas'],
+                rows: sum.rows.map(function (r) { return [esc(r.label), String(r.owing), String(r.notOwing), pctText(r.pct), r.late > 0 ? formatMoney(r.late) : '—']; }),
                 numericCols: [1, 2, 3, 4],
-                totals: ['TOTAL', '', sum.totals.owing + (sum.totals.owing === 1 ? ' vecino' : ' vecinos'), '', formatMoney(sum.totals.late)]
+                totals: ['TOTAL', sum.totals.owing + (sum.totals.owing === 1 ? ' vecino' : ' vecinos'), String(Math.max(0, sum.base - sum.totals.owing)), pctText(sum.totals.pct), formatMoney(sum.totals.late)],
+                // La grafica (pantalla, impresion y PDF; pedido del usuario: "una grafica de barras vertical con datos bien claros sobre los
+                // ultimos 6 meses"): una barra por cada uno de los 6 meses mas recientes ya vencidos, con cuantos deben y, debajo, su % y
+                // lo que deben
+                chart: {
+                    title: 'Vecinos que deben en los últimos 6 meses (de ' + sum.base + ' vecinos)',
+                    bars: sum.rows.filter(function (r) { return r.kind === 'month'; }).slice(-6).map(function (r) {
+                        return { label: r.label, value: r.owing, top: r.owing + (r.owing === 1 ? ' vecino' : ' vecinos'), sub: pctText(r.pct) + ' · ' + formatMoney(r.late) };
+                    })
+                }
             };
             return {
                 extraTables: count ? [summaryTable] : [],

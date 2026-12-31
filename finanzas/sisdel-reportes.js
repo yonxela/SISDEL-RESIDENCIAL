@@ -1674,6 +1674,75 @@
     // opts: { from, to, dayKey, kind: 'saldo' (por defecto) | 'mora' | 'all', annulled (true por defecto), user, residentOf(id)
     //         -> { unit, name }, keep(row) -> bool (la busqueda), order: 'recent' (por defecto) | 'old' | 'unit' | 'amount' }
     const CORRECTION_KINDS = { saldo: 'Actualización de saldo', mora: 'Descuento de mora' };
+    // ─── MARBETE GENERAL (del propietario, sin placas; pedido del usuario el 2026-12-31: "el marbete se genera sin numero de placas de
+    // vehiculos y al escanear el sistema mostrara solo un nombre y un apellido del propietario y numero de lote") ───
+    // El codigo del QR: PRO y 9 letras o numeros al azar, sin los que se confunden (0/O, 1/I/L): mas de 26 billones de codigos
+    var OWNER_CODE_CHARS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+    var OWNER_CODE_RE = /^PRO[A-HJKMNP-Z2-9]{9}$/;
+    // Los nombres de pila mas comunes: con tres palabras ("Juan Carlos Pérez" o "Juan Pérez López") dice si la segunda es otro nombre
+    var GIVEN_NAMES = ('ABEL ABRAHAM ADOLFO ADRIAN ADELA AIDA AMELIA ARACELY ARLETTE ASTRID AXEL AGUSTIN ALBERTO ALEJANDRA ALEJANDRO ALEXANDER ALFONSO ALFREDO ALICIA ALVARO AMALIA AMANDA ANA ANDREA ANDRES ANGEL ANGELA ANGELICA ANIBAL ANTONIA ANTONIO ARMANDO ARNOLDO ARTURO AUGUSTO AURA AURORA BEATRIZ BENJAMIN BERTA BLANCA BRENDA BRYAN CAMILA CARLOS CARMEN CAROLINA CATALINA CECILIA CELIA CESAR CLAUDIA CRISTIAN CRISTINA DANIEL DANIELA DARIO DAVID DIANA DIEGO DOLORES DORA EDGAR EDUARDO ELENA ELIAS ELISA ELIZABETH EMILIO ENRIQUE ERICK ERNESTO ESTEBAN ESTELA ESTUARDO EUGENIA EVA FABIOLA FEDERICO FELIPE FERNANDA FERNANDO FLOR FRANCISCO GABRIEL GABRIELA GERARDO GILBERTO GLADYS GLORIA GONZALO GRACIELA GUADALUPE GUILLERMO GUSTAVO HECTOR HELEN HERBERT HERNAN HILDA HUGO IGNACIO INES IRMA ISABEL ISMAEL IVAN JACQUELINE JAIME JAVIER JENNIFER JESSICA JESUS JOAQUIN JORGE JOSE JOSEFA JUAN JUANA JULIA JULIO KAREN KARLA LAURA LEONEL LETICIA LIDIA LILIAN LORENA LOURDES LUCIA LUIS LUISA LUZ MANUEL MANUELA MARCO MARCOS MARGARITA MARIA MARIANA MARIO MARLENE MARTA MARTHA MARTIN MAYRA MELVIN MIGUEL MILDRED MIRIAM MONICA NANCY NELSON NOEMI NORMA OLGA OMAR OSCAR OTTO PABLO PAOLA PATRICIA PAULA PEDRO RAFAEL RAMIRO RAMON RAQUEL RAUL REBECA REGINA RENE RICARDO ROBERTO RODRIGO ROLANDO ROSA ROSARIO RUBEN RUTH SALVADOR SANDRA SANTIAGO SARA SERGIO SILVIA SOFIA SONIA SUSANA TERESA TOMAS VALERIA VANESSA VERONICA VICENTE VICTOR VICTORIA VILMA VIRGINIA WALTER WENDY WILLIAM YESENIA YOLANDA ZOILA ELVIA ILEANA KARINA MARISOL HEIDY SHIRLEY GLENDA EVELYN ESTHER EMMA NOE OTONIEL ROMEO SAMUEL ULISES').split(' ');
+    var NAME_PARTICLES = ['DE', 'DEL', 'LA', 'LAS', 'LOS'];
+    var COMPANY_RE = /\b(S\.?\s?A\.?|SOCIEDAD|EMPRESA|EMPRESARIAL|UNION|ASOCIACION|CORPORACION|INVERSIONES|COMERCIAL|INMOBILIARIA|IGLESIA|LTDA|COOPERATIVA|FUNDACION|GRUPO|CONDOMINIO|INDUSTRIA|COMPAÑIA|CIA)\b/;
+    function nameKey(v) { return String(v || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase(); }
+    // "PÉREZ" -> "Pérez"; las particulas en minuscula salvo al principio ("de León")
+    function titleWord(w, first) {
+        var low = String(w).toLocaleLowerCase('es');
+        if (!first && NAME_PARTICLES.indexOf(nameKey(w)) >= 0) return low;
+        return low.replace(/(^|[-'])(\S)/g, function (_, a, b) { return a + b.toLocaleUpperCase('es'); });
+    }
+    // Un nombre y un apellido: "JUAN CARLOS PÉREZ LÓPEZ" -> "Juan Pérez". Con dos personas ("Juan Pérez y María López") la primera;
+    // "Ana López de García" -> "Ana López" (el apellido de casada se deja fuera); "Juan de León Pérez" -> "Juan de León"; una empresa
+    // ("Unión Empresarial, S.A.") queda con su nombre (hasta 4 palabras). Sin nombre, ''. Es un calculo: la administracion lo corrige
+    // en la ventana del marbete si no sale bien
+    function ownerShortName(full) {
+        var text = String(full || '').replace(/\([^)]*\)/g, ' ').replace(/[\u0000-\u001f]+/g, ' ').replace(/\s+/g, ' ').trim();
+        if (!text) return '';
+        var cut = function (v) { return v.length > 40 ? v.slice(0, 40).trim() : v; };
+        // Una empresa: como se escribio (en mayusculas, cada palabra con su inicial; las siglas como S.A. quedan igual)
+        if (COMPANY_RE.test(nameKey(text))) {
+            var caps = text === text.toLocaleUpperCase('es');
+            return cut(text.split(' ').slice(0, 4).map(function (w) { return !caps || /\./.test(w) || /^(SA|CIA)$/.test(w) ? w : titleWord(w, true); }).join(' ').replace(/[,;]+$/, ''));
+        }
+        // Dos personas en el mismo nombre: la primera (si tiene nombre y apellido)
+        var people = text.split(/\s+(?:y|e)\s+|\s*[\/,;&]\s*/i).map(function (v) { return v.trim(); }).filter(Boolean);
+        if (people.length > 1 && people[0].split(' ').length >= 2) text = people[0];
+        var words = text.split(' ').filter(function (w) { return /[A-Za-zÀ-ÿÑñ]/.test(w); });
+        // El apellido de casada ("de García", "vda. de García", "viuda de García") al final: fuera
+        var keys = words.map(nameKey);
+        for (var i = 2; i < keys.length; i++) {
+            if ((keys[i] === 'DE' || keys[i] === 'VDA' || keys[i] === 'VDA.' || keys[i] === 'VIUDA') && i >= keys.length - 3 && i > 1) {
+                var rest = keys.slice(i + 1).filter(function (k) { return k !== 'DE' && NAME_PARTICLES.indexOf(k) < 0; });
+                if (rest.length === 1 && (keys[i] !== 'DE' || NAME_PARTICLES.indexOf(keys[i + 1]) < 0)) { words = words.slice(0, i); keys = keys.slice(0, i); break; }
+            }
+        }
+        // Las particulas van pegadas a la palabra que sigue ("de León", "de la Cruz")
+        var groups = [];
+        var prefix = [];
+        words.forEach(function (w) {
+            if (NAME_PARTICLES.indexOf(nameKey(w)) >= 0 && groups.length) { prefix.push(w); return; }
+            groups.push(prefix.concat([w]));
+            prefix = [];
+        });
+        if (!groups.length) return cut(text);
+        var g = function (n) { return groups[n].map(function (w, k) { return titleWord(w, k === 0 && n === 0); }).join(' '); };
+        if (groups.length === 1) return cut(g(0));
+        if (groups.length === 2) return cut(g(0) + ' ' + g(1));
+        if (groups.length === 3) {
+            // "Juan Carlos Pérez" (la segunda es otro nombre) o "Juan Pérez López" (dos apellidos)
+            var second = groups[1].length === 1 && GIVEN_NAMES.indexOf(nameKey(groups[1][0])) >= 0;
+            return cut(g(0) + ' ' + g(second ? 2 : 1));
+        }
+        // Cuatro o mas: los dos ultimos son los apellidos; el primero de ellos
+        return cut(g(0) + ' ' + g(groups.length - 2));
+    }
+    // Un codigo nuevo (random: una funcion que da un numero de 0 a 1; en el navegador, con crypto)
+    function newOwnerCode(random) {
+        var rnd = typeof random === 'function' ? random : Math.random;
+        var out = 'PRO';
+        for (var i = 0; i < 9; i++) out += OWNER_CODE_CHARS.charAt(Math.floor(rnd() * OWNER_CODE_CHARS.length) % OWNER_CODE_CHARS.length);
+        return out;
+    }
+
     function balanceCorrections(txs, opts) {
         const options = opts || {};
         const dayOf = dayKeyOf(options);
@@ -1756,5 +1825,5 @@
         };
     }
 
-    return { MAX_MONTHS, NO_FASE, moraMonthSummary, balanceCorrections, CORRECTION_KINDS, monthBalance, cashMonths, periodSummary, paymentMap, moraList, ownersList, advancedList, marbetesList, visitsReport, VISIT_STATUS, dayLabel, hourLabel, localStamp, stampLabel, stayLabel, periodLabel, accountDebt, pendingRows, withDueDates, monthCollection, debtAging, expenseCategories, AGING_GROUPS, pendingByYear, plain, moneyValue, pageTotalModes, pageTotals, slug, exportModel, addMonths, monthLong, creditCoverage, isOpeningCredit, isLoaded, paymentHistory, HISTORY_KINDS, receiptControl, receiptNumber, annulledList, daysLabel };
+    return { MAX_MONTHS, NO_FASE, ownerShortName, newOwnerCode, OWNER_CODE_RE, OWNER_CODE_CHARS, moraMonthSummary, balanceCorrections, CORRECTION_KINDS, monthBalance, cashMonths, periodSummary, paymentMap, moraList, ownersList, advancedList, marbetesList, visitsReport, VISIT_STATUS, dayLabel, hourLabel, localStamp, stampLabel, stayLabel, periodLabel, accountDebt, pendingRows, withDueDates, monthCollection, debtAging, expenseCategories, AGING_GROUPS, pendingByYear, plain, moneyValue, pageTotalModes, pageTotals, slug, exportModel, addMonths, monthLong, creditCoverage, isOpeningCredit, isLoaded, paymentHistory, HISTORY_KINDS, receiptControl, receiptNumber, annulledList, daysLabel };
 });

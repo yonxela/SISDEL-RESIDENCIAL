@@ -12,6 +12,16 @@ export const SAMPLE_LINES = [
     'Agradeceriamos pagar su cuota los primeros cinco dias de cada mes.'
 ];
 
+// El del marbete general del propietario (marbete_general, --crear-marbete): datos inventados
+export const MARBETE_SAMPLE_LINES = [
+    'MARBETE GENERAL - EJEMPLO',
+    'Residencial Ejemplo',
+    'LOTE A-12',
+    'Identificacion del propietario',
+    'Propietario: Ana Lopez',
+    'Sin placas: se presenta en la garita para identificarse como propietario.'
+];
+
 export function samplePdf(lines = SAMPLE_LINES) {
     const safe = (t) => String(t).replace(/[^\x20-\x7e]/g, '?').replace(/[()\\]/g, ' ');
     const content = [`BT /F1 18 Tf 50 780 Td (${safe(lines[0])}) Tj ET`]

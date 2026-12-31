@@ -15,7 +15,9 @@ const AUDITED = {
     // Presupuesto anual y mensual: una linea por categoria y ano (id AAAA_clave); la bitacora anota los 12 meses antes y despues
     finanzas_presupuestos: ['year', 'key', 'name', 'active'],
     panico_config: [],
-    vecino_config: []
+    vecino_config: [],
+    // Marbete general del propietario (2026-12-31): el id es el codigo del QR; queda quien lo creo, cada nombre corregido y cuando se anulo
+    marbetes_generales: ['userId', 'label', 'unit', 'active']
 };
 // Campos que no son un cambio del negocio: el sello del servidor de los movimientos (finanzas/sello.js)
 const IGNORED_FIELDS = ['server_at'];

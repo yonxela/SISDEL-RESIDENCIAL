@@ -196,7 +196,7 @@
         t = t.replace(/^\][A-Za-z][0-9A-Za-z]/, '');           // prefijo de simbologia AIM (]Q1, ]C0...) si el lector lo manda
         return t.replace(/\s+/g, '').toUpperCase();
     }
-    // Un marbete (MAR...) o un pase (VIS...) metido entre otras letras: lo que quedo escrito de una lectura anterior en la casilla,
+    // Un marbete (MAR...), un marbete general (PRO...) o un pase (VIS...) metido entre otras letras: lo que quedo escrito de una lectura anterior en la casilla,
     // o basura que el lector agrega antes o despues. Se toma cada tramo de letras y numeros y, dentro de el, desde el ultimo MAR o VIS.
     function embeddedCodes(code) {
         const out = [];
@@ -204,6 +204,9 @@
             if (run.length < 8) continue;
             const i = Math.max(run.lastIndexOf('MAR'), run.lastIndexOf('VIS'));
             if (i >= 0 && run.length - i >= 8) out.push(run.slice(i));
+            // El marbete general del propietario (PRO + 9, 2026-12-31): mide siempre 12, asi tambien sale con basura despues
+            const p = run.lastIndexOf('PRO');
+            if (p >= 0 && run.length - p >= 12) out.push(run.slice(p, p + 12));
         }
         return out;
     }

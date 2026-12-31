@@ -79,7 +79,13 @@
         [/^chatDeleteRun\('todos'\)/, ['whatsapp_chat_borrar']],
         [/^(openReminders|renderRemindersList|setReminderMode|renderReminderPreview|contactWhatsApp|contactSingleWhatsApp|sendReminder|resetReminderMessages|sendRemindersToAll|sendReminderTest|controlRemCampaign|continueRemCampaign|checkRemConnection|reconcileRemCampaign|resendRemCampaign|setRemFase|showRemRecipients|hideRemRecipients|setRemRecTab|renderRemRecipients|contactMyWhatsApp|openContact|contactSetKind|contactResetText|contactTextChanged|contactSendMine|contactSendServer|contactOpenStatement|sendReminderMine|remManualStart|remManualOpen|remManualNext|remManualSkip|remManualStop|remManualClose|remManualSetDest|remTogglePick|remPickAll|remClearPicks|remToggleOnlySelected|sendRemindersGarita|remEstadoSample|moraListSend)\(/, ['residentes_contactar']],
         // El estado de cuenta en PDF por WhatsApp (Mensajes, 2026-11-30): ademas de los mensajes, ver estados de cuenta
-        [/^(setReminderMode\('estado'\)|remEstadoSample\()/, ['residentes_estado']],
+        [/^setReminderMode\('estado'\)/, ['residentes_estado']],
+        // El PDF de ejemplo del recuadro: el del estado de cuenta o el del marbete general (2026-12-31)
+        [/^remEstadoSample\(/, ['residentes_estado', 'marbete_general']],
+        // El marbete general del propietario (2026-12-31): su ventana (menu de cada residente), generarlo, corregir el nombre, otro codigo,
+        // imprimir, PDF y WhatsApp, y en Mensajes masivos el cuarto tipo y descargar los de la lista. Las reglas exigen lo mismo al crear el codigo
+        [/^(openOwnerMarbete|ownerMarbeteGenerate|ownerMarbeteRefresh|ownerMarbeteSaveName|ownerMarbeteReplace|ownerMarbetePrint|ownerMarbetePDF|ownerMarbeteWhatsApp|remMarbetePrintAll)\(/, ['marbete_general']],
+        [/^setReminderMode\('marbete'\)/, ['marbete_general']],
         // Guardar el mensaje de los recordatorios para todos cambia la configuracion del condominio (settings.reminderMessages)
         [/^saveReminderMessages\(/, ['config_general']],
         // Bancos: abrir y editar cuentas, registrar movimientos y transferencias, anular. La cuenta favorita la decide el
@@ -218,7 +224,11 @@
         [['residentes_estado'], ['#residents-table-body .dropdown button[onclick^="openEstadoCuenta("]', '#modal-estado-cuenta', '#inc-balance-box', '#inc-tabs', '#inc-pane-detalle', '.ec-quick', '#inc-months',
             '#th-res-bal', '#residents-table-body td:nth-child(6)', '#residents-table-body .resident-mora',
             // El estado de cuenta en PDF por WhatsApp (Mensajes, 2026-11-30)
-            '#rem-mode-estado', '#rem-estado-box', '#rem-estado-prep']],
+            '#rem-mode-estado']],
+        // El recuadro del PDF (estado de cuenta o marbete general) y su avance
+        [['residentes_estado', 'marbete_general'], ['#rem-estado-box', '#rem-estado-prep']],
+        // El marbete general del propietario (2026-12-31)
+        [['marbete_general'], ['#residents-table-body .dropdown button[onclick^="openOwnerMarbete("]', '#modal-owner-marbete', '#rem-mode-marbete', '#rem-marbete-print']],
         [['residentes_crear'], ['#view-residents button[onclick="openModal(\'modal-resident\')"]']],
         [['residentes_editar', 'residentes_editar_limitado'], ['#residents-table-body button[onclick^="editResident("]', '#res-nav', '#res-jump-wrap', '#rem-rec-list button[onclick^="editResident("]']],
         [['residentes_editar'], ['#res-bulk-type-btn', '#modal-bulk-type', '#res-assign-fase-btn', '#rem-fase-assign', '#modal-assign-fases']],

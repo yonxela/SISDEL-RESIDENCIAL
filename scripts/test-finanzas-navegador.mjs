@@ -903,6 +903,112 @@ async function run() {
         record('con la plantilla, cada residente va con sus datos (nombre, condominio, lote, fecha y saldo) para llenarla', !!metaSent && metaSent.mode === 'estado' && metaSent.items.every((i) => i.vars && i.vars.nombre && i.vars.casa !== undefined && /^\d\d\/\d\d\/\d{4}$/.test(i.vars.fecha) && /^Q/.test(i.vars.saldo)), JSON.stringify(metaSent && metaSent.items[0]));
         await oikos(`setReminderMode('mora')`);
         }
+
+        // ───────── El marbete general del propietario (pedido del usuario el 2026-12-31) ─────────
+        console.log('\nMensajes masivos y el menu del residente: el marbete general del propietario (sin placas)');
+        {
+        const R = (await import('../finanzas/sisdel-reportes.js')).default;
+        const mbDocs = async () => (await db.collection('condominios').doc(CONDO).collection('marbetes_generales').get()).docs.map((d) => ({ id: d.id, ...d.data() }));
+        for (const d of await mbDocs()) await db.collection('condominios').doc(CONDO).collection('marbetes_generales').doc(d.id).delete();
+        await page.evaluate(`(() => { window.__staged.length = 0; window.__started.length = 0; window.__ones.length = 0; window.__tests.length = 0; window.__conn = { ok: true, connected: true, state: 'authenticated', message: '', queue: { queued: 0 }, confirming: true }; })()`);
+        // El PDF de ejemplo no crea nada (todavia no hay marbetes)
+        const mbView = await oikos(`(async () => {
+            remCampaign = null; paintReminderProgress(); await checkRemConnection(); setReminderMode('marbete'); renderRemindersList('all');
+            const d = (id) => document.getElementById(id); const hid = (id) => d(id).classList.contains('hidden');
+            const grid = d('rem-mode-grid').className;
+            return { visible: !hid('rem-mode-marbete'), selected: d('rem-mode-marbete').getAttribute('aria-checked'), title: d('rem-estado-title').textContent.trim(), print: !hid('rem-marbete-print'),
+                manualHidden: hid('rem-manual'), garitaHidden: hid('rem-garita'), box: !hid('rem-estado-box'), label: d('rem-send-all-label').textContent, preview: d('rem-estado-preview').textContent,
+                rowButtons: [...document.querySelectorAll('#reminders-list button[onclick^="sendReminder("]')].slice(0, 1).map(b => b.textContent.trim()), mine: document.querySelectorAll('#reminders-list button[onclick^="sendReminderMine("]').length,
+                n: reminderSendable(remShownList).length, first: remShownList[0] ? remShownList[0].name : '', four: /lg:grid-cols-4/.test(grid) };
+        })()`);
+        equal('Marbete general en PDF: el cuarto tipo sale (cuatro columnas), se elige, usa el recuadro del PDF con su titulo y "Descargar los de la lista", sin Mi WhatsApp ni garita.app',
+            [mbView.visible, mbView.four, mbView.selected, mbView.box, mbView.title, mbView.print, mbView.manualHidden, mbView.garitaHidden, mbView.mine], [true, true, 'true', true, 'Marbete general en PDF', true, true, true, 0]);
+        equal('el boton dice que se envia el marbete a todos y cada fila trae "Enviar PDF"', [mbView.label, mbView.rowButtons], [`Enviar el marbete a todos (${mbView.n})`, ['Enviar PDF']]);
+        record('el mensaje que acompana al PDF es el del marbete general, con el nombre del primero', mbView.preview.startsWith('Hola ' + mbView.first + ', la administración de ') && /le envía el marbete general de su propiedad .* en el archivo adjunto\. Preséntelo en la garita/.test(mbView.preview), mbView.preview);
+        await oikos(`(async () => { remEstadoSample(); await new Promise((r) => setTimeout(r, 400)); })()`);
+        equal('el PDF de ejemplo no crea ningun marbete', (await mbDocs()).length, 0);
+        // Enviar a todos: crea los codigos que faltan, arma el PDF de cada uno y crea UN envio del marbete general con su tanda
+        await oikos(`(async () => { window.confirm = () => true; await sendRemindersToAll(); })()`);
+        const sentMb = await page.evaluate(`({ staged: window.__staged, started: window.__started })`);
+        const stagedMb = sentMb.staged.flatMap((c) => c.files);
+        const startedMb = sentMb.started[0] || { items: [] };
+        equal('crea UN envio del marbete general con su tanda y un PDF por residente', [sentMb.started.length, startedMb.mode, sentMb.staged.every((c) => c.batchId === startedMb.filesBatch), stagedMb.length, startedMb.items.length], [1, 'marbete', true, mbView.n, mbView.n]);
+        const created = await mbDocs();
+        const ids = stagedMb.map((f) => f.residentId);
+        const residents = new Map((await oikos(`Store.get('residents').map(r => [String(r.id), { name: String(r.name || ''), propietario: String(r.propietario || ''), unit: String(r.unit || '') }])`)));
+        record('cada residente de la lista queda con UN marbete general vigente: codigo PRO + 9, su lote y un nombre y un apellido (del propietario o del residente)',
+            ids.every((id) => { const own = created.filter((x) => x.userId === id && x.active); const r = residents.get(id); return own.length === 1 && R.OWNER_CODE_RE.test(own[0].code) && own[0].id === own[0].code && own[0].unit === r.unit && own[0].label === (R.ownerShortName(r.propietario.trim() || r.name) || 'Propietario') && own[0].condominioId === CONDO; }),
+            JSON.stringify(created.slice(0, 3)));
+        const pdfsMb = stagedMb.map((f) => Buffer.from(f.pdf, 'base64').toString('latin1'));
+        record('cada PDF es un PDF de verdad, "Marbete general <lote>.pdf", sin placas: lleva MARBETE GENERAL, LOTE y su nombre corto',
+            pdfsMb.every((b) => b.startsWith('%PDF-')) && stagedMb.every((f) => /^Marbete general .+\.pdf$/.test(f.fileName)) && pdfsMb.every((b, i) => b.includes('MARBETE GENERAL') && !b.includes('MARBETE VEHICULAR') && b.includes(created.find((x) => x.userId === ids[i] && x.active).label.split(' ')[0])),
+            JSON.stringify(stagedMb.map((f) => f.fileName).slice(0, 3)));
+        // Otra vez: no se crean codigos nuevos (cada uno conserva el suyo)
+        await page.evaluate(`(() => { window.__staged.length = 0; window.__started.length = 0; })()`);
+        await oikos(`(async () => { await sendRemindersToAll(); })()`);
+        equal('al volver a enviar cada residente conserva su codigo (no se crean otros)', (await mbDocs()).length, created.length);
+        // Uno solo (boton Enviar PDF de su fila) y la prueba
+        await oikos(`(async () => { const b = document.querySelector('#reminders-list button[onclick^="sendReminder("]'); await sendReminder(b.dataset.id); })()`);
+        const onesMb = await page.evaluate(`window.__ones.filter((o) => o.mode === 'marbete')`);
+        record('Enviar PDF de una fila manda a ese residente su marbete general', onesMb.length === 1 && Buffer.from(onesMb[0].pdf, 'base64').subarray(0, 5).toString('latin1') === '%PDF-' && /^Marbete general /.test(onesMb[0].fileName), JSON.stringify(onesMb.map((o) => o.fileName)));
+        await oikos(`(async () => { const real = window.prompt; window.prompt = () => '55551111'; try { await sendReminderTest(); } finally { window.prompt = real; } })()`);
+        const testsMb = await page.evaluate(`window.__tests.filter((t) => t.mode === 'marbete')`);
+        record('la prueba lleva el marbete general de ejemplo', testsMb.length === 1 && Buffer.from(testsMb[0].pdf, 'base64').subarray(0, 5).toString('latin1') === '%PDF-', JSON.stringify(testsMb.map((t) => t.fileName)));
+        // Descargar los de la lista para imprimir: un solo PDF de hojas de oficio
+        const printAll = await oikos(`(async () => {
+            const real = marbetePdf; let got = null;
+            marbetePdf = async (d, m) => { const doc = await real(d, m); if (doc) { got = { mode: m, pages: doc.internal.getNumberOfPages(), items: d.cards[0].items.length, text: doc.output() }; doc.save = () => {}; } return doc; };
+            try { window.confirm = () => true; await remMarbetePrintAll(); } finally { marbetePdf = real; }
+            return got && { mode: got.mode, pages: got.pages, items: got.items, general: got.text.includes('MARBETE GENERAL'), footer: got.text.includes('Marbetes generales') };
+        })()`);
+        equal('Descargar los de la lista: un PDF de hojas (9 por hoja) con todos los marbetes generales de la lista', printAll && [printAll.mode, printAll.items, printAll.pages, printAll.general, printAll.footer], ['sheet', mbView.n, Math.ceil(mbView.n / 9), true, true]);
+        await oikos(`setReminderMode('mora')`);
+        // El menu del residente: su ventana, corregir el nombre y otro codigo
+        const someone = ids[0];
+        const win = await oikos(`(async () => {
+            closeModal('modal-reminders'); openOwnerMarbete(${JSON.stringify(someone)}); await new Promise((r) => setTimeout(r, 600));
+            const body = document.getElementById('omm-body');
+            return { open: !document.getElementById('modal-owner-marbete').classList.contains('hidden-section'), card: !!body.querySelector('.mbc.owner'), band: (body.querySelector('.mbc-band') || {}).textContent || '', name: (body.querySelector('.mbc-name') || {}).textContent || '', qr: !!body.querySelector('.mbc-qr svg'), actions: !document.getElementById('omm-actions').classList.contains('hidden'), label: (document.getElementById('omm-label') || {}).value };
+        })()`);
+        const mine = created.find((x) => x.userId === someone && x.active);
+        equal('la ventana "Marbete general" del residente: su tarjeta sin placas (LOTE en la franja), el QR, el nombre corto y las salidas', [win.open, win.card, win.band, win.name, win.qr, win.actions, win.label], [true, true, !mine.unit ? 'SIN LOTE' : /^(casa|lote)\b/i.test(mine.unit) ? mine.unit.toUpperCase() : 'LOTE ' + mine.unit, mine.label, true, true, mine.label]);
+        await oikos(`(async () => { document.getElementById('omm-label').value = 'Ana Ejemplo'; await ownerMarbeteSaveName(); })()`);
+        const renamed = (await mbDocs()).find((x) => x.id === mine.id);
+        equal('corregir el nombre lo guarda a mano (labelManual) en el mismo codigo, con quien lo cambio', [renamed.label, renamed.labelManual, renamed.active, typeof renamed.updatedById === 'string' && renamed.updatedById.length > 0], ['Ana Ejemplo', true, true, true]);
+        await oikos(`(async () => { window.confirm = () => true; await ownerMarbeteReplace(); })()`);
+        const after = (await mbDocs()).filter((x) => x.userId === someone);
+        const old = after.find((x) => x.id === mine.id), fresh = after.find((x) => x.active);
+        equal('Generar otro codigo: el anterior queda anulado (apunta al nuevo) y el nuevo conserva el nombre corregido; nada se borra',
+            [after.length, old.active, old.replacedBy === (fresh && fresh.id), fresh && fresh.label, fresh && fresh.labelManual, fresh && R.OWNER_CODE_RE.test(fresh.id)], [2, false, true, 'Ana Ejemplo', true, true]);
+        await oikos(`closeModal('modal-owner-marbete')`);
+        // Si el lote del residente cambia, la ventana lo dice y "Poner al dia" lo corrige en el mismo codigo (abrirla no escribe nada)
+        await db.collection('condominios').doc(CONDO).collection('marbetes_generales').doc(fresh.id).update({ unit: 'X-9' });
+        const stale = await oikos(`(async () => {
+            for (let i = 0; i < 50 && (ownerMarbeteMap.get(${JSON.stringify(someone)}) || {}).unit !== 'X-9'; i++) await new Promise((r) => setTimeout(r, 100));
+            await new Promise((r) => setTimeout(r, 400));   // closeModal esconde la ventana 300 ms despues: abrirla antes la dejaria escondida
+            openOwnerMarbete(${JSON.stringify(someone)}); await new Promise((r) => setTimeout(r, 300));
+            const shown = !!document.getElementById('omm-stale');
+            await ownerMarbeteRefresh(); await new Promise((r) => setTimeout(r, 300));
+            const gone = !document.getElementById('omm-stale');
+            closeModal('modal-owner-marbete');
+            return { shown, gone };
+        })()`);
+        const refreshed = (await mbDocs()).find((x) => x.id === fresh.id);
+        equal('si cambia el lote del residente, la ventana lo avisa y "Poner al dia" lo corrige en el mismo codigo', [stale.shown, stale.gone, refreshed.unit, refreshed.active, refreshed.label], [true, true, residents.get(someone).unit, true, 'Ana Ejemplo']);
+        // Un residente que no esta en la lista de envio: su ventana ofrece generarlo
+        const none = await oikos(`(async () => {
+            const r = Store.get('residents').find((x) => !ownerMarbeteOf(x));
+            if (!r) return null;
+            openOwnerMarbete(r.id); await new Promise((res) => setTimeout(res, 300));
+            const gen = !!document.getElementById('omm-generate');
+            await ownerMarbeteGenerate(); await new Promise((res) => setTimeout(res, 300));
+            const card = !!document.querySelector('#omm-body .mbc.owner');
+            closeModal('modal-owner-marbete');
+            return { id: String(r.id), gen, card };
+        })()`);
+        record('sin marbete, la ventana ofrece "Generar marbete general" y al generarlo sale la tarjeta', none === null || (none.gen && none.card && (await mbDocs()).some((x) => x.userId === none.id && x.active)), JSON.stringify(none));
+        }
+
         // Lo deja como estaba
         await oikos(`(() => { Store.get = window.__origGet; window.confirm = window.__realConfirm; closeModal('modal-reminders'); try { localStorage.removeItem('sisdel_rem_modo'); } catch (e) {} })()`);
         await page.evaluate(`(() => { window.sisdelWhatsApp = window.__realWa; })()`);
@@ -3145,7 +3251,7 @@ async function run() {
         })()`);
         equal('cada residente trae tres puntos, el lapiz y tres puntos', pmOut.botones, ['Estado de cuenta y mensajes', 'Editar', 'Más opciones']);
         equal('izquierda: estado de cuenta y mensajes (con Enviar clave de acceso: el administrador ve las claves); derecha: lo demas, con Generar codigo boton de panico', [pmOut.izq, pmOut.der],
-            [['Estado de Cuenta', 'Reimprimir último pago', 'Historial de pagos', 'Actualización de saldo', 'Contactar', 'Enviar desde mi WhatsApp', 'Enviar clave de acceso', 'Chat de WhatsApp'], ['Cargar cuotas por mes', 'Generar marbete', 'Gestionar visita', 'Generar código botón de pánico', 'Finiquitar relación', 'Eliminar']]);
+            [['Estado de Cuenta', 'Reimprimir último pago', 'Historial de pagos', 'Actualización de saldo', 'Contactar', 'Enviar desde mi WhatsApp', 'Enviar clave de acceso', 'Chat de WhatsApp'], ['Cargar cuotas por mes', 'Generar marbete', 'Marbete general', 'Gestionar visita', 'Generar código botón de pánico', 'Finiquitar relación', 'Eliminar']]);
         equal('el boton de la izquierda abre solo su menu', pmOut.soloIzq, [true, false]);
         equal('el codigo del boton de panico: la tarjeta del vecino con su QR y el enlace con su condominio y su id (sin codigo de acceso)',
             [pmOut.modal.abierta, pmOut.modal.url, pmOut.modal.qr, /BOTÓN DE PÁNICO/.test(pmOut.modal.tarjeta), /Ana García/.test(pmOut.modal.tarjeta), pmOut.modal.botones], [true, `${BASE}/panico.html?c=${CONDO}&v=u-ana`, 1, true, true, [false, false, false, false]]);

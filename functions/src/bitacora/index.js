@@ -96,5 +96,7 @@ module.exports = {
     auditPanicConfig: audit('panico_config'),
     // Panel del vecino: marbete y pases de visita encendidos o apagados para todos los vecinos (Configuracion > Panel del vecino)
     auditVecinoConfig: audit('vecino_config'),
+    // Marbete general del propietario (2026-12-31): cada codigo creado, cada nombre corregido y cada codigo anulado
+    auditOwnerMarbetes: audit('marbetes_generales'),
     record, AUDITED
 };

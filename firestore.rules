@@ -44,6 +44,31 @@ service cloud.firestore {
     }
     function memberRole(condoId) { return memberDoc(condoId).get('role', ''); }
     function isResident(condoId) { return inCondo(condoId) && residentWith(condoId, memberDoc(condoId)); }
+    // Marbete general del propietario (match /marbetes_generales): el documento nuevo y lo que se puede corregir despues
+    function ownerMarbeteNewOk(condoId, code) {
+      let d = request.resource.data;
+      return code.matches('^PRO[A-HJKMNP-Z2-9]{9}$')
+        && d.keys().hasOnly(['code', 'condominioId', 'userId', 'label', 'unit', 'labelManual', 'active', 'createdAt', 'createdById', 'createdByName'])
+        && d.code == code && d.condominioId == condoId
+        && d.userId is string && d.userId.size() > 0 && d.userId.size() <= 200
+        && d.label is string && d.label.size() > 0 && d.label.size() <= 60
+        && d.unit is string && d.unit.size() <= 40
+        && d.active == true
+        && (!('labelManual' in d) || d.labelManual is bool)
+        && d.createdAt is string && d.createdById == request.auth.uid
+        && d.createdByName is string && d.createdByName.size() <= 120;
+    }
+    function ownerMarbeteUpdateOk() {
+      let d = request.resource.data;
+      return d.diff(resource.data).affectedKeys().hasOnly(['label', 'unit', 'labelManual', 'active', 'updatedAt', 'updatedById', 'updatedByName', 'revokedAt', 'revokedById', 'revokedByName', 'replacedBy'])
+        && d.label is string && d.label.size() > 0 && d.label.size() <= 60
+        && d.unit is string && d.unit.size() <= 40
+        && d.active is bool && (d.active == false || resource.data.active == true)
+        && (!('labelManual' in d) || d.labelManual is bool)
+        && d.updatedById == request.auth.uid
+        && d.updatedByName is string && d.updatedByName.size() <= 120
+        && (!('replacedBy' in d) || (d.replacedBy is string && d.replacedBy.matches('^PRO[A-HJKMNP-Z2-9]{9}$')));
+    }
     function residentWith(condoId, m) { return memberOk(condoId, m) && m.get('role', '') == 'vecino'; }
     // El auditor es de solo lectura: no marca mensajes como leidos ni escribe nada
     function notAuditor(condoId) { return memberRole(condoId) != 'auditor'; }
@@ -140,6 +165,7 @@ service cloud.firestore {
     function pFinanzasResidentesEditar(c) { return pFinanzasUsar(c) && childOk(c, 'finanzas.residentes_editar'); }
     function pFinanzasResidentesEditarLimitado(c) { return pFinanzasUsar(c) && childOn(c, 'finanzas.residentes_editar_limitado'); }
     function pFinanzasResidentesContactar(c) { return pFinanzasUsar(c) && childOk(c, 'finanzas.residentes_contactar'); }
+    function pFinanzasMarbeteGeneral(c) { return pFinanzasUsar(c) && childAuto(c, 'finanzas.marbete_general', ['admin']); }
     function pFinanzasCuotasMes(c) { return pFinanzasUsar(c) && childOn(c, 'finanzas.cuotas_mes'); }
     function pFinanzasPagosRegistrar(c) { return pFinanzasUsar(c) && childOk(c, 'finanzas.pagos_registrar'); }
     function pFinanzasEgresosRegistrar(c) { return pFinanzasUsar(c) && childOk(c, 'finanzas.egresos_registrar'); }
@@ -478,6 +504,20 @@ service cloud.firestore {
           || pVehiculosEliminar(condoId)
           || (pUsuariosEliminar(condoId) && ownerGone(resource.data.userId))
           || (isResident(condoId) && pVecinoVehiculosQuitar(condoId) && isOwner());
+      }
+
+      // MARBETE GENERAL del propietario (2026-12-31): sin placas, para identificar al propietario en la garita. El id del documento
+      // es el codigo del QR (PRO + 9 letras o numeros). Lo crea y lo corrige quien tiene "Marbete general del propietario"; lo leen
+      // la garita y la oficina (ver vehiculos), quien lo genera y el propio vecino. Nadie lo borra: uno que se reemplaza queda con
+      // active false (y la garita lo rechaza); uno anulado no vuelve a valer.
+      match /marbetes_generales/{code} {
+        allow read: if isMaster()
+          || pVehiculosVer(condoId)
+          || pFinanzasMarbeteGeneral(condoId)
+          || (isResident(condoId) && resource.data.userId == request.auth.uid);
+        allow create: if (isMaster() || pFinanzasMarbeteGeneral(condoId)) && ownerMarbeteNewOk(condoId, code);
+        allow update: if (isMaster() || pFinanzasMarbeteGeneral(condoId)) && ownerMarbeteUpdateOk();
+        allow delete: if false;
       }
 
       // toRole 'usuario' + toUserId: el mensaje personal que Finanzas manda a UN vecino por garita.app (con su saldo; lo escribe la

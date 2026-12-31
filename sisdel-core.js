@@ -849,6 +849,20 @@ const SISDEL = (() => {
         } catch (error) { reportError('getVehicleByQR', error); return null; }
     }
 
+    // Marbete general del propietario (2026-12-31): el codigo del QR (PRO + 9) es el id del documento en
+    // condominios/{c}/marbetes_generales. La garita lo lee por su id (una lectura, sin consultas); null si no existe
+    const OWNER_CODE_RE = /^PRO[A-HJKMNP-Z2-9]{9}$/;
+    async function getOwnerMarbete(qrCode, condominioId) {
+        try {
+            const code = normalizeCode(qrCode);
+            const scope = condominioId || sessionCondoId();
+            if (!code || !OWNER_CODE_RE.test(code) || !scope) return null;
+            await authReady();
+            const snap = await sub(scope, 'marbetes_generales').doc(code).get(SERVER);
+            return snap.exists ? { id: snap.id, ...snap.data() } : null;
+        } catch (error) { reportError('getOwnerMarbete', error); return null; }
+    }
+
     async function deleteVehicle(vehicleId) {
         try {
             await authReady();
@@ -1372,7 +1386,7 @@ const SISDEL = (() => {
         getUsers, getUserByCode, getUserById, createUser, updateUser, deleteUser, hasFinanceMovements, getUsersByPaymentStatus, generateAccessCode, isValidCodeFormat,
         getFinanceResident, getFinanceResidents, saveFinanceResident, ownerGroupOf,
         getVisits, getVisitsByUser, getVisitsBetween, getTodayVisits, createVisit, getVisitQuotaUsed, updateVisit, getVisitByQR, markVisitAsEntered, markVisitAsExited, isVisitInside,
-        getVehicles, createVehicle, getVehicleByQR, deleteVehicle,
+        getVehicles, createVehicle, getVehicleByQR, getOwnerMarbete, deleteVehicle,
         getMessages, createMessage, markMessageRead, deleteMessage,
         createCameraLog, getCameraLogsToday, getCameraLogsBetween, subscribeCameraLogs,
         createExit, getExitsBetween, getExitsToday,

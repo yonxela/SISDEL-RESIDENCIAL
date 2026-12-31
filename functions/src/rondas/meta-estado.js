@@ -9,7 +9,7 @@
 // scripts/set-whatsapp-plantillas.mjs):
 //   metaToken, metaPhoneId            claves de Meta (secretas)
 //   channel: 'meta'                   manda SOLO por Meta (sin caer a UltraMsg); sin esto todo sigue como antes
-//   metaTemplates: { mora, general, estado }  { name, language, params: ['nombre', 'casa', ...], body, header? }  (no secretas)
+//   metaTemplates: { mora, general, estado, marbete }  { name, language, params: ['nombre', 'casa', ...], body, header? }  (no secretas)
 //   La de estado (estado_cuenta, pedido del usuario el 2026-11-30) lleva un DOCUMENTO arriba (header: 'document'): el estado de
 //   cuenta en PDF de cada vecino, que OIKOS arma y el servidor sube a Meta antes de mandar (uploadMedia + sendTemplateWithDocument).
 const TIMEOUT_MS = 10000;
@@ -36,6 +36,13 @@ const DEFAULT_TEMPLATES = {
         name: 'estado_cuenta', language: 'es', header: 'document', params: ['nombre', 'condominio', 'casa', 'fecha', 'saldo'],
         body: 'Hola {{1}}, la administración de {{2}} le envía el estado de cuenta de su propiedad {{3}} al {{4}}, en el archivo adjunto. Saldo pendiente: {{5}}. Si ya realizó su pago, se lo agradecemos y puede ignorar este mensaje.'
     },
+    // La del MARBETE GENERAL EN PDF (pedido del usuario el 2026-12-31: el marbete del propietario sin placas, para identificarse en la
+    // garita): Utilidad, con el PDF de cada vecino como documento arriba. Se crea en Meta con set-whatsapp-plantillas.mjs
+    // --crear-marbete y, aprobada, se carga con --marbete. El mismo texto que manda OIKOS sin plantilla (REM_MARBETE_TEXT)
+    marbete: {
+        name: 'marbete_general', language: 'es', header: 'document', params: ['nombre', 'condominio', 'casa'],
+        body: 'Hola {{1}}, la administración de {{2}} le envía el marbete general de su propiedad {{3}} en el archivo adjunto. Preséntelo en la garita para identificarse como propietario.'
+    },
     // La del CHAT de OIKOS (enviada el 2026-11-27, Marketing: como Utilidad Meta la rechazaba): lo escrito en el chat, corto, como
     // un mensaje normal, para escribirle a un vecino fuera de las 24 horas. Se carga con set-whatsapp-plantillas.mjs --chat
     chat: {
@@ -58,12 +65,12 @@ function normalizeTemplate(raw, variables = VARIABLES) {
     // Una plantilla con un documento arriba (el estado de cuenta en PDF): cada envio lleva su archivo
     return { name, language, params, body: String(raw.body || ''), ...(raw.header === 'document' ? { header: 'document' } : {}) };
 }
-// Plantilla de un tipo de aviso: 'mora' (mensaje por morosidad), 'varios' (mensajes varios: la general) o 'estado' (el estado de
-// cuenta en PDF: solo vale si su plantilla lleva el documento arriba)
+// Plantilla de un tipo de aviso: 'mora' (mensaje por morosidad), 'varios' (mensajes varios: la general), 'estado' (el estado de
+// cuenta en PDF) o 'marbete' (el marbete general en PDF): las dos de PDF solo valen si su plantilla lleva el documento arriba
 function templateFor(config, mode) {
-    const key = mode === 'varios' ? 'general' : mode === 'estado' ? 'estado' : 'mora';
+    const key = mode === 'varios' ? 'general' : mode === 'estado' ? 'estado' : mode === 'marbete' ? 'marbete' : 'mora';
     const tpl = normalizeTemplate(config && config.metaTemplates && config.metaTemplates[key]);
-    if (key === 'estado' && tpl && tpl.header !== 'document') return null;
+    if ((key === 'estado' || key === 'marbete') && tpl && tpl.header !== 'document') return null;
     return tpl;
 }
 // Meta rechaza parametros vacios, con saltos de linea, tabuladores o mas de 4 espacios seguidos

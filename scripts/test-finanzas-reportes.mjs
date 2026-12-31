@@ -990,6 +990,35 @@ console.log('\nReporte gerencial: correccion de saldos');
         [['c', 'b', 'a', 'h', 'e'], ['b', 'a', 'c', 'e', 'h'], ['e', 'h', 'b', 'c', 'a']]);
 }
 
+console.log('\nMarbete general del propietario: un nombre y un apellido, y su codigo');
+{
+    const n = R.ownerShortName;
+    equal('dos nombres y dos apellidos: el primer nombre y el primer apellido, con mayusculas y acentos bien',
+        [n('JUAN CARLOS PÉREZ LÓPEZ'), n('maría josé castillo ramírez')], ['Juan Pérez', 'María Castillo']);
+    equal('tres palabras: si la segunda es otro nombre comun va el apellido; si no, se toma como apellido',
+        [n('JUAN CARLOS PEREZ'), n('Juan Pérez López'), n('MARIA JOSE CASTILLO')], ['Juan Perez', 'Juan Pérez', 'Maria Castillo']);
+    equal('las particulas van con su apellido ("de León", "de la Cruz") y el apellido de casada queda fuera',
+        [n('JUAN DE LEÓN PÉREZ'), n('JOSE ANTONIO DE LA CRUZ MENDEZ'), n('ANA LÓPEZ DE GARCÍA'), n('ROSA AMELIA MORALES VDA. DE SOTO'), n('MARIA DE LOS ANGELES LOPEZ GARCIA')],
+        ['Juan de León', 'Jose de la Cruz', 'Ana López', 'Rosa Morales', 'Maria Lopez']);
+    equal('dos personas en un mismo nombre: la primera; una sola palabra o dos, tal cual', [n('JUAN PEREZ Y MARIA LOPEZ'), n('Pedro'), n('LUIS GARCIA')], ['Juan Perez', 'Pedro', 'Luis Garcia']);
+    equal('una empresa queda con su nombre (las siglas igual)', [n('UNION EMPRESARIAL'), n('INVERSIONES LA PERLA, S.A.'), n('Inversiones La Perla, S.A.')], ['Union Empresarial', 'Inversiones La Perla, S.A.', 'Inversiones La Perla, S.A.']);
+    equal('sin nombre, vacio; nunca pasa de 40 letras', [n(''), n(null), n('X'.repeat(80) + ' Y').length <= 40], ['', '', true]);
+    const seq = [0.01, 0.5, 0.99, 0.2, 0.7, 0.33, 0.1, 0.9, 0.45];
+    let i = 0;
+    const code = R.newOwnerCode(() => seq[i++ % seq.length]);
+    yes('el codigo: PRO y 9 letras o numeros sin los que se confunden (0, O, 1, I, L)', R.OWNER_CODE_RE.test(code) && code.length === 12 && !/[01ILO]/.test(code.slice(3)));
+    const many = new Set(Array.from({ length: 500 }, () => R.newOwnerCode()));
+    yes('500 codigos al azar: todos validos y distintos', many.size === 500 && [...many].every((c) => R.OWNER_CODE_RE.test(c)));
+    yes('el codigo de las reglas, el de la garita y el del nucleo son el mismo', (() => {
+        const rules = fs.readFileSync(new URL('../firestore.rules', import.meta.url), 'utf8');
+        const garita = fs.readFileSync(new URL('../garita.html', import.meta.url), 'utf8');
+        const core = fs.readFileSync(new URL('../sisdel-core.js', import.meta.url), 'utf8');
+        const fin = fs.readFileSync(new URL('../finanzas.html', import.meta.url), 'utf8');
+        return rules.includes("'^PRO[A-HJKMNP-Z2-9]{9}$'") && garita.includes('/^PRO[A-HJKMNP-Z2-9]{9}$/') && core.includes('/^PRO[A-HJKMNP-Z2-9]{9}$/')
+            && fin.includes("const OWNER_CHARS = '" + R.OWNER_CODE_CHARS + "'") && R.OWNER_CODE_RE.source === '^PRO[A-HJKMNP-Z2-9]{9}$';
+    })());
+}
+
 console.log(`\nResultado: ${passed} correctas, ${failures.length} fallas`);
 if (failures.length) failures.forEach((f) => console.log(`  - ${f}`));
 process.exit(failures.length ? 1 : 0);

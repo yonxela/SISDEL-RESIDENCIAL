@@ -46,6 +46,8 @@
         .lov-card.ok .lov-medal { background: linear-gradient(145deg, #5DCAA5, #0F6E56); color: #E1F5EE; }
         .lov-card.late .lov-medal { background: linear-gradient(145deg, #E24B4A, #A32D2D); color: #FCEBEB; }
         .lov-card.bad .lov-medal { background: linear-gradient(145deg, #7f1d1d, #3b0a0a); color: #fee2e2; }
+        /* Marbete general del propietario (2026-12-31): azul, solo identifica (no dice si esta al dia) */
+        .lov-card.owner .lov-medal { background: linear-gradient(145deg, #60a5fa, #1d4ed8); color: #eff6ff; }
         .lov-icon { font-size: clamp(2.2rem, 5vw, 4rem); line-height: 1; font-weight: 800; }
         .lov-word { font-size: clamp(1.1rem, 2.2vw, 1.8rem); font-weight: 800; letter-spacing: 2px; margin-top: .4rem; padding: 0 .5rem; line-height: 1.1; }
         .lov-word.long { font-size: clamp(.85rem, 1.5vw, 1.2rem); letter-spacing: 1px; }
@@ -141,6 +143,7 @@
         .cg-medal.ok { background: linear-gradient(145deg, #5DCAA5, #0F6E56); color: #E1F5EE; }
         .cg-medal.late { background: linear-gradient(145deg, #E24B4A, #A32D2D); color: #FCEBEB; }
         .cg-medal.bad { background: linear-gradient(145deg, #7f1d1d, #3b0a0a); color: #fee2e2; }
+        .cg-medal.owner { background: linear-gradient(145deg, #60a5fa, #1d4ed8); color: #eff6ff; }
         .cg-lastbody { min-width: 0; flex: 1; }
         .cg-lastbody .nm { font-size: 1.05rem; font-weight: 800; overflow-wrap: anywhere; }
         .cg-lastbody .mt { font-size: .78rem; color: var(--cg-sub); margin-top: .1rem; overflow-wrap: anywhere; }
@@ -439,10 +442,10 @@
     <script src="https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/12.19.0/firebase-functions-compat.js"></script>
     <script src="firebase-client.js?v=20260929"></script>
-    <script src="privilegios.js?v=20261222a"></script>
+    <script src="privilegios.js?v=20261231a"></script>
     <script src="accesos.js?v=20261123c"></script>
-    <script src="lector-codigos.js?v=20261202a"></script>
-    <script src="sisdel-core.js?v=20261222a"></script>
+    <script src="lector-codigos.js?v=20261231a"></script>
+    <script src="sisdel-core.js?v=20261231a"></script>
     <script src="rondas-core.js?v=20261218a"></script>
     <script src="sirena.js?v=20261209b"></script>
     <script src="audio-panico.js?v=20261218d"></script>
@@ -711,6 +714,15 @@
             // Si no se pudo guardar el movimiento ya ocurrio (la puerta ya se abrio): se avisa en pantalla.
             async function logAccess(direction, verification) {
                 const { obj, type, via } = verification;
+                if (type === 'owner') {
+                    // Marbete general del propietario: el registro guarda lo mismo que se ve al leerlo (un nombre, un apellido y el lote)
+                    const data = { at: verification.at, direction, via: via || 'codigo', outcome: 'autorizado', moroso: false, userId: obj.userId || '',
+                        name: obj.label || '', casa: obj.unit || '', fase: '', kind: 'residente', reason: `Marbete general: ${obj.label || ''} — Lote ${obj.unit || 'N/A'}` };
+                    let saved = await SISDEL.createAccess(condoId, data);
+                    if (!saved && data.via === 'lector') saved = await SISDEL.createAccess(condoId, { ...data, via: 'qr' });
+                    if (!saved) SISDEL.showToast('El movimiento se hizo, pero no se pudo guardar en el registro de accesos. Avise a la administración.', 'warning');
+                    return saved;
+                }
                 const resident = type === 'resident' ? obj : (obj.userId ? await SISDEL.getUserById(obj.userId) : null);
                 const moroso = !!resident && resident.paymentStatus === SISDEL.PAYMENT_STATUS.MOROSO;
                 const base = {
@@ -866,6 +878,25 @@
                             showBigStatusScreen('success', 'AL DÍA', `Placa: ${esc(obj.plate)}`);
                         }
                     }
+                } else if (type === 'owner') {
+                    // Marbete general del propietario (2026-12-31): solo un nombre, un apellido y el lote; no dice si esta al dia
+                    const shortName = obj.label || 'Propietario';
+                    const ownerInfo = `<p><strong>Propietario:</strong> ${esc(shortName)}</p><p><strong>Lote:</strong> ${esc(obj.unit || 'N/A')}</p>`;
+                    const resident = obj.active === false ? null : await SISDEL.getUserById(obj.userId);
+                    if (obj.active === false || !resident || resident.active === false) {
+                        icon.textContent = '⛔';
+                        title.textContent = obj.active === false ? 'MARBETE NO VÁLIDO' : 'ACCESO DENEGADO';
+                        title.style.color = 'var(--danger)';
+                        info.innerHTML = `${ownerInfo}<hr style="margin:0.5rem 0; opacity:0.1;">
+                        <p style="color:var(--danger); font-weight:bold;">${obj.active === false ? 'Este marbete general fue reemplazado por otro: ya no sirve.' : 'El propietario de este marbete ' + (resident ? 'está desactivado.' : 'ya no está registrado.')}</p>`;
+                        btnConfirm.style.display = 'none';
+                        showBigStatusScreen('error', obj.active === false ? 'NO VÁLIDO' : 'NO ACTIVO', `Lote: ${esc(obj.unit || 'N/A')}`);
+                    } else {
+                        icon.textContent = '👤';
+                        title.textContent = 'PROPIETARIO IDENTIFICADO';
+                        title.style.color = 'var(--accent)';
+                        info.innerHTML = `${ownerInfo}<hr style="margin:0.5rem 0; opacity:0.1;"><p>Marbete general (sin vehículo).</p>`;
+                    }
                 } else if (type === 'resident') {
                     const isMoroso = obj.paymentStatus === SISDEL.PAYMENT_STATUS.MOROSO;
                     if (obj.active === false) {
@@ -938,6 +969,10 @@
                     );
                     note('Ingreso de vehículo registrado');
 
+                } else if (type === 'owner') {
+                    await logCamera(condoId, 'PROPIETARIO', 'Authorized', `Marbete general: ${obj.label || ''} — Lote ${obj.unit || 'N/A'}`);
+                    note('Ingreso del propietario registrado');
+
                 } else if (type === 'resident') {
                     // Registrar ingreso de residente por código QR en camera_logs
                     const isMoroso = obj.paymentStatus === SISDEL.PAYMENT_STATUS.MOROSO;
@@ -977,6 +1012,9 @@
                         reason: `Marbete QR: ${obj.brand || ''} ${obj.model || ''} (${obj.color || ''})`.trim()
                     });
                     if (saved) note('Salida de vehículo registrada');
+                } else if (type === 'owner') {
+                    saved = await SISDEL.createExit(condoId, 'residente', { name: obj.label || '', casa: obj.unit || '', userId: obj.userId, reason: 'Marbete general' });
+                    if (saved) note('Salida del propietario registrada');
                 } else if (type === 'resident') {
                     saved = await SISDEL.createExit(condoId, 'residente', {
                         name: obj.name, casa: obj.casa, userId: obj.id, reason: 'Acceso QR'
@@ -1012,6 +1050,11 @@
             // --- Verification Logic for Input Codes ---
             // Que es lo que se leyo (sin tocar la pantalla): { obj, type } o null
             async function findCode(code) {
+                // 0. El marbete general del propietario (PRO + 9): una lectura por su id, solo en este condominio
+                if (/^PRO[A-HJKMNP-Z2-9]{9}$/.test(String(code || '').trim().toUpperCase())) {
+                    const owner = await SISDEL.getOwnerMarbete(code, condoId);
+                    return owner && owner.condominioId === condoId ? { obj: owner, type: 'owner' } : null;
+                }
                 // 1. Is it a Visit Code? 2. Is it a Vehicle/Marbete Code? (las dos consultas a la vez: la lectura debe verse de inmediato)
                 const [visit, vehicle] = await Promise.all([SISDEL.getVisitByQR(code), SISDEL.getVehicleByQR(code)]);
                 if (visit) return { obj: visit, type: 'visit' };
@@ -1143,7 +1186,7 @@
                 const cfg = loadCfg();
                 let scannerOn = loadPref(), reading = false, lastCode = '', lastAt = 0, queue = Promise.resolve(), testing = false;
                 const clock = (ms) => new Date(ms).toLocaleTimeString('es-GT', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
-                const KIND = { vehicle: 'marbete de vecino', visit: 'pase de visita', resident: 'clave de vecino' };
+                const KIND = { vehicle: 'marbete de vecino', visit: 'pase de visita', resident: 'clave de vecino', owner: 'marbete general del propietario' };
                 // Un lector USB escribe en la ventana que tenga el foco: si garita.app no esta al frente, las lecturas se van a otro lado sin que nadie lo note
                 const pageFocused = () => document.visibilityState !== 'hidden' && (typeof document.hasFocus !== 'function' || document.hasFocus());
                 const TITLES = {
@@ -1226,7 +1269,7 @@
                 const pendAdd = (rec) => pendWrite(pendRead().filter((r) => r.id !== rec.id).concat(rec));
                 const pendDrop = (id) => pendWrite(pendRead().filter((r) => r.id !== id));
                 // Solo lo que hace falta para registrar (nunca claves ni datos de mas)
-                const SLIM = { vehicle: ['id', 'userId', 'plate', 'brand', 'model', 'color'], visit: ['id', 'userId', 'visitorName', 'casa', 'vehiclePlate', 'visitType', 'visitorInfo'], resident: ['id', 'name', 'casa', 'fase', 'paymentStatus'] };
+                const SLIM = { vehicle: ['id', 'userId', 'plate', 'brand', 'model', 'color'], visit: ['id', 'userId', 'visitorName', 'casa', 'vehiclePlate', 'visitType', 'visitorInfo'], resident: ['id', 'name', 'casa', 'fase', 'paymentStatus'], owner: ['id', 'code', 'userId', 'label', 'unit'] };
                 const slim = (type, obj) => Object.fromEntries(SLIM[type].filter((k) => obj[k] !== undefined).map((k) => [k, obj[k]]));
                 const makeRec = (type, obj, direction) => ({ id: 'l' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7), type, obj: slim(type, obj), direction, at: new Date().toISOString() });
 
@@ -1296,7 +1339,7 @@
                     if (current.rec) pendAdd(current.rec);
                     startCountdown();
                     playTone(m.tone);
-                    reads.unshift({ tone: m.tone, short: m.tone === 'bad' ? 'NO' : m.word === 'VISITA AUTORIZADA' ? 'VISITA' : m.word, name: m.name, plate: m.plate || '', info: m.info || '', time: hhmm(new Date().toISOString()) });
+                    reads.unshift({ tone: m.tone, short: m.tone === 'bad' ? 'NO' : m.word === 'VISITA AUTORIZADA' ? 'VISITA' : m.word === 'PROPIETARIO' ? 'DUEÑO' : m.word, name: m.name, plate: m.plate || '', info: m.info || '', time: hhmm(new Date().toISOString()) });
                     reads.length = Math.min(reads.length, 3);
                     paintReads();
                 }
@@ -1319,6 +1362,17 @@
                     if (!found && scan.panic) return bad('NO ES UN MARBETE', 'QR del botón de pánico', 'Este código es el del botón de pánico de un vecino y no sirve para entrar. Pida el marbete del vehículo, el pase de la visita o la clave del vecino.', '', true);
                     if (!found) return bad('NO REGISTRADO', 'Código no registrado', 'El código no es válido o no pertenece a este condominio.', scan.raw || scan.code, true);
                     const { obj, type } = found;
+                    if (type === 'owner') {
+                        // Marbete general del propietario (pedido del usuario el 2026-12-31): SOLO un nombre, un apellido y el lote
+                        // (sin la fase, el vehiculo ni si esta al dia). Uno reemplazado o de un vecino que ya no esta, no vale
+                        const shortName = obj.label || 'Propietario';
+                        const lot = !obj.unit ? 'SIN LOTE' : /^(casa|lote)\b/i.test(String(obj.unit).trim()) ? String(obj.unit).trim().toUpperCase() : 'LOTE ' + obj.unit;
+                        if (obj.active === false) return bad('NO VÁLIDO', shortName, 'Este marbete general fue reemplazado por otro: ya no sirve. Pida el marbete nuevo a la administración.', lot, true);
+                        const resident = await SISDEL.getUserById(obj.userId);
+                        if (!resident || resident.active === false) return bad('NO ACTIVO', shortName, `El propietario de este marbete ${resident ? 'está desactivado' : 'ya no está registrado'}.`, lot);
+                        return { ...base, tone: 'owner', icon: '✓', word: 'PROPIETARIO', long: true, name: shortName, plate: lot, info: 'Marbete general',
+                            rec: g.ingreso ? makeRec('owner', obj, 'entrada') : null, canFlip: !!(g.ingreso && g.salida) };
+                    }
                     if (type === 'vehicle') {
                         const resident = await SISDEL.getUserById(obj.userId);
                         if (!resident || resident.active === false) return bad('NO ACTIVO', resident ? resident.name : 'Marbete sin vecino', `El vecino dueño de este marbete ${resident ? 'está desactivado' : 'ya no existe'}.`, obj.plate);
@@ -1406,7 +1460,7 @@
                         fb.db.collection('_diag').add({
                             page: 'garita-lector', at: new Date().toISOString(), uid: user ? user.uid : null, role: session.role || null, condominioId: condoId,
                             ms: { kind, length: raw.length, avgGap: s.avgGap ?? null, medianGap: s.medianGap ?? null, maxGap: s.maxGap ?? null, endedBy: s.endedBy || '', mode: s.mode || '', machine: !!s.machine },
-                            net: { shape: raw.slice(0, 40).replace(/[A-Za-zÑñ]/g, 'A').replace(/[0-9]/g, '9'), prefix: /^(MAR|VIS)/i.test(raw) ? raw.slice(0, 3).toUpperCase() : '', panic: !!s.panic, platform: String(navigator.platform || '').slice(0, 40) },
+                            net: { shape: raw.slice(0, 40).replace(/[A-Za-zÑñ]/g, 'A').replace(/[0-9]/g, '9'), prefix: /^(MAR|VIS|PRO)/i.test(raw) ? raw.slice(0, 3).toUpperCase() : '', panic: !!s.panic, platform: String(navigator.platform || '').slice(0, 40) },
                             ua: String(navigator.userAgent).slice(0, 200)
                         }).catch(() => {});
                     } catch (e) { /* el diagnostico nunca frena la garita */ }

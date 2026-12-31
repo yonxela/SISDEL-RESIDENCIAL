@@ -36,7 +36,7 @@ const { testPanicNotice } = require('./src/panico-config');
 // aunque tenga garita.app cerrado; Finanzas manda a cada residente su mensaje por garita.app (src/avisos-push.js)
 const { pushDevice, onMessagePush, residentMessages } = require('./src/avisos-push');
 // Bitacora: rastro de cada cambio a usuarios, vehiculos y Sistema Financiero (ver src/bitacora.js)
-const { auditUsers, auditVehicles, auditFinanceResidents, auditFinanceMovements, auditFinanceSettings, auditBankAccounts, auditBankMovements, auditBudgets, auditPanicConfig, auditVecinoConfig } = require('./src/bitacora');
+const { auditUsers, auditVehicles, auditFinanceResidents, auditFinanceMovements, auditFinanceSettings, auditBankAccounts, auditBankMovements, auditBudgets, auditPanicConfig, auditVecinoConfig, auditOwnerMarbetes } = require('./src/bitacora');
 
 // Facturacion electronica FEL con Digifact (facturar.html)
 const { felSaveConfig, felSaveLogo, felTestConnection, felLookupNit, felIssue, felCancel } = require('./src/fel');
@@ -48,6 +48,6 @@ module.exports = {
     onFinanceMovement, onFinanceSettings, dailyFinance,
     onPanicCreated, dailyRondas, linkPanicDevice, panicDevice, panicCodeDelivery, panicCodeReveal, testPanicNotice, panicAudio,
     pushDevice, onMessagePush, residentMessages,
-    auditUsers, auditVehicles, auditFinanceResidents, auditFinanceMovements, auditFinanceSettings, auditBankAccounts, auditBankMovements, auditBudgets, auditPanicConfig, auditVecinoConfig,
+    auditUsers, auditVehicles, auditFinanceResidents, auditFinanceMovements, auditFinanceSettings, auditBankAccounts, auditBankMovements, auditBudgets, auditPanicConfig, auditVecinoConfig, auditOwnerMarbetes,
     felSaveConfig, felSaveLogo, felTestConnection, felLookupNit, felIssue, felCancel
 };

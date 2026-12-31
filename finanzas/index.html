@@ -28,7 +28,7 @@
     <script src="./sisdel-aplicacion.js?v=20261213a"></script>
     <!-- SISDEL: calculos de los reportes (ingresos, egresos y saldo por mes) y su paso a Excel y WhatsApp con el modulo de
          reportes de SISDEL (reportes-export.js, el mismo del panel Reportes) -->
-    <script src="./sisdel-reportes.js?v=20261222c"></script>
+    <script src="./sisdel-reportes.js?v=20261231a"></script>
     <!-- SISDEL: bancos (que le toca a cada cuenta, libro y saldos) -->
     <script src="./sisdel-bancos.js?v=20261216a"></script>
     <script src="./sisdel-presupuesto.js?v=20261215b"></script>
@@ -1618,10 +1618,12 @@
             <p class="text-sm text-slate-500 dark:text-slate-400 mb-4" id="subtitle-modal-rem">Elija el mensaje: el que esté seleccionado es el que se envía.</p>
             <!-- SISDEL: que mensaje se envia: por morosidad (solo a los morosos), un aviso general (mensajes varios) o el estado de cuenta en
                  PDF (pedido del usuario el 2026-11-30: a cada vecino SU estado de cuenta como archivo, por el WhatsApp del condominio) -->
-            <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 mb-3" role="radiogroup" aria-label="Mensaje que se envía">
+            <div id="rem-mode-grid" class="grid grid-cols-1 sm:grid-cols-3 gap-2 mb-3" role="radiogroup" aria-label="Mensaje que se envía">
                 <button type="button" onclick="setReminderMode('mora')" id="rem-mode-mora" role="radio" class="rem-mode px-4 py-3 rounded-xl border-2 text-left transition"><span class="block font-bold text-sm"><i class="fas fa-exclamation-triangle mr-1.5"></i>Mensaje por morosidad</span><span class="block text-xs opacity-80 mt-0.5">El aviso de mora, solo a los morosos.</span></button>
                 <button type="button" onclick="setReminderMode('varios')" id="rem-mode-varios" role="radio" class="rem-mode px-4 py-3 rounded-xl border-2 text-left transition"><span class="block font-bold text-sm"><i class="fas fa-bullhorn mr-1.5"></i>Mensajes varios</span><span class="block text-xs opacity-80 mt-0.5">Un aviso general: convocatorias, cortes de agua, eventos...</span></button>
                 <button type="button" onclick="setReminderMode('estado')" id="rem-mode-estado" role="radio" class="rem-mode px-4 py-3 rounded-xl border-2 text-left transition"><span class="block font-bold text-sm"><i class="fas fa-file-pdf mr-1.5"></i>Estado de cuenta en PDF</span><span class="block text-xs opacity-80 mt-0.5">A cada residente, su estado de cuenta como archivo PDF.</span></button>
+                <!-- SISDEL (2026-12-31): el marbete general del propietario (sin placas) en PDF; solo con "Marbete general del propietario" -->
+                <button type="button" onclick="setReminderMode('marbete')" id="rem-mode-marbete" role="radio" class="hidden rem-mode px-4 py-3 rounded-xl border-2 text-left transition"><span class="block font-bold text-sm"><i class="fas fa-id-badge mr-1.5"></i>Marbete general en PDF</span><span class="block text-xs opacity-80 mt-0.5">A cada residente, su marbete sin placas para identificarse en la garita.</span></button>
             </div>
             <!-- SISDEL: A QUIENES se envia, todo en una barra: todos, morosos, pendientes, por fase, solo casas, solo lotes o por seleccion -->
             <div id="rem-tabs" class="flex flex-wrap gap-1 mb-2 bg-slate-100 dark:bg-slate-700/50 p-1 rounded-lg" role="tablist" aria-label="A quiénes se envía">
@@ -1715,12 +1717,13 @@
             </div>
             <!-- SISDEL: el estado de cuenta en PDF (2026-11-30): que le llega a cada uno, con que mensaje y el PDF de ejemplo -->
             <div id="rem-estado-box" class="hidden mb-3 rounded-xl border border-indigo-200 dark:border-indigo-800/60 bg-indigo-50 dark:bg-indigo-900/20 px-4 py-3">
-                <p class="text-sm font-bold text-indigo-800 dark:text-indigo-200"><i class="fas fa-file-pdf mr-1.5"></i>Estado de cuenta en PDF</p>
-                <p class="text-xs text-slate-600 dark:text-slate-300 mt-1">A cada residente de la lista le llega por WhatsApp <b>su</b> estado de cuenta como archivo PDF: las cuotas pendientes, la mora y el total que debe hoy (el mismo de su ventana Estado de cuenta). Se arma al enviar, con los datos de ese momento, y queda guardado el archivo que se le mandó.</p>
+                <p id="rem-estado-title" class="text-sm font-bold text-indigo-800 dark:text-indigo-200"><i class="fas fa-file-pdf mr-1.5"></i>Estado de cuenta en PDF</p>
+                <p id="rem-estado-desc" class="text-xs text-slate-600 dark:text-slate-300 mt-1">A cada residente de la lista le llega por WhatsApp <b>su</b> estado de cuenta como archivo PDF: las cuotas pendientes, la mora y el total que debe hoy (el mismo de su ventana Estado de cuenta). Se arma al enviar, con los datos de ese momento, y queda guardado el archivo que se le mandó.</p>
                 <p id="rem-estado-info" class="text-xs mt-1"></p>
                 <p class="text-xs font-bold uppercase text-emerald-700 dark:text-emerald-400 mt-2">Mensaje que acompaña al PDF <span id="rem-estado-who" class="font-normal normal-case"></span></p>
                 <p id="rem-estado-preview" class="text-sm text-slate-800 dark:text-slate-100 whitespace-pre-line break-words"></p>
                 <button type="button" id="rem-estado-sample" onclick="remEstadoSample()" class="mt-2 px-3 py-2 rounded-lg text-xs font-semibold bg-white dark:bg-slate-700 border border-indigo-200 dark:border-indigo-700 text-indigo-700 dark:text-indigo-200 hover:bg-indigo-100 dark:hover:bg-slate-600 transition"><i class="fas fa-eye mr-1"></i><span id="rem-estado-sample-label">Ver el PDF de ejemplo</span></button>
+                <button type="button" id="rem-marbete-print" onclick="remMarbetePrintAll()" class="hidden mt-2 ml-1 px-3 py-2 rounded-lg text-xs font-semibold bg-white dark:bg-slate-700 border border-amber-300 dark:border-amber-700 text-amber-800 dark:text-amber-200 hover:bg-amber-50 dark:hover:bg-slate-600 transition"><i class="fas fa-print mr-1"></i><span id="rem-marbete-print-label">Descargar los de la lista para imprimir</span></button>
             </div>
             <!-- SISDEL: con el WhatsApp OFICIAL de Meta el texto lo fija una plantilla aprobada por Meta: solo cambian los datos de cada residente -->
             <div id="rem-template-box" class="hidden mb-3 rounded-xl border border-sky-200 dark:border-sky-800/60 bg-sky-50 dark:bg-sky-900/20 px-4 py-3">
@@ -2011,6 +2014,18 @@
                 <button type="button" id="mbm-print" onclick="printResidentMarbete()" class="px-4 py-2 bg-slate-600 hover:bg-slate-700 text-white rounded-lg font-semibold text-sm transition"><i class="fas fa-print mr-1.5"></i>Imprimir</button>
                 <button type="button" id="mbm-pdf" onclick="downloadResidentMarbetePDF()" class="px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-lg font-semibold text-sm transition"><i class="fas fa-file-pdf mr-1.5"></i>Descargar PDF</button>
                 <button type="button" id="mbm-wa" onclick="sendResidentMarbeteWhatsApp()" class="px-4 py-2 bg-[#25D366] hover:bg-[#1DA851] text-white rounded-lg font-semibold text-sm transition" title="En el celular se comparte el PDF y WhatsApp lo adjunta; en la computadora se descarga el PDF y se abre el chat del residente para adjuntarlo"><i class="fab fa-whatsapp mr-1.5"></i>Enviar por WhatsApp</button>
+            </div>
+        </div>
+    </div>
+    <!-- SISDEL (2026-12-31): Marbete general del propietario (menu de cada residente): sin placas, para identificarlo en la garita; con su nombre corto, Imprimir, PDF y WhatsApp -->
+    <div id="modal-owner-marbete" class="fixed inset-0 z-50 flex items-center justify-center glass-overlay hidden-section opacity-0">
+        <div class="bg-white dark:bg-slate-800 rounded-2xl shadow-xl w-full max-w-xl p-6 max-h-[92vh] flex flex-col">
+            <div class="flex items-center mb-4"><div class="w-10 h-10 rounded-full bg-amber-100 dark:bg-amber-900/50 flex items-center justify-center mr-3 shrink-0"><i class="fas fa-id-badge text-amber-600 dark:text-amber-300"></i></div><div class="min-w-0"><h3 class="text-xl font-bold dark:text-white">Marbete general</h3><p id="omm-info" class="text-xs text-slate-500 dark:text-slate-400 truncate"></p></div><button type="button" onclick="closeModal('modal-owner-marbete')" class="ml-auto -mr-2 -mt-1 shrink-0 text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 p-2 rounded-lg transition" title="Cerrar" aria-label="Cerrar"><i class="fas fa-times sisdel-x-lg"></i></button></div>
+            <div id="omm-body" class="overflow-y-auto flex-1 min-h-0"></div>
+            <div id="omm-actions" class="hidden mt-4 pt-4 border-t border-slate-100 dark:border-slate-700 flex flex-wrap gap-2 justify-end">
+                <button type="button" id="omm-print" onclick="ownerMarbetePrint()" class="px-4 py-2 bg-slate-600 hover:bg-slate-700 text-white rounded-lg font-semibold text-sm transition"><i class="fas fa-print mr-1.5"></i>Imprimir</button>
+                <button type="button" id="omm-pdf" onclick="ownerMarbetePDF()" class="px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-lg font-semibold text-sm transition"><i class="fas fa-file-pdf mr-1.5"></i>Descargar PDF</button>
+                <button type="button" id="omm-wa" onclick="ownerMarbeteWhatsApp()" class="px-4 py-2 bg-[#25D366] hover:bg-[#1DA851] text-white rounded-lg font-semibold text-sm transition" title="En el celular se comparte el PDF y WhatsApp lo adjunta; en la computadora se descarga el PDF y se abre el chat del residente para adjuntarlo"><i class="fab fa-whatsapp mr-1.5"></i>Enviar por WhatsApp</button>
             </div>
         </div>
     </div>
@@ -7443,6 +7458,7 @@
                             <div class="px-4 pt-2 pb-1 text-[10px] font-bold uppercase tracking-wide text-slate-400">Más opciones</div>
                             <button onclick="openResidentFeeMonths('${r.id}')" class="w-full text-left px-4 py-2 text-sm hover:bg-slate-50 dark:hover:bg-slate-700 text-blue-600 dark:text-blue-400"><i class="fas fa-calendar-check w-5"></i> Cargar cuotas por mes</button>
                             <button onclick="openMarbete(this.dataset.id)" data-id="${esc(r.id)}" class="w-full text-left px-4 py-2 text-sm hover:bg-slate-50 dark:hover:bg-slate-700 text-violet-700 dark:text-violet-300"><i class="fas fa-id-card w-5"></i> Generar marbete</button>
+                            <button onclick="openOwnerMarbete(this.dataset.id)" data-id="${esc(r.id)}" class="w-full text-left px-4 py-2 text-sm hover:bg-slate-50 dark:hover:bg-slate-700 text-amber-700 dark:text-amber-300"><i class="fas fa-id-badge w-5"></i> Marbete general</button>
                             ${visitBridge() ? `<button onclick="openVisitModal(this.dataset.id)" data-id="${esc(r.id)}" class="w-full text-left px-4 py-2 text-sm hover:bg-slate-50 dark:hover:bg-slate-700 text-teal-700 dark:text-teal-300"><i class="fas fa-user-clock w-5"></i> Gestionar visita</button>` : ''}
                             <button onclick="openPanicQr(this.dataset.id)" data-id="${esc(r.id)}" class="w-full text-left px-4 py-2 text-sm hover:bg-rose-50 dark:hover:bg-slate-700 text-rose-600 dark:text-rose-400"><i class="fas fa-triangle-exclamation w-5"></i> Generar código botón de pánico</button>
                             ${closed
@@ -9648,7 +9664,9 @@
             return true;
         }
         // Mensajes varios y el estado de cuenta en PDF pueden ir a todos los residentes; el mensaje por morosidad, solo a los morosos
-        function remWide() { return currentRemMode === 'varios' || currentRemMode === 'estado'; }
+        function remWide() { return currentRemMode === 'varios' || currentRemMode === 'estado' || currentRemMode === 'marbete'; }
+        // Los tipos que mandan un ARCHIVO PDF a cada residente: el estado de cuenta y el marbete general (2026-12-31)
+        function remPdfMode() { return currentRemMode === 'estado' || currentRemMode === 'marbete'; }
         function remScopes() { return remWide() ? ['all', 'mora', 'todos', 'fase', 'casas', 'lotes', 'seleccion'] : ['mora', 'fase', 'casas', 'lotes', 'seleccion']; }
         // Los residentes de la lista segun el tipo de aviso y la opcion de la barra, sin el buscador
         function remBaseList(scope) {
@@ -9713,7 +9731,7 @@
         // El texto del boton de enviar segun la opcion de la barra
         function remSendLabel(n) {
             const label = remSendLabelBase(n);
-            return currentRemMode === 'estado' ? label.replace(/^Enviar/, 'Enviar el PDF') : label;
+            return currentRemMode === 'estado' ? label.replace(/^Enviar/, 'Enviar el PDF') : currentRemMode === 'marbete' ? label.replace(/^Enviar/, 'Enviar el marbete') : label;
         }
         function remSendLabelBase(n) {
             const num = n ? ` (${n})` : '';
@@ -9739,7 +9757,7 @@
         }
         // WhatsApp OFICIAL de Meta: el texto es el de la plantilla aprobada ({{1}}, {{2}}... -> {nombre}, {casa}...: el mismo mecanismo)
         function remMetaMode() { return !!(remConn && remConn.channel === 'meta'); }
-        function remMetaTemplate() { return remMetaMode() && remConn.templates ? (remConn.templates[currentRemMode === 'varios' ? 'general' : currentRemMode === 'estado' ? 'estado' : 'mora'] || null) : null; }
+        function remMetaTemplate() { return remMetaMode() && remConn.templates ? (remConn.templates[currentRemMode === 'varios' ? 'general' : currentRemMode === 'estado' ? 'estado' : currentRemMode === 'marbete' ? 'marbete' : 'mora'] || null) : null; }
         function remTemplateAsText(tpl) { return String(tpl.body || '').replace(/\{\{(\d+)\}\}/g, (_, n) => '{' + (tpl.params[Number(n) - 1] || 'nombre') + '}'); }
         // SISDEL (2026-11-25): una plantilla puede llevar el AVISO que se escribe en la ventana (dato `aviso`: aviso_general de Mensajes
         // varios). Sin escribirlo, el texto lleva [Escriba aquí el aviso] y las mismas comprobaciones de siempre no dejan enviarlo
@@ -9758,8 +9776,9 @@
         }
         // El texto que le toca a un residente segun el mensaje seleccionado (lo escrito en la ventana o, vacio, el guardado)
         function reminderTemplateFor(r) {
-            if (remMetaMode()) { const tpl = remMetaTemplate(); return tpl ? (currentRemMode === 'estado' ? remTemplateAsText(tpl) : remTemplateWithAviso(tpl, remMetaAvisoRaw())) : ''; }
+            if (remMetaMode()) { const tpl = remMetaTemplate(); return tpl ? (remPdfMode() ? remTemplateAsText(tpl) : remTemplateWithAviso(tpl, remMetaAvisoRaw())) : ''; }
             if (currentRemMode === 'estado') return REM_ESTADO_TEXT;
+            if (currentRemMode === 'marbete') return REM_MARBETE_TEXT;
             const saved = reminderMessagesSaved();
             const pick = (id, fallback) => { const v = document.getElementById(id).value; return v.trim() ? v : fallback; };
             if (currentRemMode === 'varios') return pick('rem-msg-general', saved.general);
@@ -9771,7 +9790,7 @@
             const phone = String(r.contact || '').replace(/[^0-9]/g, '');
             if (!phone) return alert('Este residente no tiene teléfono registrado.');
             // El estado de cuenta en PDF: el de este residente, desde el numero del condominio
-            if (currentRemMode === 'estado') return remSendStatementOne(r);
+            if (remPdfMode()) return remSendStatementOne(r);
             const template = reminderTemplateFor(r);
             if (template.includes(SISDEL_REMINDER_PLACEHOLDER)) {
                 return remAvisoMissing();
@@ -10048,12 +10067,14 @@
         var currentRemFilter = 'mora';
         var remPreviewResident = null;
         function setReminderMode(mode) {
-            const next = mode === 'varios' || mode === 'estado' ? mode : 'mora';
+            // El marbete general solo con su privilegio (el puente de finanzas.html existe solo con el)
+            const next = mode === 'varios' || mode === 'estado' || (mode === 'marbete' && ownerMarbeteBridge()) ? mode : 'mora';
+            if (next === 'marbete') startOwnerMarbetes();
             // La seleccion es de un mensaje: al cambiar (por morosidad <-> varios) se empieza de nuevo
             if (next !== currentRemMode) { remSelected.clear(); remOnlySelected = false; const only = document.getElementById('rem-only-selected'); if (only) only.checked = false; }
             currentRemMode = next;
             // El estado de cuenta no se recuerda: la ventana vuelve a abrir con un mensaje de texto (no se manda un PDF por descuido)
-            if (next !== 'estado') { try { localStorage.setItem('sisdel_rem_modo', currentRemMode); } catch (e) { /* solo se pierde la preferencia */ } }
+            if (next !== 'estado' && next !== 'marbete') { try { localStorage.setItem('sisdel_rem_modo', currentRemMode); } catch (e) { /* solo se pierde la preferencia */ } }
             paintReminderMode();
             renderRemindersList(remWide() ? 'all' : 'mora');
         }
@@ -10061,8 +10082,8 @@
             const meta = remMetaMode();
             const box = document.getElementById('rem-template-box');
             if (!box) return;
-            // El estado de cuenta en PDF tiene su propio recuadro (el mensaje no se edita: es el de la plantilla o uno fijo)
-            const estado = currentRemMode === 'estado';
+            // El estado de cuenta y el marbete general en PDF tienen su propio recuadro (el mensaje no se edita: es el de la plantilla o uno fijo)
+            const estado = remPdfMode();
             const estadoBox = document.getElementById('rem-estado-box');
             if (estadoBox) estadoBox.classList.toggle('hidden', !estado);
             box.classList.toggle('hidden', !meta || estado);
@@ -10084,11 +10105,16 @@
         function paintReminderMode() {
             const varios = currentRemMode === 'varios';
             const estado = currentRemMode === 'estado';
+            const marbete = currentRemMode === 'marbete';
+            // El cuarto tipo (marbete general) solo con su privilegio: con el, cuatro columnas
+            const withMarbete = !!ownerMarbeteBridge();
+            const grid = document.getElementById('rem-mode-grid');
+            if (grid) { grid.classList.toggle('sm:grid-cols-3', !withMarbete); grid.classList.toggle('sm:grid-cols-2', withMarbete); grid.classList.toggle('lg:grid-cols-4', withMarbete); }
             const on = 'rem-mode px-4 py-3 rounded-xl border-2 text-left transition border-blue-500 bg-blue-50 text-blue-800 dark:bg-blue-900/30 dark:text-blue-200';
             const off = 'rem-mode px-4 py-3 rounded-xl border-2 text-left transition border-slate-200 dark:border-slate-600 text-slate-600 dark:text-slate-300 hover:border-slate-300 dark:hover:border-slate-500';
-            [['rem-mode-mora', !varios && !estado], ['rem-mode-varios', varios], ['rem-mode-estado', estado]].forEach(([id, selected]) => {
+            [['rem-mode-mora', !varios && !estado && !marbete], ['rem-mode-varios', varios], ['rem-mode-estado', estado], ['rem-mode-marbete', marbete]].forEach(([id, selected]) => {
                 const b = document.getElementById(id);
-                if (b) { b.className = selected ? on : off; b.setAttribute('aria-checked', String(selected)); }
+                if (b) { b.className = (selected ? on : off) + (id === 'rem-mode-marbete' && !withMarbete ? ' hidden' : ''); b.setAttribute('aria-checked', String(selected)); }
             });
             document.getElementById('rem-msg-mora-wrap').classList.toggle('hidden', varios);
             document.getElementById('rem-msg-general-wrap').classList.toggle('hidden', !varios);
@@ -10104,7 +10130,7 @@
             const wrap = document.getElementById('rem-preview-wrap');
             if (!wrap) return;
             const r = remPreviewResident;
-            if (currentRemMode === 'estado') { wrap.classList.add('hidden'); paintRemEstado(); return; }
+            if (remPdfMode()) { wrap.classList.add('hidden'); paintRemEstado(); return; }
             if (remMetaMode()) {
                 const tpl = remMetaTemplate();
                 const who = document.getElementById('rem-template-who');
@@ -10195,11 +10221,11 @@
                     ? `<input type="checkbox" class="rem-pick shrink-0 w-5 h-5 accent-emerald-600 cursor-pointer" data-id="${esc(r.id)}" ${picked ? 'checked' : ''} onchange="remTogglePick(this.dataset.id, this.checked)" title="Seleccionar para el envío" aria-label="Seleccionar a ${esc(r.name || '')}">`
                     : '';
                 // Enviar (desde el WhatsApp del condominio) y Mi WhatsApp (abre el de la persona con el mensaje ya escrito)
-                const mine = remWaPhone(r.contact) && currentRemMode !== 'estado'
+                const mine = remWaPhone(r.contact) && !remPdfMode()
                     ? `<button type="button" onclick="sendReminderMine(this.dataset.id)" data-id="${esc(r.id)}" title="Abre SU WhatsApp con este mensaje ya escrito: sale de su número, no del número del condominio" class="px-3 py-2 bg-sky-50 text-sky-700 hover:bg-sky-100 dark:bg-sky-900/40 dark:text-sky-300 dark:hover:bg-sky-900/60 border border-sky-200 dark:border-sky-800 rounded-lg font-medium text-sm transition whitespace-nowrap"><i class="fas fa-mobile-screen-button"></i> Mi WhatsApp</button>`
                     : '';
                 const button = hasPhone
-                    ? `<div class="shrink-0 flex flex-wrap justify-end gap-2">${mine}<button type="button" onclick="sendReminder(this.dataset.id)" data-id="${esc(r.id)}" class="px-3 py-2 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 dark:bg-emerald-900/40 dark:text-emerald-300 dark:hover:bg-emerald-900/60 border border-emerald-200 dark:border-emerald-800 rounded-lg font-medium text-sm transition whitespace-nowrap"><i class="${currentRemMode === 'estado' ? 'fas fa-file-pdf' : 'fab fa-whatsapp'}"></i> ${currentRemMode === 'estado' ? 'Enviar PDF' : 'Enviar'}</button></div>`
+                    ? `<div class="shrink-0 flex flex-wrap justify-end gap-2">${mine}<button type="button" onclick="sendReminder(this.dataset.id)" data-id="${esc(r.id)}" class="px-3 py-2 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 dark:bg-emerald-900/40 dark:text-emerald-300 dark:hover:bg-emerald-900/60 border border-emerald-200 dark:border-emerald-800 rounded-lg font-medium text-sm transition whitespace-nowrap"><i class="${remPdfMode() ? 'fas fa-file-pdf' : 'fab fa-whatsapp'}"></i> ${remPdfMode() ? 'Enviar PDF' : 'Enviar'}</button></div>`
                     : '<span class="shrink-0 px-3 py-2 text-xs text-slate-400" title="Registre su teléfono en Residentes">Sin teléfono</span>';
                 return `<div class="rem-row flex justify-between items-center gap-3 p-4 bg-slate-50 dark:bg-slate-700/50 rounded-xl border border-slate-100 dark:border-slate-600${picked ? ' ring-2 ring-emerald-500' : ''}"><div class="flex items-center gap-3 min-w-0">${pick}<div class="min-w-0"><p class="font-bold text-slate-800 dark:text-slate-200">${mark(r.unit || '—')} - ${mark(r.name || '')}</p>${owedLine}${r.contact ? `<p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">${mark(r.contact)}</p>` : ''}</div></div>${button}</div>`;
             }).join('');
@@ -10336,9 +10362,9 @@
         function paintReminderBulk() {
             paintRemManual();   // Enviar desde mi WhatsApp cuenta a la misma lista (y se ve aunque no haya envio desde el servidor)
             paintRemGarita();   // Enviar por garita.app: la misma lista, sin pedir telefono
-            // El estado de cuenta en PDF solo sale por el WhatsApp del condominio: un enlace de WhatsApp y la campana de garita.app no
-            // llevan archivos
-            const estado = currentRemMode === 'estado';
+            // El estado de cuenta y el marbete general en PDF solo salen por el WhatsApp del condominio: un enlace de WhatsApp y la
+            // campana de garita.app no llevan archivos
+            const estado = remPdfMode();
             const manualBox = document.getElementById('rem-manual');
             if (manualBox) manualBox.classList.toggle('hidden', estado);
             const garitaBox = document.getElementById('rem-garita');
@@ -10388,7 +10414,7 @@
             const total = c.total || 0;
             const done = (c.sent || 0) + (c.failed || 0) + (c.skipped || 0);
             const pct = total ? Math.round((done * 100) / total) : 0;
-            const titles = { running: c.mode === 'estado' ? 'Enviando los estados de cuenta en PDF...' : 'Enviando recordatorios...', paused: 'Envío en pausa', done: 'Envío terminado', canceled: 'Envío cancelado', error: 'Envío detenido' };
+            const titles = { running: c.mode === 'estado' ? 'Enviando los estados de cuenta en PDF...' : c.mode === 'marbete' ? 'Enviando los marbetes generales en PDF...' : 'Enviando recordatorios...', paused: 'Envío en pausa', done: 'Envío terminado', canceled: 'Envío cancelado', error: 'Envío detenido' };
             document.getElementById('rem-bulk-title').textContent = titles[c.status] || 'Envío';
             document.getElementById('rem-bulk-pct').textContent = pct + ' %';
             const bar = document.getElementById('rem-bulk-bar');
@@ -10581,7 +10607,7 @@
             return false;
         }
         async function sendRemindersToAll() {
-            if (currentRemMode === 'estado') return sendStatementsToAll();
+            if (remPdfMode()) return sendStatementsToAll();
             const bridge = remBridge();
             if (!bridge) return;
             await checkRemConnection();
@@ -10625,7 +10651,75 @@
         // El mensaje que acompana al PDF sin la plantilla de Meta (UltraMsg): el mismo texto de la plantilla estado_cuenta
         // (functions/src/rondas/meta-estado.js; var: OIKOS pinta pantallas al arrancar)
         var REM_ESTADO_TEXT = 'Hola {nombre}, la administración de {condominio} le envía el estado de cuenta de su propiedad {casa} al {fecha}, en el archivo adjunto. Saldo pendiente: {saldo}. Si ya realizó su pago, se lo agradecemos y puede ignorar este mensaje.';
+        // SISDEL (2026-12-31): el mensaje que acompana al MARBETE GENERAL en PDF sin la plantilla de Meta: el mismo texto de la plantilla
+        // marbete_general (functions/src/rondas/meta-estado.js; una prueba exige que sean iguales)
+        var REM_MARBETE_TEXT = 'Hola {nombre}, la administración de {condominio} le envía el marbete general de su propiedad {casa} en el archivo adjunto. Preséntelo en la garita para identificarse como propietario.';
         var remEstadoBusy = false;
+        // El PDF del tipo elegido para un residente ({ pdf, fileName } o null): su estado de cuenta o su marbete general
+        async function remPdfOf(r) { return currentRemMode === 'marbete' ? remMarbetePdfOf(r) : remEstadoPdfOf(r); }
+        function remMarbeteFileName(r) {
+            const unit = String(r.unit || r.name || '').normalize('NFC').replace(/[^\w\u00C0-\u017F .-]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 40);
+            return `Marbete general ${unit}.pdf`.replace(/\s+/g, ' ');
+        }
+        // El marbete general de un residente en PDF (una pagina del tamano del marbete), o null si todavia no tiene codigo
+        async function remMarbetePdfOf(r) {
+            try {
+                const m = ownerMarbeteOf(r);
+                if (!m) return null;
+                const doc = await marbetePdf(ownerMarbeteData([{ r: r, m: m }]), 'card');
+                if (!doc) return null;
+                const uri = doc.output('datauristring');
+                const pdf = uri.slice(uri.indexOf(',') + 1);
+                return pdf ? { pdf, fileName: remMarbeteFileName(r) } : null;
+            } catch (e) {
+                return null;
+            }
+        }
+        // Que cada residente de la lista tenga su marbete general (crea los codigos que faltan; los que ya tienen se quedan con el suyo).
+        // true si quedo listo; si no, avisa y devuelve false
+        async function remMarbeteEnsure(list) {
+            const bridge = ownerMarbeteBridge();
+            if (!bridge) { alert('Su usuario no puede generar el marbete general: necesita el privilegio «Marbete general del propietario».'); return false; }
+            try {
+                const map = await bridge.ensure(list.map(ownerMarbeteEntry));
+                ownerMarbeteMap = ownerMarbeteMap || new Map();
+                list.forEach(function (r) { const m = map && map.get(String(r.id)); if (m) ownerMarbeteMap.set(String(r.id), m); });
+                return true;
+            } catch (e) {
+                console.error('marbete general', e);
+                alert('No se pudieron generar los marbetes generales' + (e && e.code === 'permission-denied' ? ': su usuario no tiene el privilegio «Marbete general del propietario».' : '. Intente de nuevo.'));
+                return false;
+            }
+        }
+        // Descarga en un solo PDF los marbetes generales de la lista (hojas de oficio con 9 por hoja), para imprimirlos en la oficina.
+        // A quien todavia no tiene se le crea su codigo (lo pregunta antes)
+        async function remMarbetePrintAll() {
+            if (remEstadoBusy) return;
+            const sel = currentRemFilter === 'seleccion';
+            const list = sel ? (Store.get('residents') || []).filter(r => remSelected.has(String(r.id))) : remShownList.slice();
+            if (!list.length) return alert(sel ? 'Marque al menos un residente.' : 'No hay residentes en esta lista.');
+            startOwnerMarbetes();
+            const missing = list.filter(r => !ownerMarbeteOf(r)).length;
+            if (!confirm(`Se descargará un PDF con el marbete general de ${list.length} residente(s) de la lista (9 por hoja de oficio), para imprimirlos.` + (missing ? `\n\n${missing} todavía no tienen marbete general: se les creará su código ahora.` : '') + '\n\n¿Continuar?')) return;
+            remEstadoBusy = true;
+            paintReminderBulk();
+            try {
+                paintRemEstadoPrep('Preparando los marbetes generales...', 20);
+                if (!(await remMarbeteEnsure(list))) return;
+                paintRemEstadoPrep('Armando el PDF...', 70);
+                await new Promise((resolve) => setTimeout(resolve, 0));
+                const data = ownerMarbeteData(list.map(r => ({ r: r, m: ownerMarbeteOf(r) })));
+                const doc = await marbetePdf(data, 'sheet');
+                if (!doc) return;
+                const s = Store.get('settings') || {};
+                doc.save(SisdelReportesOikos.slug('Marbetes generales ' + (s.name || 'Residencial') + ' ' + localDayKey(new Date())) + '.pdf');
+                showToast('PDF descargado: ' + plural(data.cards[0].items.length, 'marbete general', 'marbetes generales') + '.');
+            } finally {
+                remEstadoBusy = false;
+                paintRemEstadoPrep(null);
+                renderRemindersList(currentRemFilter);
+            }
+        }
         // El nombre del archivo como lo ve el vecino: "Estado de cuenta A-12 30-11-2026.pdf" (sin su nombre: lo ve en el chat)
         function remEstadoFileName(r) {
             const unit = String(r.unit || r.name || '').normalize('NFC').replace(/[^\w\u00C0-\u017F .-]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 40);
@@ -10656,10 +10750,22 @@
             const bridge = remBridge();
             const meta = remMetaMode();
             const tpl = meta ? remMetaTemplate() : null;
+            const marbete = currentRemMode === 'marbete';
+            // El titulo y la explicacion del tipo elegido (el recuadro es el mismo para los dos PDF)
+            const title = document.getElementById('rem-estado-title');
+            if (title) title.innerHTML = marbete ? '<i class="fas fa-id-badge mr-1.5"></i>Marbete general en PDF' : '<i class="fas fa-file-pdf mr-1.5"></i>Estado de cuenta en PDF';
+            const desc = document.getElementById('rem-estado-desc');
+            if (desc) desc.innerHTML = marbete
+                ? 'A cada residente de la lista le llega por WhatsApp <b>su</b> marbete general en PDF: <b>no lleva placas</b> y sirve para identificarse como propietario en la garita (al leerlo, la garita muestra solo un nombre, un apellido y el lote). A quien todavía no tiene se le crea su código al enviar; quien ya tiene recibe el mismo. Queda guardado el archivo que se le mandó.'
+                : 'A cada residente de la lista le llega por WhatsApp <b>su</b> estado de cuenta como archivo PDF: las cuotas pendientes, la mora y el total que debe hoy (el mismo de su ventana Estado de cuenta). Se arma al enviar, con los datos de ese momento, y queda guardado el archivo que se le mandó.';
+            const printAll = document.getElementById('rem-marbete-print');
+            if (printAll) printAll.classList.toggle('hidden', !marbete);
             let text = '';
             let warn = false;
+            const tplName = marbete ? 'marbete_general' : 'estado_cuenta';
+            const what = marbete ? 'el marbete general' : 'el estado de cuenta';
             if (!bridge) { text = 'OIKOS no está conectado al servidor de SISDEL: no se puede enviar. Con «Ver el PDF de ejemplo» descarga el de un residente.'; warn = true; }
-            else if (meta && !tpl) { text = 'Falta la plantilla «estado_cuenta» del WhatsApp oficial (Meta): mientras Meta no la apruebe y el programador no la cargue, el estado de cuenta en PDF no se puede enviar.'; warn = true; }
+            else if (meta && !tpl) { text = `Falta la plantilla «${tplName}» del WhatsApp oficial (Meta): mientras Meta no la apruebe y el programador no la cargue, ${what} en PDF no se puede enviar por WhatsApp.` + (marbete ? ' Mientras tanto puede descargarlos para imprimir o enviarlos uno por uno desde su WhatsApp (menú de cada residente > Marbete general).' : ''); warn = true; }
             else if (meta) text = `Sale por el WhatsApp oficial de Meta con la plantilla «${tpl.name}» aprobada: el PDF va arriba del mensaje y el texto lo fija Meta.`;
             else if (remConn && !remConn.checking) text = 'Sale por el WhatsApp del condominio como archivo, con este mensaje de pie.';
             info.className = 'text-xs mt-1 ' + (warn ? 'text-rose-700 dark:text-rose-300 font-semibold' : 'text-slate-600 dark:text-slate-300');
@@ -10675,6 +10781,16 @@
         function remEstadoSample() {
             const r = remPreviewResident;
             if (!r) return;
+            if (currentRemMode === 'marbete') {
+                // El de ejemplo no crea nada: con su codigo si ya lo tiene; si no, uno de muestra (el de verdad se crea al enviar)
+                const m = ownerMarbeteOf(r) || Object.assign({}, ownerMarbeteEntry(r), { code: 'EJEMPLO' });
+                marbetePdf(ownerMarbeteData([{ r: r, m: m }]), 'card').then(function (doc) {
+                    if (!doc) return;
+                    doc.save(SisdelReportesOikos.slug('Marbete general ejemplo ' + [r.unit, r.name].filter(Boolean).join(' ')) + '.pdf');
+                    if (!ownerMarbeteOf(r)) showToast('PDF de ejemplo: el código de verdad se crea al enviar o al generarlo en el menú del residente.');
+                });
+                return;
+            }
             const prev = ecResidentId;
             try { ecResidentId = r.id; downloadEcDuePDF(); } finally { ecResidentId = prev; }
         }
@@ -10710,7 +10826,10 @@
                 ? `Por el WhatsApp oficial de Meta, con la plantilla aprobada (uno cada 25 a 55 segundos, de 6:00 a 21:00 y hasta ${remMetaCap()} vecinos distintos cada 24 horas)`
                 : `Desde el número del condominio, de a poco para que WhatsApp no lo bloquee (uno cada 25 a 55 segundos, de 6:00 a 21:00 y hasta ${REM_DAILY_LIMIT} por día)`;
             const first = list[0];
-            const ok = confirm(`Se armará el estado de cuenta en PDF de cada residente (con los datos de hoy) y se le enviará por WhatsApp ${who}.\n\n${how}: ${remEstimate(list.length)}. Puede cerrar esta ventana cuando termine de prepararlos: el envío sigue solo.\n\nMensaje que acompaña al PDF (${(first.unit ? first.unit + ' · ' : '') + (first.name || '')}):\n${reminderText(reminderTemplateFor(first), first)}\n\n¿Enviar?`);
+            const marbete = currentRemMode === 'marbete';
+            const missing = marbete ? list.filter(r => !ownerMarbeteOf(r)).length : 0;
+            const what = marbete ? `el marbete general en PDF de cada residente (sin placas, para identificarse en la garita${missing ? `; a ${missing} que todavía no lo tienen se les crea su código` : ''})` : 'el estado de cuenta en PDF de cada residente (con los datos de hoy)';
+            const ok = confirm(`Se armará ${what} y se le enviará por WhatsApp ${who}.\n\n${how}: ${remEstimate(list.length)}. Puede cerrar esta ventana cuando termine de prepararlos: el envío sigue solo.\n\nMensaje que acompaña al PDF (${(first.unit ? first.unit + ' · ' : '') + (first.name || '')}):\n${reminderText(reminderTemplateFor(first), first)}\n\n¿Enviar?`);
             if (!ok) return;
             await sendStatements(list, {});
         }
@@ -10718,8 +10837,14 @@
         async function sendStatements(list, extra) {
             const bridge = remBridge();
             if (!bridge || remEstadoBusy) return;
+            const mode = currentRemMode === 'marbete' ? 'marbete' : 'estado';
+            const what = mode === 'marbete' ? 'los marbetes generales' : 'los estados de cuenta';
             remEstadoBusy = true;
             paintReminderBulk();
+            if (mode === 'marbete') {
+                paintRemEstadoPrep('Generando los códigos de los marbetes que faltan...', 3);
+                if (!(await remMarbeteEnsure(list))) { remEstadoBusy = false; paintRemEstadoPrep(null); renderRemindersList(currentRemFilter); return; }
+            }
             const batchId = remBatchId();
             const items = [];
             const notBuilt = [];
@@ -10735,9 +10860,9 @@
             try {
                 for (let i = 0; i < list.length; i++) {
                     const r = list[i];
-                    paintRemEstadoPrep(`Preparando los estados de cuenta en PDF: ${i + 1} de ${list.length}...`, ((i + 1) * 90) / list.length);
+                    paintRemEstadoPrep(`Preparando ${what} en PDF: ${i + 1} de ${list.length}...`, ((i + 1) * 90) / list.length);
                     await new Promise((resolve) => setTimeout(resolve, 0));   // deja pintar el avance
-                    const file = remEstadoPdfOf(r);
+                    const file = await remPdfOf(r);
                     if (!file) { notBuilt.push(r); continue; }
                     chunk.push({ residentId: String(r.id), fileName: file.fileName, pdf: file.pdf });
                     chunkChars += file.pdf.length;
@@ -10745,18 +10870,18 @@
                     if (chunk.length >= 30 || chunkChars > 3000000) await flush();
                 }
                 await flush();
-                if (!items.length) throw new Error('No se pudo armar ningún estado de cuenta.');
+                if (!items.length) throw new Error(mode === 'marbete' ? 'No se pudo armar ningún marbete general.' : 'No se pudo armar ningún estado de cuenta.');
                 paintRemEstadoPrep('Creando el envío...', 96);
-                const result = await bridge.start({ mode: 'estado', items, filesBatch: batchId, ...(extra || {}) });
+                const result = await bridge.start({ mode, items, filesBatch: batchId, ...(extra || {}) });
                 if (!result.ok) throw new Error(result.error);
-                showToast(`Envío iniciado: ${result.pending} estados de cuenta en PDF (${remEstimate(result.pending)}).` + (result.skipped ? ` ${result.skipped} no se enviarán (sin teléfono válido u otro motivo).` : ''));
+                showToast(`Envío iniciado: ${result.pending} ${mode === 'marbete' ? 'marbetes generales' : 'estados de cuenta'} en PDF (${remEstimate(result.pending)}).` + (result.skipped ? ` ${result.skipped} no se enviarán (sin teléfono válido u otro motivo).` : ''));
                 remSelected.clear();
                 remOnlySelected = false;
                 const only = document.getElementById('rem-only-selected');
                 if (only) only.checked = false;
-                if (notBuilt.length) alert(`No se pudo armar el estado de cuenta de ${notBuilt.length} residente(s): ${notBuilt.slice(0, 5).map(r => (r.unit ? r.unit + ' ' : '') + (r.name || '')).join(', ')}${notBuilt.length > 5 ? '...' : ''}. A ellos no se les envió.`);
+                if (notBuilt.length) alert(`No se pudo armar ${mode === 'marbete' ? 'el marbete general' : 'el estado de cuenta'} de ${notBuilt.length} residente(s): ${notBuilt.slice(0, 5).map(r => (r.unit ? r.unit + ' ' : '') + (r.name || '')).join(', ')}${notBuilt.length > 5 ? '...' : ''}. A ellos no se les envió.`);
             } catch (e) {
-                alert((e && e.message) || 'No se pudo enviar el estado de cuenta.');
+                alert((e && e.message) || (mode === 'marbete' ? 'No se pudo enviar el marbete general.' : 'No se pudo enviar el estado de cuenta.'));
             } finally {
                 remEstadoBusy = false;
                 paintRemEstadoPrep(null);
@@ -10766,19 +10891,23 @@
         // El estado de cuenta en PDF a UN residente (boton "Enviar PDF" de su fila), desde el numero del condominio
         async function remSendStatementOne(r) {
             const label = (r.unit ? r.unit + ' · ' : '') + (r.name || '');
+            const mode = currentRemMode === 'marbete' ? 'marbete' : 'estado';
+            const what = mode === 'marbete' ? 'el marbete general' : 'el estado de cuenta';
             const bridge = remBridge();
             if (!bridge) {
-                if (confirm(`OIKOS no está conectado al servidor de SISDEL: no se puede enviar el PDF.\n\n¿Descargar el estado de cuenta de ${label} para enviarlo usted?`)) { const prev = ecResidentId; try { ecResidentId = r.id; downloadEcDuePDF(); } finally { ecResidentId = prev; } }
+                if (mode === 'estado' && confirm(`OIKOS no está conectado al servidor de SISDEL: no se puede enviar el PDF.\n\n¿Descargar el estado de cuenta de ${label} para enviarlo usted?`)) { const prev = ecResidentId; try { ecResidentId = r.id; downloadEcDuePDF(); } finally { ecResidentId = prev; } }
+                else if (mode === 'marbete') alert('OIKOS no está conectado al servidor de SISDEL: no se puede enviar el PDF. Use «Marbete general» en el menú del residente para descargarlo.');
                 return false;
             }
             if (!reminderTemplateReady(r)) return false;
             const known = remKnownBlock();
             if (known) { alert(known === 'desconectado' ? 'El WhatsApp del condominio está desconectado: no se puede enviar el PDF ahora.' : 'WhatsApp no está dejando salir los mensajes del número del condominio: no se puede enviar el PDF ahora.'); return false; }
-            const file = remEstadoPdfOf(r);
-            if (!file) { alert(`No se pudo armar el estado de cuenta de ${label}.`); return false; }
             const text = reminderText(reminderTemplateFor(r), r);
-            if (!confirm(`¿Enviar por WhatsApp el estado de cuenta en PDF a ${label}?\n\nSale desde el número del condominio con este mensaje:\n\n${text}`)) return false;
-            const result = await bridge.one({ residentId: String(r.id), text, mode: 'estado', ...(remMetaMode() ? { vars: remMetaVars(r) } : {}), pdf: file.pdf, fileName: file.fileName });
+            if (!confirm(`¿Enviar por WhatsApp ${what} en PDF a ${label}?` + (mode === 'marbete' && !ownerMarbeteOf(r) ? '\n\nTodavía no tiene marbete general: se le crea su código ahora.' : '') + `\n\nSale desde el número del condominio con este mensaje:\n\n${text}`)) return false;
+            if (mode === 'marbete' && !(await remMarbeteEnsure([r]))) return false;
+            const file = await remPdfOf(r);
+            if (!file) { alert(`No se pudo armar ${what} de ${label}.`); return false; }
+            const result = await bridge.one({ residentId: String(r.id), text, mode, ...(remMetaMode() ? { vars: remMetaVars(r) } : {}), pdf: file.pdf, fileName: file.fileName });
             if (!result.ok) {
                 const restricted = /no está dejando salir/i.test(result.error);
                 if (restricted || /no está conectado/i.test(result.error)) remNoteBlock(restricted ? 'restringido' : 'desconectado', result.error);
@@ -10786,11 +10915,12 @@
                 return false;
             }
             const outcome = remOutcome(result);
-            if (outcome === 'ok') { showToast(`Estado de cuenta enviado a ${label}: WhatsApp lo recibió.`); return true; }
-            if (outcome === 'rejected') { alert(`El estado de cuenta a ${label} NO llegó: ${result.deliveryText}`); return false; }
-            if (outcome === 'unconfirmed' && remMetaMode()) { showToast(`Estado de cuenta enviado por el WhatsApp oficial a ${label}: Meta lo aceptó.`); return true; }
-            if (outcome === 'unconfirmed') { alert(`UltraMsg aceptó el estado de cuenta para ${label}, pero todavía no se sabe si llegó (${remPendingText(result.delivery)}).`); return true; }
-            alert(`No salió el estado de cuenta a ${label}${result.error ? ': ' + result.error : '.'}`);
+            const What = mode === 'marbete' ? 'Marbete general' : 'Estado de cuenta';
+            if (outcome === 'ok') { showToast(`${What} enviado a ${label}: WhatsApp lo recibió.`); return true; }
+            if (outcome === 'rejected') { alert(`${What} a ${label} NO llegó: ${result.deliveryText}`); return false; }
+            if (outcome === 'unconfirmed' && remMetaMode()) { showToast(`${What} enviado por el WhatsApp oficial a ${label}: Meta lo aceptó.`); return true; }
+            if (outcome === 'unconfirmed') { alert(`UltraMsg aceptó ${what} para ${label}, pero todavía no se sabe si llegó (${remPendingText(result.delivery)}).`); return true; }
+            alert(`No salió ${what} a ${label}${result.error ? ': ' + result.error : '.'}`);
             return false;
         }
         // ========== SISDEL: ENVIAR POR garita.app (2026-11-23) ==========
@@ -10905,8 +11035,9 @@
             remLastTestPhone = phone;
             try { localStorage.setItem('sisdel_rem_prueba', phone); } catch (e) { /* solo se pierde el recuerdo */ }
             // El estado de cuenta: la prueba lleva el PDF de ese residente
-            const file = currentRemMode === 'estado' ? remEstadoPdfOf(r) : null;
-            if (currentRemMode === 'estado' && !file) return alert('No se pudo armar el estado de cuenta de ejemplo.');
+            if (currentRemMode === 'marbete' && !(await remMarbeteEnsure([r]))) return;
+            const file = remPdfMode() ? await remPdfOf(r) : null;
+            if (remPdfMode() && !file) return alert(currentRemMode === 'marbete' ? 'No se pudo armar el marbete general de ejemplo.' : 'No se pudo armar el estado de cuenta de ejemplo.');
             const result = await bridge.test({ phone, text: '(Mensaje de prueba)\n' + reminderText(reminderTemplateFor(r), r), mode: currentRemMode, ...(remMetaMode() ? { vars: remMetaVars(r) } : {}), ...(file ? { pdf: file.pdf, fileName: file.fileName } : {}) });
             if (!result.ok) return alert(result.error);
             const outcome = remOutcome(result);
@@ -10927,7 +11058,7 @@
             const c = remCampaign;
             if (!bridge || !c || typeof bridge.recipients !== 'function') return;
             if ((c.mode || 'mora') !== currentRemMode) {
-                return alert(`Ese envío era de «${c.mode === 'varios' ? 'Mensajes varios' : c.mode === 'estado' ? 'Estado de cuenta en PDF' : 'Mensaje por morosidad'}». Elija ese mensaje arriba y vuelva a pulsar «Continuar con los que faltan».`);
+                return alert(`Ese envío era de «${c.mode === 'varios' ? 'Mensajes varios' : c.mode === 'estado' ? 'Estado de cuenta en PDF' : c.mode === 'marbete' ? 'Marbete general en PDF' : 'Mensaje por morosidad'}». Elija ese mensaje arriba y vuelva a pulsar «Continuar con los que faltan».`);
             }
             await checkRemConnection();
             if (remConn && remConn.connected === false) return alert(remConn.message || 'WhatsApp está desconectado: no se puede enviar.');
@@ -10941,9 +11072,9 @@
                 .sort((a, b) => String(a.unit || '').localeCompare(String(b.unit || ''), 'es', { numeric: true }) || String(a.name || '').localeCompare(String(b.name || ''), 'es', { sensitivity: 'base' }));
             if (!list.length) return alert('No queda nadie por enviar: a los demás ya se les mandó o no tienen teléfono.');
             if (!reminderTemplateReady(list[0])) return;
-            // El estado de cuenta: se vuelven a armar los PDF de los que faltan, con los datos de hoy
-            if (currentRemMode === 'estado') {
-                if (!confirm(`Se armará y enviará el estado de cuenta en PDF SOLO a los ${list.length} residentes a los que este envío todavía no se lo mandó (con los datos de hoy).\n\nA los ${already} a los que ya se les mandó NO se les repite.\n\n¿Continuar?`)) return;
+            // El estado de cuenta (o el marbete general): se vuelven a armar los PDF de los que faltan, con los datos de hoy
+            if (remPdfMode()) {
+                if (!confirm(`Se armará y enviará ${currentRemMode === 'marbete' ? 'el marbete general' : 'el estado de cuenta'} en PDF SOLO a los ${list.length} residentes a los que este envío todavía no se lo mandó${currentRemMode === 'marbete' ? '' : ' (con los datos de hoy)'}.\n\nA los ${already} a los que ya se les mandó NO se les repite.\n\n¿Continuar?`)) return;
                 if (c.status === 'paused' || c.status === 'error') {
                     const stop = await bridge.control({ campaignId: c.id, action: 'cancel' });
                     if (!stop.ok) return alert(stop.error);
@@ -14946,8 +15077,25 @@
         // "Toyota Corolla Blanco" (lo que se sepa del vehiculo; en "Mi Marbete" es marca y color)
         function marbeteVehicleText(x) { return [x.brand, x.model, x.color].map(function (v) { return String(v || '').trim(); }).filter(Boolean).join(' '); }
         // Una tarjeta (la misma en pantalla y en la impresion; cambia solo el tamano, con MARBETE_CARD_CSS y el de cada salida)
+        // La franja del marbete general: "LOTE A-12"; si la referencia ya dice Casa o Lote, tal cual ("CASA 12"); sin lote, "SIN LOTE"
+        function ownerBandText(unit) {
+            const u = String(unit || '').trim();
+            return !u ? 'SIN LOTE' : /^(casa|lote)\b/i.test(u) ? u.toUpperCase() : 'LOTE ' + u;
+        }
         function marbeteCardHtml(x, qrHtml) {
             const esc = (v) => String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+            // SISDEL (2026-12-31): el MARBETE GENERAL del propietario no lleva placas: el lote en la franja (ambar, para no confundirlo con
+            // el de un vehiculo), "Marbete general", el QR y el nombre corto (un nombre y un apellido: lo mismo que ve la garita al leerlo)
+            if (x && x.kind === 'owner') {
+                return '<div class="mbc owner">'
+                    + '<div class="mbc-band"><span class="mbc-plate">' + esc(ownerBandText(x.unit)) + '</span></div>'
+                    + '<div class="mbc-body">'
+                    + '<div class="mbc-kind">Marbete general</div>'
+                    + '<div class="mbc-where">Identificación del propietario</div>'
+                    + '<div class="mbc-qr">' + (qrHtml || '<span class="mbc-code">' + esc(x.code || 'Sin código') + '</span>') + '</div>'
+                    + '<div class="mbc-detail">Propietario: <b class="mbc-name">' + esc(x.name) + '</b></div>'
+                    + '</div></div>';
+            }
             const veh = marbeteVehicleText(x);
             return '<div class="mbc">'
                 + '<div class="mbc-band"><span class="mbc-plate">' + esc(x.plate || 'Sin placa') + '</span></div>'
@@ -14972,7 +15120,9 @@
             + '.mbc-qr svg{display:block;width:100%;height:100%}'
             + '.mbc-code{color:#0f172a;font-family:monospace;word-break:break-all}'
             + '.mbc-detail{color:#cbd5e1;line-height:1.35;overflow-wrap:anywhere}'
-            + '.mbc-name{font-weight:700;font-size:1.25em;color:#f8fafc;display:block;margin-top:.15em}';
+            + '.mbc-name{font-weight:700;font-size:1.25em;color:#f8fafc;display:block;margin-top:.15em}'
+            // El marbete general del propietario: la franja AMBAR (el de un vehiculo es celeste)
+            + '.mbc.owner .mbc-band{background:#fbbf24;color:#0f172a}';
         function marbetesCount(d) { return ((d && d.cards) || []).reduce(function (a, g) { return a + g.items.length; }, 0); }
 
         // En pantalla: una seccion por fase con sus marbetes (en lugar de la tabla). La libreria del QR se carga la primera vez
@@ -15104,23 +15254,24 @@
                 const cx = left + W / 2;
                 doc.setFillColor(30, 41, 59);
                 doc.roundedRect(left, top, W, H, 4, 4, 'F');
+                const owner = x && x.kind === 'owner';
                 // La placa en una franja CELESTE a todo el ancho del marbete, arriba, de alto el doble de la letra de la placa (el
                 // marbete impreso no dice el estado de pago: lo dice la garita). Esquinas de arriba redondeadas, las de abajo rectas
                 doc.setFont('helvetica', 'bold');
                 let size = 20;
-                const plate = txt(x.plate || 'Sin placa');
+                const plate = txt(owner ? ownerBandText(x.unit) : (x.plate || 'Sin placa'));
                 doc.setFontSize(size);
                 while (size > 10 && doc.getTextWidth(plate) > W - 8) { size -= 1; doc.setFontSize(size); }
                 const em = size * 0.3528, bandH = em * 2;
-                doc.setFillColor(56, 189, 248);
+                if (owner) doc.setFillColor(251, 191, 36); else doc.setFillColor(56, 189, 248);
                 doc.roundedRect(left, top, W, bandH, 4, 4, 'F');
                 doc.rect(left, top + 4, W, bandH - 4, 'F');
                 doc.setTextColor(15, 23, 42);
                 doc.text(plate, cx, top + bandH / 2 + em * 0.36, { align: 'center' });
                 doc.setFont('helvetica', 'normal'); doc.setFontSize(6.5); doc.setTextColor(148, 163, 184);
-                doc.text('MARBETE VEHICULAR', cx, top + bandH + 4.5, { align: 'center' });
+                doc.text(owner ? 'MARBETE GENERAL' : 'MARBETE VEHICULAR', cx, top + bandH + 4.5, { align: 'center' });
                 doc.setFont('helvetica', 'bold'); doc.setFontSize(7.5); doc.setTextColor(203, 213, 225);
-                doc.text(txt([x.unit, x.fase].filter(Boolean).join(' · ')), cx, top + bandH + 8.5, { align: 'center' });
+                doc.text(txt(owner ? 'Identificación del propietario' : [x.unit, x.fase].filter(Boolean).join(' · ')), cx, top + bandH + 8.5, { align: 'center' });
                 // El QR en su recuadro blanco
                 const box = 40, qx = cx - box / 2, qy = top + bandH + 11.5;
                 doc.setFillColor(255, 255, 255);
@@ -15138,7 +15289,7 @@
                 const veh = marbeteVehicleText(x);
                 let y = qy + box + 5;
                 doc.setFont('helvetica', 'normal'); doc.setFontSize(8); doc.setTextColor(203, 213, 225);
-                doc.splitTextToSize(txt((veh ? 'Vehículo: ' + veh + '. ' : '') + 'Residente:'), W - 8).slice(0, 2).forEach(line => { doc.text(line, cx, y, { align: 'center' }); y += 3.6; });
+                doc.splitTextToSize(txt(owner ? 'Propietario:' : (veh ? 'Vehículo: ' + veh + '. ' : '') + 'Residente:'), W - 8).slice(0, 2).forEach(line => { doc.text(line, cx, y, { align: 'center' }); y += 3.6; });
                 doc.setFont('helvetica', 'bold'); doc.setFontSize(10); doc.setTextColor(248, 250, 252);
                 const maxLines = Math.max(1, Math.floor((top + H - 3 - y) / 4.2) + 1);
                 doc.splitTextToSize(txt(x.name), W - 8).slice(0, maxLines).forEach(line => { doc.text(line, cx, y + 0.6, { align: 'center' }); y += 4.2; });
@@ -15155,7 +15306,7 @@
                         if (!first) doc.addPage();
                         first = false;
                         doc.setFont('helvetica', 'bold'); doc.setFontSize(11); doc.setTextColor(51, 65, 85);
-                        doc.text(txt(condo + ' · ' + g.fase + ' · ' + plural(g.items.length, 'marbete', 'marbetes') + (i ? ' (continuación)' : '')), X0, 12);
+                        doc.text(txt(condo + (g.fase ? ' · ' + g.fase : '') + ' · ' + plural(g.items.length, 'marbete', 'marbetes') + (i ? ' (continuación)' : '')), X0, 12);
                     }
                     card(x, X0 + (k % 3) * (W + GX), Y0 + Math.floor(k / 3) * (H + GY));
                 });
@@ -15164,7 +15315,7 @@
             for (let p = 1; p <= pageCount; p++) {
                 doc.setPage(p);
                 doc.setFont('helvetica', 'normal'); doc.setFontSize(8); doc.setTextColor(100, 116, 139);
-                doc.text(txt(condo + ' · Impresión de marbetes por fase'), X0, 326);
+                doc.text(txt(condo + ' · ' + ((data && data.footer) || 'Impresión de marbetes por fase')), X0, 326);
                 const label = 'Página ' + p + ' de ' + pageCount;
                 doc.text(txt(label), pageW - X0 - doc.getTextWidth(txt(label)), 326);
             }
@@ -15684,6 +15835,227 @@
             setTimeout(() => URL.revokeObjectURL(url), 1500);
             if (openMyWhatsApp(x.r.contact, text)) showToast('Se descargó el PDF del marbete y se abrió WhatsApp con el mensaje para ' + (x.r.name || 'el residente') + ': adjunte el PDF (el clip) y pulse Enviar.');
             else showToast('Se descargó el PDF del marbete (' + name + '): envíelo por WhatsApp.');
+        }
+
+        // ========== SISDEL: MARBETE GENERAL DEL PROPIETARIO (pedido del usuario el 2026-12-31) ==========
+        // "Enviar marbete general, es decir solo sera para identificar al propietario: el marbete se genera sin numero de placas de
+        // vehiculos y al escanear el sistema mostrara solo un nombre y un apellido del propietario y numero de lote". Cada residente
+        // tiene a lo mas UN marbete general vigente: un codigo PRO al azar que la garita lee y que vive en marbetes_generales (el puente
+        // window.parent.sisdelOwnerMarbetes de finanzas.html, solo con "Marbete general del propietario"). El nombre que sale es el del
+        // propietario (o el del residente) con un nombre y un apellido (SisdelReportesOikos.ownerShortName), corregible a mano. Se
+        // genera aqui (menu de cada residente) o al enviarlo por Mensajes masivos; un codigo que se reemplaza deja de servir.
+        var ownerMarbeteMap = null, ownerMarbeteErr = '', ownerMarbeteStop = null, ownerMarbeteId = null, ownerMarbeteBusy = false;
+        function ownerMarbeteBridge() {
+            try { return window.parent && window.parent !== window && window.parent.sisdelOwnerMarbetes ? window.parent.sisdelOwnerMarbetes : null; } catch (e) { return null; }
+        }
+        function startOwnerMarbetes() {
+            const bridge = ownerMarbeteBridge();
+            if (!bridge || ownerMarbeteStop) return;
+            ownerMarbeteStop = bridge.watch(function (map, err) {
+                ownerMarbeteMap = map || null;
+                ownerMarbeteErr = map ? '' : String(err || 'error');
+                if (ownerMarbeteModalOpen()) paintOwnerMarbete();
+                if (currentRemMode === 'marbete' && typeof paintRemEstado === 'function') paintRemEstado();
+            });
+        }
+        function ownerMarbeteModalOpen() { const m = document.getElementById('modal-owner-marbete'); return !!m && !m.classList.contains('hidden-section'); }
+        // Lo que sale en el marbete de un residente: el propietario (o el residente) con un nombre y un apellido, y su lote o casa
+        function ownerMarbeteEntry(r) {
+            const owner = String(r.propietario || '').trim() || String(r.name || '');
+            return { userId: String(r.id), label: SisdelReportesOikos.ownerShortName(owner) || 'Propietario', unit: String(r.unit || '').trim() };
+        }
+        function ownerMarbeteOf(r) { return ownerMarbeteMap && r ? ownerMarbeteMap.get(String(r.id)) || null : null; }
+        // Los marbetes con el formato de la Impresion de marbetes ({ cards: [{ fase, items }] }): uno por residente
+        function ownerMarbeteData(pairs) {
+            const items = pairs.filter(function (p) { return p.m && p.m.code; }).map(function (p) { return { kind: 'owner', unit: p.m.unit || String(p.r.unit || ''), name: p.m.label, code: p.m.code, fase: '' }; });
+            return { cards: [{ fase: 'Marbetes generales', items: items, without: 0 }], footer: 'Marbetes generales (propietarios)' };
+        }
+        function openOwnerMarbete(residentId) {
+            const r = marbeteResidentOf(residentId);
+            if (!r) return;
+            ownerMarbeteId = String(r.id);
+            startOwnerMarbetes();
+            loadMarbeteQrLib().then(function () { if (ownerMarbeteModalOpen()) paintOwnerMarbete(); }).catch(function () { /* queda el codigo escrito */ });
+            document.querySelectorAll('.dropdown').forEach(function (d) { d.classList.remove('active'); });
+            openModal('modal-owner-marbete');
+            paintOwnerMarbete();
+        }
+        function paintOwnerMarbete() {
+            const r = marbeteResidentOf(ownerMarbeteId);
+            const body = document.getElementById('omm-body');
+            if (!body || !r) return;
+            const esc = (v) => String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+            const info = document.getElementById('omm-info');
+            if (info) info.textContent = [r.unit, r.name].filter(Boolean).join(' · ');
+            const bridge = ownerMarbeteBridge();
+            const m = ownerMarbeteOf(r);
+            const note = (icon, text, extra) => '<div class="px-4 py-8 text-center text-sm text-slate-600 dark:text-slate-300"><i class="fas ' + icon + ' text-3xl opacity-40 mb-3"></i><p>' + esc(text) + '</p>' + (extra || '') + '</div>';
+            let html = '';
+            if (!bridge) html = note('fa-lock', 'Su usuario no puede generar el marbete general: necesita el privilegio «Marbete general del propietario».');
+            else if (!ownerMarbeteMap && ownerMarbeteErr) html = note('fa-triangle-exclamation', 'No se pudieron leer los marbetes generales (' + ownerMarbeteErr + '). Cierre la ventana e intente de nuevo.');
+            else if (!ownerMarbeteMap) html = note('fa-spinner fa-spin', 'Cargando el marbete general...');
+            else if (!m) {
+                const e = ownerMarbeteEntry(r);
+                html = note('fa-id-badge', 'Este residente todavía no tiene marbete general. Sirve para identificar al propietario en la garita: no lleva placas y, al leerlo, la garita muestra solo «' + e.label + '» y «' + ownerBandText(e.unit) + '».',
+                    '<button type="button" id="omm-generate" onclick="ownerMarbeteGenerate()" class="mt-4 px-4 py-2 rounded-lg text-sm font-semibold bg-amber-500 hover:bg-amber-600 text-slate-900 transition"><i class="fas fa-plus mr-1.5"></i>Generar marbete general</button>');
+            } else {
+                const lib = typeof window.qrcode === 'function' ? window.qrcode : null;
+                const card = { kind: 'owner', unit: m.unit, name: m.label, code: m.code };
+                const e = ownerMarbeteEntry(r);
+                const stale = m.unit !== e.unit || (!m.labelManual && m.label !== e.label);
+                const staleHtml = stale ? '<div id="omm-stale" class="mb-3 rounded-lg border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-900/20 px-3 py-2 text-xs text-amber-900 dark:text-amber-100 flex flex-wrap items-center gap-2">'
+                    + '<span>' + esc((m.unit !== e.unit ? 'El lote del residente cambió (ahora ' + (e.unit || 'sin lote') + ')' : 'El nombre del ' + (String(r.propietario || '').trim() ? 'propietario' : 'residente') + ' cambió (ahora «' + e.label + '»)') + ': la garita todavía muestra lo de antes.') + '</span>'
+                    + '<button type="button" id="omm-refresh" onclick="ownerMarbeteRefresh()" class="px-3 py-1 rounded-lg font-semibold bg-amber-500 hover:bg-amber-600 text-slate-900 transition">Poner al día</button></div>' : '';
+                html = '<style>' + MARBETE_CARD_CSS
+                    + '#omm-body .mbc{width:250px;margin:0 auto;border-radius:16px;box-shadow:0 0 0 1px #334155}'
+                    + '#omm-body .mbc-band{font-size:1.7rem}'
+                    + '#omm-body .mbc-body{padding:12px 16px 18px}'
+                    + '#omm-body .mbc-kind{font-size:.72rem;margin-top:2px}'
+                    + '#omm-body .mbc-where{font-size:.8rem;margin-top:6px}'
+                    + '#omm-body .mbc-qr{width:180px;height:180px;padding:12px;border-radius:12px;margin:14px 0}'
+                    + '#omm-body .mbc-code{font-size:.75rem}'
+                    + '#omm-body .mbc-detail{font-size:.9rem}</style>'
+                    + staleHtml
+                    + marbeteCardHtml(card, lib ? marbeteQrSvg(lib, m.code) : '')
+                    + '<p class="mt-3 text-center text-xs text-slate-500 dark:text-slate-400">Al leerlo, la garita muestra solo <b>' + esc(m.label) + '</b> y <b>' + esc(ownerBandText(m.unit)) + '</b>: no dice si está al día ni muestra otros datos.</p>'
+                    + '<form onsubmit="ownerMarbeteSaveName(event)" class="mt-4 flex flex-wrap items-end gap-2">'
+                    + '<div class="flex-1 min-w-[12rem]"><label for="omm-label" class="block text-[11px] font-bold text-slate-400 uppercase mb-1">Nombre en el marbete (un nombre y un apellido)</label>'
+                    + '<input type="text" id="omm-label" maxlength="60" autocomplete="off" value="' + esc(m.label) + '" class="w-full px-3 py-2 bg-slate-50 dark:bg-slate-700 dark:text-white border border-slate-200 dark:border-slate-600 rounded-lg text-sm"></div>'
+                    + '<button type="submit" id="omm-save" class="px-4 py-2 rounded-lg text-sm font-semibold bg-slate-700 hover:bg-slate-800 text-white transition disabled:opacity-50">Guardar nombre</button></form>'
+                    + '<p class="mt-1 text-[11px] text-slate-500 dark:text-slate-400">' + (m.labelManual ? 'Corregido a mano: queda así aunque cambie el nombre del residente.' : 'Sale del nombre del ' + (String(r.propietario || '').trim() ? 'propietario' : 'residente') + '; si no quedó bien, corríjalo aquí (ya no cambia solo).') + ' Un marbete impreso con el nombre anterior sigue sirviendo: la garita muestra el nombre nuevo.</p>'
+                    + '<div class="mt-4 pt-3 border-t border-slate-100 dark:border-slate-700 text-xs text-slate-500 dark:text-slate-400 flex flex-wrap items-center gap-2"><span>¿Se perdió el marbete o lo tiene quien no debe?</span>'
+                    + '<button type="button" id="omm-replace" onclick="ownerMarbeteReplace()" class="px-3 py-1.5 rounded-lg font-semibold border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300 hover:bg-rose-50 dark:hover:bg-rose-900/30 transition">Generar otro código</button>'
+                    + '<span>(el anterior deja de servir en la garita)</span></div>';
+            }
+            body.innerHTML = html;
+            const actions = document.getElementById('omm-actions');
+            if (actions) actions.classList.toggle('hidden', !m);
+        }
+        async function ownerMarbeteGenerate() {
+            const bridge = ownerMarbeteBridge(), r = marbeteResidentOf(ownerMarbeteId);
+            if (!bridge || !r || ownerMarbeteBusy) return;
+            ownerMarbeteBusy = true;
+            const btn = document.getElementById('omm-generate');
+            if (btn) btn.disabled = true;
+            try {
+                const map = await bridge.ensure([ownerMarbeteEntry(r)]);
+                if (map) { ownerMarbeteMap = ownerMarbeteMap || new Map(); if (map.get(String(r.id))) ownerMarbeteMap.set(String(r.id), map.get(String(r.id))); }
+                showToast('Marbete general generado para ' + (r.unit || r.name || 'el residente') + '.');
+            } catch (e) {
+                console.error('marbete general', e);
+                alert('No se pudo generar el marbete general' + (e && e.code === 'permission-denied' ? ': su usuario no tiene el privilegio «Marbete general del propietario».' : '.'));
+            } finally {
+                ownerMarbeteBusy = false;
+                if (ownerMarbeteModalOpen()) paintOwnerMarbete();
+            }
+        }
+        // Pone al dia el lote y el nombre (si no se corrigio a mano) del marbete: el mismo codigo, sin imprimir otro
+        async function ownerMarbeteRefresh() {
+            const bridge = ownerMarbeteBridge(), r = marbeteResidentOf(ownerMarbeteId);
+            if (!bridge || !r || ownerMarbeteBusy) return;
+            ownerMarbeteBusy = true;
+            try {
+                const map = await bridge.ensure([ownerMarbeteEntry(r)]);
+                const m = map && map.get(String(r.id));
+                if (m) ownerMarbeteMap.set(String(r.id), m);
+                showToast('Marbete puesto al día: la garita ya muestra el lote y el nombre de ahora (el marbete impreso sigue sirviendo).');
+            } catch (e) {
+                console.error('marbete general', e);
+                alert('No se pudo poner al día el marbete general.');
+            } finally {
+                ownerMarbeteBusy = false;
+                if (ownerMarbeteModalOpen()) paintOwnerMarbete();
+            }
+        }
+        async function ownerMarbeteSaveName(event) {
+            if (event) event.preventDefault();
+            const bridge = ownerMarbeteBridge(), r = marbeteResidentOf(ownerMarbeteId), m = ownerMarbeteOf(r);
+            if (!bridge || !m || ownerMarbeteBusy) return;
+            const input = document.getElementById('omm-label');
+            const label = String((input && input.value) || '').replace(/\s+/g, ' ').trim();
+            if (label.length < 2) { showToast('Escriba el nombre que saldrá en el marbete (un nombre y un apellido).'); if (input) input.focus(); return; }
+            if (label === m.label && m.labelManual) return;
+            ownerMarbeteBusy = true;
+            try {
+                const clean = await bridge.rename(m.code, label);
+                ownerMarbeteMap.set(String(r.id), Object.assign({}, m, { label: clean, labelManual: true }));
+                showToast('Nombre del marbete guardado: la garita mostrará «' + clean + '».');
+            } catch (e) {
+                console.error('marbete general', e);
+                alert('No se pudo guardar el nombre del marbete.');
+            } finally {
+                ownerMarbeteBusy = false;
+                if (ownerMarbeteModalOpen()) paintOwnerMarbete();
+            }
+        }
+        async function ownerMarbeteReplace() {
+            const bridge = ownerMarbeteBridge(), r = marbeteResidentOf(ownerMarbeteId), m = ownerMarbeteOf(r);
+            if (!bridge || !r || !m || ownerMarbeteBusy) return;
+            if (!confirm('¿Generar otro código para el marbete general de ' + (r.unit ? r.unit + ' · ' : '') + (r.name || '') + '?\n\nEl marbete que tiene ahora deja de servir en la garita (dirá NO VÁLIDO): habrá que entregarle el nuevo.')) return;
+            ownerMarbeteBusy = true;
+            try {
+                const code = await bridge.replace(String(r.id), ownerMarbeteEntry(r));
+                ownerMarbeteMap.set(String(r.id), Object.assign({}, m, { code: code, createdAt: new Date().toISOString() }));
+                showToast('Código nuevo generado: el marbete anterior ya no sirve. Entréguele el nuevo.');
+            } catch (e) {
+                console.error('marbete general', e);
+                alert('No se pudo generar el código nuevo.');
+            } finally {
+                ownerMarbeteBusy = false;
+                if (ownerMarbeteModalOpen()) paintOwnerMarbete();
+            }
+        }
+        function ownerMarbeteReady() {
+            const r = marbeteResidentOf(ownerMarbeteId), m = ownerMarbeteOf(r);
+            if (!r || !m) { alert('Primero genere el marbete general de este residente.'); return null; }
+            return { r: r, data: ownerMarbeteData([{ r: r, m: m }]) };
+        }
+        function ownerMarbeteFileName(r) { return SisdelReportesOikos.slug('Marbete general ' + [r.unit, r.name].filter(Boolean).join(' ')) + '.pdf'; }
+        function ownerMarbetePrint() {
+            const x = ownerMarbeteReady();
+            if (!x) return;
+            return printMarbetesData(x.data, 'Este residente todavía no tiene marbete general.');
+        }
+        async function ownerMarbetePDF() {
+            const x = ownerMarbeteReady();
+            if (!x) return;
+            const doc = await marbetePdf(x.data, 'card');
+            if (!doc) return;
+            doc.save(ownerMarbeteFileName(x.r));
+            showToast('PDF del marbete general descargado.');
+        }
+        // El texto que acompana al marbete general cuando se manda desde SU WhatsApp
+        function ownerMarbeteWhatsAppText(r) {
+            return reminderText(REM_MARBETE_TEXT, r);
+        }
+        async function ownerMarbeteWhatsApp() {
+            const x = ownerMarbeteReady();
+            if (!x) return;
+            const text = ownerMarbeteWhatsAppText(x.r);
+            const doc = await marbetePdf(x.data, 'card');
+            if (!doc) return;
+            const name = ownerMarbeteFileName(x.r);
+            const blob = doc.output('blob');
+            let file = null;
+            try { file = new File([blob], name, { type: 'application/pdf' }); } catch (e) { file = null; }
+            if (file && navigator.canShare && navigator.share) {
+                let canShare = false;
+                try { canShare = navigator.canShare({ files: [file] }); } catch (e) { canShare = false; }
+                if (canShare) {
+                    try {
+                        await navigator.share({ files: [file], title: 'Marbete general ' + (x.r.unit || x.r.name || ''), text: text });
+                        showToast('Marbete general compartido. Si eligió WhatsApp, el PDF va adjunto.');
+                        return;
+                    } catch (e) { if (e && e.name === 'AbortError') return; }
+                }
+            }
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url; a.download = name;
+            document.body.appendChild(a); a.click(); a.remove();
+            setTimeout(() => URL.revokeObjectURL(url), 1500);
+            if (openMyWhatsApp(x.r.contact, text)) showToast('Se descargó el PDF del marbete general y se abrió WhatsApp con el mensaje para ' + (x.r.name || 'el residente') + ': adjunte el PDF (el clip) y pulse Enviar.');
+            else showToast('Se descargó el PDF del marbete general (' + name + '): envíelo por WhatsApp.');
         }
 
         // ========== Gestionar visita (menu de cada residente; pedido del usuario el 2026-11-24) ==========

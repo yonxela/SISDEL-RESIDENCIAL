@@ -1097,6 +1097,27 @@ async function run() {
     await denied('el contador no ve codigos', () => getDocs(query(collection(cont.db, 'codigos'), where('condominioId', '==', A))));
     await denied('el contador no ve el historial de la camara', () => getDocs(rcol(cont, 'camera_logs')));
 
+    // Marbete general del propietario (2026-12-31): sin placas, para identificar al propietario en la garita. El id es el codigo (PRO + 9)
+    const mbg = (code, extra = {}) => ({ code, condominioId: A, userId: 'u-ana', label: 'Ana Pérez', unit: 'A1', active: true, createdAt: ts(), createdById: admin.auth.currentUser.uid, createdByName: 'Admin', ...extra });
+    await allowed('marbete general: el administrador lo genera (el id es el codigo)', () => setDoc(rref(admin, 'marbetes_generales', 'PROABCDEFGH2'), mbg('PROABCDEFGH2')));
+    await denied('marbete general: un codigo que no tiene el formato no (con 0, O, 1, I o L, o mas corto)', () => setDoc(rref(admin, 'marbetes_generales', 'PRO0BCDEFGH2'), mbg('PRO0BCDEFGH2')));
+    await denied('marbete general: el codigo del documento y el de adentro tienen que ser el mismo', () => setDoc(rref(admin, 'marbetes_generales', 'PROABCDEFGH3'), mbg('PROABCDEFGH4')));
+    await denied('marbete general: no se crea a nombre de otro (createdById es quien escribe)', () => setDoc(rref(admin, 'marbetes_generales', 'PROABCDEFGH5'), mbg('PROABCDEFGH5', { createdById: 'u-ana' })));
+    await denied('marbete general: ni con campos de mas', () => setDoc(rref(admin, 'marbetes_generales', 'PROABCDEFGH6'), mbg('PROABCDEFGH6', { paymentStatus: 'al_dia' })));
+    await denied('marbete general: el contador (todo Finanzas) no lo genera sin que se le marque', () => setDoc(rref(cont, 'marbetes_generales', 'PROABCDEFGH7'), mbg('PROABCDEFGH7', { createdById: cont.auth.currentUser.uid })));
+    await allowed('la garita (ver vehiculos) lo lee por su codigo', () => getDoc(rref(guard, 'marbetes_generales', 'PROABCDEFGH2')));
+    await allowed('el propio vecino lee el suyo', () => getDoc(rref(ana, 'marbetes_generales', 'PROABCDEFGH2')));
+    await denied('otro vecino no lo lee', () => getDoc(rref(maria, 'marbetes_generales', 'PROABCDEFGH2')));
+    await allowed('admin le marca el marbete general al contador', () => setPriv(admin, 'u-cont', { ...overridesOf('sys-contador'), 'finanzas.marbete_general': true }));
+    await allowed('con el privilegio marcado, el contador lo genera', () => setDoc(rref(cont, 'marbetes_generales', 'PROABCDEFGH7'), mbg('PROABCDEFGH7', { userId: 'u-maria', createdById: cont.auth.currentUser.uid, createdByName: 'Contador' })));
+    await allowed('y corrige el nombre que sale (a mano)', () => updateDoc(rref(cont, 'marbetes_generales', 'PROABCDEFGH7'), { label: 'María López', labelManual: true, updatedAt: ts(), updatedById: cont.auth.currentUser.uid, updatedByName: 'Contador' }));
+    await denied('pero no cambia de quien es (el residente)', () => updateDoc(rref(cont, 'marbetes_generales', 'PROABCDEFGH7'), { userId: 'u-ana', updatedAt: ts(), updatedById: cont.auth.currentUser.uid, updatedByName: 'Contador' }));
+    await allowed('lo anula al generar otro (queda con active false)', () => updateDoc(rref(cont, 'marbetes_generales', 'PROABCDEFGH7'), { active: false, revokedAt: ts(), revokedById: cont.auth.currentUser.uid, revokedByName: 'Contador', replacedBy: 'PROABCDEFGH8', updatedAt: ts(), updatedById: cont.auth.currentUser.uid, updatedByName: 'Contador' }));
+    await denied('uno anulado no vuelve a valer', () => updateDoc(rref(cont, 'marbetes_generales', 'PROABCDEFGH7'), { active: true, updatedAt: ts(), updatedById: cont.auth.currentUser.uid, updatedByName: 'Contador' }));
+    await denied('nadie lo borra (ni el administrador)', () => deleteDoc(rref(admin, 'marbetes_generales', 'PROABCDEFGH2')));
+    await allowed('admin le quita el marbete general al contador', () => setPriv(admin, 'u-cont', overridesOf('sys-contador')));
+    await denied('sin el privilegio, el contador ya no corrige el nombre', () => updateDoc(rref(cont, 'marbetes_generales', 'PROABCDEFGH2'), { label: 'Otro', updatedAt: ts(), updatedById: cont.auth.currentUser.uid, updatedByName: 'Contador' }));
+
     // Garitero: solo la garita
     await allowed('admin crea al garitero', () => createUserAs(admin, mkUser('u-gar', 'Garitero', 'operador', { privilegios: overridesOf('sys-garitero') }), 'PT001'));
     const gar = await loginAs('PT001');

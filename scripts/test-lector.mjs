@@ -198,6 +198,7 @@ console.log('\nEl codigo como lo entiende el sistema');
     equal('un marbete pegado a lo que quedo de una lectura anterior: se prueba tambien solo el marbete', L.normalize('MARAB12XYMARMWPKCY3TCC').alternatives, ['MARMWPKCY3TCC']);
     equal('y con basura antes o despues (simbolos): el tramo del marbete', L.normalize('0%86%MARMWPKCY3TCC').alternatives.includes('MARMWPKCY3TCC'), true);
     equal('un pase de visita igual', L.normalize('XXVISMI4K2Z3AB').alternatives, ['VISMI4K2Z3AB']);
+    equal('el marbete general del propietario (PRO + 9) metido entre otras letras, tambien con basura despues', [L.normalize('XXPROKRUU6Q4W9').alternatives, L.normalize('PROKRUU6Q4W9ZZ').alternatives, L.normalize('PROKRUU6Q4W9').alternatives], [['PROKRUU6Q4W9'], ['PROKRUU6Q4W9'], []]);
     equal('el QR del boton de panico (un enlace) se reconoce, tambien con el teclado en espanol', [L.normalize('https://garita.app/panico.html?c=abc&v=def').panic, L.normalize('httpsÑ--garita.app-panico.html_c¡abc').panic, L.normalize('MARMWPKCY3TCC').panic], [true, true, false]);
     equal('un lector en teclado de ingles escribe "\'" donde va "-" y "Ñ" donde va ":": se ofrece la lectura corregida', L.normalize("VIS'TEST").alternatives, ['VIS-TEST']);
     equal('(y la lectura de verdad se conserva primero)', L.normalize("VIS'TEST").code, "VIS'TEST");
@@ -474,7 +475,7 @@ console.log('\nLa garita y el servidor');
     yes('un codigo que no sirve muestra lo que se leyo y deja la casilla seleccionada (lo siguiente la reemplaza en vez de pegarse)', garita.includes('`No registrado: ${code}`') && garita.includes('input.select()'));
     yes('el QR del boton de panico dice que no es un marbete', garita.includes("scan.panic) return bad('NO ES UN MARBETE'"));
     yes('lo que no se leyo o no esta registrado se anota en _diag con su ritmo y su forma, nunca el codigo (puede ser una clave)', garita.includes("onMiss: (info) => { if (!testing) lectorDiag('no-leido', info); }") && garita.includes("lectorDiag('no-registrado', scan)") && /shape: raw\.slice\(0, 40\)\.replace\(\/\[A-Za-zÑñ\]\/g, 'A'\)\.replace\(\/\[0-9\]\/g, '9'\)/.test(garita) && (() => { const fn = garita.slice(garita.indexOf('function lectorDiag'), garita.indexOf('const lector = SisdelLector.attach')); return !/\bcode\b|text:|raw:|raw,|: raw\b/.test(fn.replace(/raw\.length|raw\.slice\(0, 40\)\.replace|raw\.slice\(0, 3\)|test\(raw\)|const raw = /g, '')); })());
-    yes('lector-codigos.js con la version nueva', garita.includes('lector-codigos.js?v=20261202a'));
+    yes('lector-codigos.js con la version nueva', garita.includes('lector-codigos.js?v=20261231a'));
     // El _diag que escribe la garita cabe en las reglas (solo esas claves)
     const rules = read('firestore.rules');
     yes('las reglas de _diag aceptan lo que anota el lector (page, at, uid, role, condominioId, ms, net, ua)', rules.includes("request.resource.data.keys().hasOnly(['page', 'at', 'uid', 'role', 'condominioId', 'ms', 'net', 'ua'])"));

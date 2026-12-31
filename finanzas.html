@@ -255,12 +255,12 @@
     <script src="https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/12.19.0/firebase-functions-compat.js"></script>
     <script src="firebase-client.js?v=20260929"></script>
-    <script src="privilegios.js?v=20261222a"></script>
-    <script src="sisdel-core.js?v=20261222a"></script>
+    <script src="privilegios.js?v=20261231a"></script>
+    <script src="sisdel-core.js?v=20261231a"></script>
     <script src="vecino-config.js?v=20261202a"></script>
     <script src="finanzas-datos.js?v=20261112a"></script>
-    <script src="finanzas-sync.js?v=20261222a"></script>
-    <script src="finanzas-bloqueo.js?v=20261222a"></script>
+    <script src="finanzas-sync.js?v=20261231a"></script>
+    <script src="finanzas-bloqueo.js?v=20261231a"></script>
     <script src="finanzas-bancos.js?v=20261215b"></script>
     <script src="finanzas/sisdel-presupuesto.js?v=20261215b"></script>
     <script src="finanzas-presupuesto.js?v=20261215b"></script>
@@ -852,6 +852,111 @@
                     },
                     // Quita un vehiculo (el mismo deleteVehicle de siempre); true si se borro
                     async remove(vehicleId) { return SISDEL.deleteVehicle(String(vehicleId)); }
+                };
+            }
+
+            // MARBETE GENERAL del propietario (pedido del usuario el 2026-12-31): sin placas, para identificar al propietario en la garita
+            // (al leerlo se ve solo un nombre, un apellido y el lote). OIKOS los ve y los crea por window.parent.sisdelOwnerMarbetes. Viven en
+            // condominios/{c}/marbetes_generales/{codigo}: el id es el codigo del QR (PRO + 9 al azar). Solo con "Marbete general del
+            // propietario" (las reglas tambien lo exigen). Nada se borra: un codigo que se reemplaza queda con active false (la garita lo
+            // rechaza). watch: residente -> su marbete vigente { code, label, unit, labelManual }.
+            window.sisdelOwnerMarbetes = null;
+            if (session.role === 'master' || SISDEL.can('finanzas.marbete_general')) {
+                const ownerCol = window.sisdelFirebase.db.collection('condominios').doc(condoId).collection('marbetes_generales');
+                const OWNER_CHARS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+                const newOwnerCode = () => {
+                    const bytes = new Uint32Array(9);
+                    window.crypto.getRandomValues(bytes);
+                    return 'PRO' + Array.from(bytes, (b) => OWNER_CHARS.charAt(b % OWNER_CHARS.length)).join('');
+                };
+                const ownerWho = () => {
+                    const user = window.sisdelFirebase.auth.currentUser;
+                    return { id: user ? user.uid : '', name: String((window.sisdelWho && window.sisdelWho.name) || session.userName || '').slice(0, 120) };
+                };
+                const cleanLabel = (v) => String(v || '').replace(/[\u0000-\u001f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60);
+                const cleanUnit = (v) => String(v || '').replace(/[\u0000-\u001f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 40);
+                // De todos los documentos, el vigente de cada residente (si hubiera dos, el mas reciente)
+                const activeMap = (docs) => {
+                    const map = new Map();
+                    docs.forEach((d) => {
+                        const x = d.data() || {};
+                        if (x.active !== true || !x.userId) return;
+                        const prev = map.get(String(x.userId));
+                        if (!prev || String(x.createdAt || '') > prev.createdAt) map.set(String(x.userId), { code: d.id, label: String(x.label || ''), unit: String(x.unit || ''), labelManual: x.labelManual === true, createdAt: String(x.createdAt || '') });
+                    });
+                    return map;
+                };
+                const ownerListeners = new Set();
+                let lastOwners = null;
+                let stopOwners = null;
+                const readAll = async () => activeMap((await ownerCol.get({ source: 'server' })).docs);
+                window.sisdelOwnerMarbetes = {
+                    watch(callback) {
+                        if (typeof callback !== 'function') return () => {};
+                        ownerListeners.add(callback);
+                        if (lastOwners) { try { callback(lastOwners); } catch (error) { console.error(error); } }
+                        if (!stopOwners) {
+                            stopOwners = ownerCol.onSnapshot((snap) => {
+                                lastOwners = activeMap(snap.docs);
+                                ownerListeners.forEach((fn) => { try { fn(lastOwners); } catch (error) { console.error(error); } });
+                            }, (error) => {
+                                console.warn('Sistema Financiero: no se pudieron leer los marbetes generales', error && error.code);
+                                ownerListeners.forEach((fn) => { try { fn(null, (error && error.code) || 'error'); } catch (e) { console.error(e); } });
+                            });
+                        }
+                        return () => { ownerListeners.delete(callback); };
+                    },
+                    // Que cada residente de la lista tenga su marbete vigente: crea los que faltan y pone al dia el nombre y el lote de los
+                    // que ya tienen (salvo un nombre corregido a mano). entries: [{ userId, label, unit }]. Devuelve residente -> marbete
+                    async ensure(entries) {
+                        const current = await readAll();
+                        const who = ownerWho();
+                        const at = new Date().toISOString();
+                        const writes = [];
+                        (entries || []).forEach((e) => {
+                            const userId = String((e && e.userId) || '');
+                            const label = cleanLabel(e && e.label) || 'Propietario';
+                            const unit = cleanUnit(e && e.unit);
+                            if (!userId || userId.includes('/')) return;
+                            const had = current.get(userId);
+                            if (!had) {
+                                const code = newOwnerCode();
+                                writes.push([ownerCol.doc(code), { code, condominioId: condoId, userId, label, unit, active: true, createdAt: at, createdById: who.id, createdByName: who.name }, 'set']);
+                                current.set(userId, { code, label, unit, labelManual: false, createdAt: at });
+                            } else if ((!had.labelManual && had.label !== label) || had.unit !== unit) {
+                                const next = { label: had.labelManual ? had.label : label, unit, updatedAt: at, updatedById: who.id, updatedByName: who.name };
+                                writes.push([ownerCol.doc(had.code), next, 'update']);
+                                current.set(userId, Object.assign({}, had, { label: next.label, unit }));
+                            }
+                        });
+                        for (let i = 0; i < writes.length; i += 400) {
+                            const batch = window.sisdelFirebase.db.batch();
+                            writes.slice(i, i + 400).forEach(([ref, data, kind]) => (kind === 'set' ? batch.set(ref, data) : batch.update(ref, data)));
+                            await batch.commit();
+                        }
+                        return current;
+                    },
+                    // El nombre que sale en el marbete, corregido a mano (queda asi aunque cambie el del residente)
+                    async rename(code, label) {
+                        const who = ownerWho();
+                        const clean = cleanLabel(label);
+                        if (!clean) throw new Error('Escriba el nombre que saldrá en el marbete.');
+                        await ownerCol.doc(String(code)).update({ label: clean, labelManual: true, updatedAt: new Date().toISOString(), updatedById: who.id, updatedByName: who.name });
+                        return clean;
+                    },
+                    // Otro codigo para el residente (el marbete se perdio o lo tiene quien no debe): el anterior deja de servir
+                    async replace(userId, entry) {
+                        const current = await readAll();
+                        const had = current.get(String(userId));
+                        const who = ownerWho();
+                        const at = new Date().toISOString();
+                        const code = newOwnerCode();
+                        const batch = window.sisdelFirebase.db.batch();
+                        batch.set(ownerCol.doc(code), { code, condominioId: condoId, userId: String(userId), label: had && had.labelManual ? had.label : (cleanLabel(entry && entry.label) || 'Propietario'), unit: cleanUnit(entry && entry.unit), ...(had && had.labelManual ? { labelManual: true } : {}), active: true, createdAt: at, createdById: who.id, createdByName: who.name });
+                        if (had) batch.update(ownerCol.doc(had.code), { active: false, revokedAt: at, revokedById: who.id, revokedByName: who.name, replacedBy: code, updatedAt: at, updatedById: who.id, updatedByName: who.name });
+                        await batch.commit();
+                        return code;
+                    }
                 };
             }
 

@@ -233,6 +233,51 @@ async function run() {
         await sleep(800);
         equal('sin registro de acceso', (await all()).length, 9);
 
+        // Marbete general del propietario (2026-12-31): sin placas; al leerlo, SOLO un nombre, un apellido y el lote
+        console.log('\nEl marbete general del propietario (sin placas)');
+        const mbRef = db.collection(`condominios/${CONDO}/marbetes_generales`);
+        const mbBase = { condominioId: CONDO, userId: 'u-ana', label: 'Ana Prueba', unit: 'A-101', createdAt: new Date().toISOString(), createdById: 'test', createdByName: 'Prueba' };
+        await mbRef.doc('PROTESTGEN2A').set({ ...mbBase, code: 'PROTESTGEN2A', active: true });
+        await mbRef.doc('PROTESTGEN3B').set({ ...mbBase, code: 'PROTESTGEN3B', active: false, replacedBy: 'PROTESTGEN2A' });
+        await sleep(3300);
+        await burst('PROTESTGEN2A', 0);
+        await waitName('Ana Prueba');
+        ov = await overlay();
+        record('sale PROPIETARIO (azul) con solo el nombre corto y el lote: sin la fase, el vehiculo ni si esta al dia', ov.tone === 'owner' && ov.word === 'PROPIETARIO' && ov.plate === 'LOTE A-101' && ov.info === 'Marbete general' && !/mora|día|Fase/i.test(ov.info) && !ov.modalResult && !ov.bigStatus, JSON.stringify(ov));
+        await page.evaluate(`document.getElementById('lectorOverlay').click()`);
+        rows = await waitRecords(10);
+        const own = rows[9] || {};
+        equal('queda como ingreso del residente por el lector, con lo mismo que se vio (nombre corto y lote) y sin mora', [rows.length, own.kind, own.via, own.direction, own.outcome, own.moroso, own.userId, own.name, own.casa], [10, 'residente', 'lector', 'entrada', 'autorizado', false, 'u-ana', 'Ana Prueba', 'A-101']);
+        const readsMb = await page.evaluate(`[...document.querySelectorAll('#lastReads .cg-last')].slice(0, 1).map((r) => r.querySelector('.nm').textContent + '|' + r.querySelector('.cg-medal').textContent + '|' + r.querySelector('.cg-medal').className)`);
+        record('en "Últimas lecturas" sale con su medallon azul (DUEÑO) y el nombre corto', readsMb.length === 1 && readsMb[0].startsWith('Ana Prueba|DUEÑO|') && /owner/.test(readsMb[0]), JSON.stringify(readsMb));
+        await sleep(3300);
+        await burst('XXPROTESTGEN3B', 0);
+        await waitName('Ana Prueba');
+        ov = await overlay();
+        record('uno reemplazado por otro (aunque llegue con basura antes) dice NO VÁLIDO y no registra nada', ov.tone === 'bad' && ov.word === 'NO VÁLIDO' && /reemplazado/.test(ov.info) && /No se registró nada/.test(ov.foot), JSON.stringify(ov));
+        await page.evaluate(`document.getElementById('lectorOverlay').click()`);
+        await sleep(3300);
+        await burst('PROTESTGEN4C', 0);
+        await waitName('Código no registrado');
+        ov = await overlay();
+        record('un codigo de marbete general que no existe: NO REGISTRADO', ov.word === 'NO REGISTRADO' && ov.plate === 'PROTESTGEN4C', JSON.stringify(ov));
+        await page.evaluate(`document.getElementById('lectorOverlay').click()`);
+        await sleep(800);
+        equal('ninguno de los dos registro nada', (await all()).length, 10);
+        // El codigo escrito a mano (o la camara del telefono) usa la ventana de siempre: PROPIETARIO IDENTIFICADO con solo el nombre y el lote
+        const manual = await page.evaluate(`(async () => {
+            document.getElementById('manualCode').value = 'PROTESTGEN2A';
+            document.getElementById('formManual').dispatchEvent(new Event('submit', { cancelable: true }));
+            for (let i = 0; i < 60 && document.getElementById('resultTitle').textContent !== 'PROPIETARIO IDENTIFICADO'; i++) await new Promise((r) => setTimeout(r, 100));
+            const out = { title: document.getElementById('resultTitle').textContent, info: document.getElementById('resultInfo').innerText.replace(/\\s+/g, ' ').trim(), confirm: getComputedStyle(document.getElementById('btnConfirmEntry')).display };
+            document.getElementById('btnCloseResult').click();
+            return out;
+        })()`);
+        record('a mano: PROPIETARIO IDENTIFICADO con el nombre corto y el lote, sin estado de pago', manual.title === 'PROPIETARIO IDENTIFICADO' && /Propietario: Ana Prueba/.test(manual.info) && /Lote: A-101/.test(manual.info) && !/SOLVENTE|MOROSO/.test(manual.info), JSON.stringify(manual));
+        // Se deja como estaba (las demas pruebas cuentan los registros desde aqui)
+        for (const d of (await accessRef.get()).docs) if (d.data().name === 'Ana Prueba') await d.ref.delete();
+        for (const d of (await mbRef.get()).docs) await d.ref.delete();
+
         console.log('\nEl lector escribe en el campo de codigo');
         await sleep(3300);
         await page.evaluate(`(() => { const i = document.getElementById('manualCode'); i.value = ''; i.focus(); return true; })()`);

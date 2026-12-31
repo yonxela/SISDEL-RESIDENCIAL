@@ -1009,6 +1009,51 @@ console.log('\nEstado de cuenta en PDF: cada vecino recibe SU archivo');
     cfg = SIMULADO;
 }
 
+console.log('\nMarbete general en PDF: va como el estado de cuenta, con su propia plantilla');
+{
+    reset();
+    const pdfOf = (id) => Buffer.from(`%PDF-1.4\n% marbete general de ${id}\n${'x'.repeat(80)}\n%%EOF`);
+    const b64 = (buf) => buf.toString('base64');
+    const file = (id) => ({ residentId: id, fileName: `Marbete general ${id}.pdf`, pdf: b64(pdfOf(id)) });
+    await user('m1', { phone: '5555-7201' });
+    await user('m2', { phone: '5555-7201' });   // el mismo telefono: un propietario con dos lotes recibe un marbete por lote
+    await user('m3', { phone: '5555-7203' });
+    await R.stageFiles({ db, condominioId: CONDO, caller, data: { batchId: 'tanda-mb01', files: [file('m1'), file('m2')] } });
+    const createMb = (ids, extra = {}) => R.createCampaign({ db, whatsapp, condominioId: CONDO, caller, data: { mode: 'marbete', items: ids.map((id) => ({ residentId: id, text: `Su marbete general, ${id}` })), ...extra } });
+    await rejects('sin la tanda de archivos no se crea un envio del marbete general', () => createMb(['m1']), 'invalid-argument');
+    const c = await createMb(['m1', 'm2', 'm3'], { filesBatch: 'tanda-mb01' });
+    const cs = await camp(c.id);
+    equal('el envio es del marbete general, recuerda su tanda y omite a quien no tiene su PDF', [cs.mode, cs.filesBatch, c.pending, c.skipped, (await dest(c.id, 'm3')).reason], ['marbete', 'tanda-mb01', 2, 1, 'sin el PDF de su marbete general']);
+    await run();
+    equal('cada uno recibe SU marbete (dos lotes del mismo telefono: uno por lote)', sentLog.map((x) => [x.to, x.opts.document && x.opts.document.fileName]), [['50255557201', 'Marbete general m1.pdf'], ['50255557201', 'Marbete general m2.pdf']]);
+
+    // Con el WhatsApp oficial de Meta: la plantilla marbete_general, con el documento arriba
+    reset();
+    cfg = { channel: 'meta', metaToken: 't', metaPhoneId: 'p', metaTemplates: { estado: MT.DEFAULT_TEMPLATES.estado } };
+    await R.stageFiles({ db, condominioId: CONDO, caller, data: { batchId: 'tanda-mb02', files: [file('m1')] } });
+    await rejects('sin la plantilla del marbete general no se envia por Meta (la del estado de cuenta no sirve)', () => createMb(['m1'], { filesBatch: 'tanda-mb02' }), 'failed-precondition');
+    const META_M = { channel: 'meta', metaToken: 't', metaPhoneId: 'p', metaTemplates: { marbete: MT.DEFAULT_TEMPLATES.marbete } };
+    cfg = META_M;
+    const c2 = await R.createCampaign({ db, whatsapp, condominioId: CONDO, caller, data: { mode: 'marbete', filesBatch: 'tanda-mb02', items: [{ residentId: 'm1', vars: { nombre: 'Ana', condominio: 'La Perla', casa: 'A1' } }] } });
+    equal('con Meta el texto es el de la plantilla', (await dest(c2.id, 'm1')).text, 'Hola Ana, la administración de La Perla le envía el marbete general de su propiedad A1 en el archivo adjunto. Preséntelo en la garita para identificarse como propietario.');
+    await run();
+    equal('sale con la plantilla marbete_general, sus datos y el PDF', [sentLog[0].opts.template.name, sentLog[0].opts.params, sentLog[0].opts.document.fileName], ['marbete_general', ['Ana', 'La Perla', 'A1'], 'Marbete general m1.pdf']);
+    { const MT3 = require('../functions/src/meta-tope.js'); for (const d of (await db.collection(MT3.COL).get()).docs) await d.ref.delete(); }
+    const info = await R.connectionInfo({ db: null, whatsapp: { ...whatsapp, loadConfig: async () => META_M } });
+    equal('el estado de la conexion trae la plantilla del marbete general', info.templates.marbete && info.templates.marbete.name, 'marbete_general');
+    cfg = SIMULADO;
+
+    // A UN residente y la prueba: el PDF llega en la misma llamada
+    reset();
+    await rejects('el marbete a uno sin PDF no sale', () => R.sendOne({ db, whatsapp, condominioId: CONDO, caller, data: { residentId: 'm3', mode: 'marbete', text: 'Su marbete' } }), 'invalid-argument');
+    const r1 = await R.sendOne({ db, whatsapp, condominioId: CONDO, caller, data: { residentId: 'm3', mode: 'marbete', text: 'Su marbete general', pdf: b64(pdfOf('m3')) } });
+    equal('a uno: sale con su PDF (sin nombre de archivo, uno por defecto)', [r1.sent, sentLog[0].opts.document.fileName], [true, 'Marbete general.pdf']);
+    const log = (await condoRef.collection('recordatorios_individuales').where('residentId', '==', 'm3').get()).docs.map((d) => d.data()).find((x) => x.mode === 'marbete');
+    ok('queda anotado como marbete general', !!log && !!log.file);
+    const test = await R.sendTest({ whatsapp, data: { phone: '5555-0999', mode: 'marbete', text: '(Prueba) Su marbete general', fileName: 'Ejemplo.pdf', pdf: b64(pdfOf('m1')) } });
+    equal('la prueba lleva el PDF de ejemplo', [test.sent, sentLog[1].opts.document.fileName], [true, 'Ejemplo.pdf']);
+}
+
 await wipe();
 await condoRef.delete();
 console.log(`\nResultado: ${passed} correctas, ${failures.length} fallas`);

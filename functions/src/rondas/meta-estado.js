@@ -40,7 +40,7 @@ const DEFAULT_TEMPLATES = {
     // garita): Utilidad, con el PDF de cada vecino como documento arriba. Se crea en Meta con set-whatsapp-plantillas.mjs
     // --crear-marbete y, aprobada, se carga con --marbete. El mismo texto que manda OIKOS sin plantilla (REM_MARBETE_TEXT)
     marbete: {
-        name: 'marbete_general', language: 'es', header: 'document', params: ['nombre', 'condominio', 'casa'],
+        name: 'marbete_sin_placas_de_vehiculos', language: 'es', header: 'document', params: ['nombre', 'condominio', 'casa'],
         body: 'Hola {{1}}, la administración de {{2}} le envía el marbete general de su propiedad {{3}} en el archivo adjunto. Preséntelo en la garita para identificarse como propietario.'
     },
     // La del CHAT de OIKOS (enviada el 2026-11-27, Marketing: como Utilidad Meta la rechazaba): lo escrito en el chat, corto, como

@@ -10652,7 +10652,7 @@
         // (functions/src/rondas/meta-estado.js; var: OIKOS pinta pantallas al arrancar)
         var REM_ESTADO_TEXT = 'Hola {nombre}, la administración de {condominio} le envía el estado de cuenta de su propiedad {casa} al {fecha}, en el archivo adjunto. Saldo pendiente: {saldo}. Si ya realizó su pago, se lo agradecemos y puede ignorar este mensaje.';
         // SISDEL (2026-12-31): el mensaje que acompana al MARBETE GENERAL en PDF sin la plantilla de Meta: el mismo texto de la plantilla
-        // marbete_general (functions/src/rondas/meta-estado.js; una prueba exige que sean iguales)
+        // marbete_sin_placas_de_vehiculos (functions/src/rondas/meta-estado.js; una prueba exige que sean iguales)
         var REM_MARBETE_TEXT = 'Hola {nombre}, la administración de {condominio} le envía el marbete general de su propiedad {casa} en el archivo adjunto. Preséntelo en la garita para identificarse como propietario.';
         var remEstadoBusy = false;
         // El PDF del tipo elegido para un residente ({ pdf, fileName } o null): su estado de cuenta o su marbete general
@@ -10762,7 +10762,7 @@
             if (printAll) printAll.classList.toggle('hidden', !marbete);
             let text = '';
             let warn = false;
-            const tplName = marbete ? 'marbete_general' : 'estado_cuenta';
+            const tplName = marbete ? 'marbete_sin_placas_de_vehiculos' : 'estado_cuenta';
             const what = marbete ? 'el marbete general' : 'el estado de cuenta';
             if (!bridge) { text = 'OIKOS no está conectado al servidor de SISDEL: no se puede enviar. Con «Ver el PDF de ejemplo» descarga el de un residente.'; warn = true; }
             else if (meta && !tpl) { text = `Falta la plantilla «${tplName}» del WhatsApp oficial (Meta): mientras Meta no la apruebe y el programador no la cargue, ${what} en PDF no se puede enviar por WhatsApp.` + (marbete ? ' Mientras tanto puede descargarlos para imprimir o enviarlos uno por uno desde su WhatsApp (menú de cada residente > Marbete general).' : ''); warn = true; }

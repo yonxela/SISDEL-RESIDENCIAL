@@ -13,8 +13,8 @@
 //        (CREA en Meta la plantilla estado_cuenta, con un PDF de ejemplo arriba, y la manda a revision; no envia mensajes)
 //   node set-whatsapp-plantillas.mjs --target=prod --estado                 (carga estado_cuenta cuando Meta la APRUEBE)
 //   node set-whatsapp-plantillas.mjs --target=prod --crear-marbete --app=<ID de la app de Meta> [--waba=<ID de la cuenta>]
-//        (CREA en Meta la plantilla marbete_general, la del marbete general del propietario en PDF; no envia mensajes)
-//   node set-whatsapp-plantillas.mjs --target=prod --marbete                (carga marbete_general cuando Meta la APRUEBE)
+//        (CREA en Meta la plantilla marbete_sin_placas_de_vehiculos, la del marbete general del propietario en PDF; no envia mensajes)
+//   node set-whatsapp-plantillas.mjs --target=prod --marbete                (carga marbete_sin_placas_de_vehiculos cuando Meta la APRUEBE)
 //   node set-whatsapp-plantillas.mjs --target=prod --canal-panico=meta|ultramsg   (por donde salen las alertas de panico)
 // Alertas de panico (functions/src/rondas/panico-meta.js): alerta_panico, alerta_panico_familia y prueba_sin_novedad, con sus
 // datos fijos; con --canal-panico=meta la alerta, el aviso a familiares y la prueba salen por Meta (los recordatorios no cambian).
@@ -152,7 +152,7 @@ if (args.chat) {
 
 // La plantilla del ESTADO DE CUENTA EN PDF (estado_cuenta, pedido del usuario el 2026-11-30). Cargarla solo cuando Meta la
 // APRUEBE: desde ese momento OIKOS > Mensajes > Estado de cuenta en PDF sale por el WhatsApp oficial con el PDF arriba.
-// La del MARBETE GENERAL EN PDF (marbete_general, 2026-12-31) igual: --marbete
+// La del MARBETE GENERAL EN PDF (marbete_sin_placas_de_vehiculos, 2026-12-31) igual: --marbete
 const DOC_LABEL = { estado: 'Estado de cuenta en PDF', marbete: 'Marbete general en PDF' };
 const docKey = args.estado ? 'estado' : args.marbete ? 'marbete' : '';
 if (docKey) {

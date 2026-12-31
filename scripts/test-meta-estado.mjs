@@ -66,7 +66,7 @@ console.log('\nEstado de cuenta en PDF: plantilla con el documento arriba');
     equal('el dato fecha existe', M.VARIABLES.includes('fecha'), true);
     // El marbete general en PDF (2026-12-31): su propia plantilla con el documento arriba
     const mb = M.templateFor({ ...config, metaTemplates: { marbete: M.DEFAULT_TEMPLATES.marbete } }, 'marbete');
-    equal('la plantilla del marbete general: marbete_general, con el documento arriba y sus 3 datos (nombre, condominio y lote)', [mb && mb.name, mb && mb.header, mb && mb.params, M.bodyParamCount(mb.body)], ['marbete_general', 'document', ['nombre', 'condominio', 'casa'], 3]);
+    equal('la plantilla del marbete general: marbete_sin_placas_de_vehiculos, con el documento arriba y sus 3 datos (nombre, condominio y lote)', [mb && mb.name, mb && mb.header, mb && mb.params, M.bodyParamCount(mb.body)], ['marbete_sin_placas_de_vehiculos', 'document', ['nombre', 'condominio', 'casa'], 3]);
     equal('sin el documento arriba no sirve, y sin ella es null (no cae a la del estado de cuenta)', [M.templateFor({ ...config, metaTemplates: { marbete: { ...M.DEFAULT_TEMPLATES.marbete, header: undefined } } }, 'marbete'), M.templateFor({ ...config, metaTemplates: { estado: M.DEFAULT_TEMPLATES.estado } }, 'marbete')], [null, null]);
     equal('el nombre del archivo: sin barras ni caracteres raros y con .pdf', [M.cleanFileName('Estado de cuenta A/01: Núñez'), M.cleanFileName(''), M.cleanFileName('x.PDF')], ['Estado de cuenta A 01 Núñez.pdf', 'documento.pdf', 'x.PDF']);
     const p = M.buildTemplatePayload('502', tpl, ['Ana', 'La Perla', 'A1', '30/11/2026', 'Q10.00'], { id: 'MEDIA-1', filename: 'Estado.pdf' });

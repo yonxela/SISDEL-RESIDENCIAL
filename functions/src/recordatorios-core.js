@@ -52,7 +52,7 @@ const BATCH_ID_RE = /^[A-Za-z0-9_-]{8,40}$/;
 const modeOf = (m) => (m === 'varios' || m === 'estado' || m === 'marbete' ? m : 'mora');
 // MARBETE GENERAL EN PDF (mode 'marbete', pedido del usuario el 2026-12-31: el marbete del propietario sin placas, para identificarse
 // en la garita): va igual que el estado de cuenta (OIKOS arma el PDF de cada residente y lo sube con stageFiles; aqui se manda con su
-// plantilla de Meta, marbete_general, o por UltraMsg como archivo con el texto de pie)
+// plantilla de Meta, marbete_sin_placas_de_vehiculos, o por UltraMsg como archivo con el texto de pie)
 const isPdfMode = (m) => m === 'estado' || m === 'marbete';
 const PDF_WHAT = { estado: 'su estado de cuenta', marbete: 'su marbete general' };
 const PDF_TAG = { estado: '[Estado de cuenta en PDF]', marbete: '[Marbete general en PDF]' };
@@ -165,7 +165,7 @@ const templatesOn = (whatsapp, config) => typeof whatsapp.usesTemplates === 'fun
 function templateOrFail(whatsapp, config, mode) {
     const tpl = typeof whatsapp.templateFor === 'function' ? whatsapp.templateFor(config, mode) : null;
     if (!tpl && mode === 'estado') throw fail('failed-precondition', 'Falta la plantilla de Meta del estado de cuenta (estado_cuenta, con el PDF arriba). Pida al programador que la cree y, cuando Meta la apruebe, que la cargue (scripts/set-whatsapp-plantillas.mjs --estado).');
-    if (!tpl && mode === 'marbete') throw fail('failed-precondition', 'Falta la plantilla de Meta del marbete general (marbete_general, con el PDF arriba). Pida al programador que la cree y, cuando Meta la apruebe, que la cargue (scripts/set-whatsapp-plantillas.mjs --marbete). Mientras tanto se puede descargar para imprimir o mandar desde su WhatsApp.');
+    if (!tpl && mode === 'marbete') throw fail('failed-precondition', 'Falta la plantilla de Meta del marbete general (marbete_sin_placas_de_vehiculos, con el PDF arriba). Pida al programador que la cree y, cuando Meta la apruebe, que la cargue (scripts/set-whatsapp-plantillas.mjs --marbete). Mientras tanto se puede descargar para imprimir o mandar desde su WhatsApp.');
     if (!tpl) throw fail('failed-precondition', `Falta la plantilla de Meta para los avisos de ${mode === 'varios' ? 'mensajes varios' : 'mora'}. Pida al programador que la cargue (scripts/set-whatsapp-plantillas.mjs).`);
     return tpl;
 }

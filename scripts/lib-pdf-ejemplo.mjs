@@ -12,7 +12,7 @@ export const SAMPLE_LINES = [
     'Agradeceriamos pagar su cuota los primeros cinco dias de cada mes.'
 ];
 
-// El del marbete general del propietario (marbete_general, --crear-marbete): datos inventados
+// El del marbete general del propietario (marbete_sin_placas_de_vehiculos, --crear-marbete): datos inventados
 export const MARBETE_SAMPLE_LINES = [
     'MARBETE GENERAL - EJEMPLO',
     'Residencial Ejemplo',

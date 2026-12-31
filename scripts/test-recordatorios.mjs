@@ -1027,7 +1027,7 @@ console.log('\nMarbete general en PDF: va como el estado de cuenta, con su propi
     await run();
     equal('cada uno recibe SU marbete (dos lotes del mismo telefono: uno por lote)', sentLog.map((x) => [x.to, x.opts.document && x.opts.document.fileName]), [['50255557201', 'Marbete general m1.pdf'], ['50255557201', 'Marbete general m2.pdf']]);
 
-    // Con el WhatsApp oficial de Meta: la plantilla marbete_general, con el documento arriba
+    // Con el WhatsApp oficial de Meta: la plantilla marbete_sin_placas_de_vehiculos, con el documento arriba
     reset();
     cfg = { channel: 'meta', metaToken: 't', metaPhoneId: 'p', metaTemplates: { estado: MT.DEFAULT_TEMPLATES.estado } };
     await R.stageFiles({ db, condominioId: CONDO, caller, data: { batchId: 'tanda-mb02', files: [file('m1')] } });
@@ -1037,10 +1037,10 @@ console.log('\nMarbete general en PDF: va como el estado de cuenta, con su propi
     const c2 = await R.createCampaign({ db, whatsapp, condominioId: CONDO, caller, data: { mode: 'marbete', filesBatch: 'tanda-mb02', items: [{ residentId: 'm1', vars: { nombre: 'Ana', condominio: 'La Perla', casa: 'A1' } }] } });
     equal('con Meta el texto es el de la plantilla', (await dest(c2.id, 'm1')).text, 'Hola Ana, la administración de La Perla le envía el marbete general de su propiedad A1 en el archivo adjunto. Preséntelo en la garita para identificarse como propietario.');
     await run();
-    equal('sale con la plantilla marbete_general, sus datos y el PDF', [sentLog[0].opts.template.name, sentLog[0].opts.params, sentLog[0].opts.document.fileName], ['marbete_general', ['Ana', 'La Perla', 'A1'], 'Marbete general m1.pdf']);
+    equal('sale con la plantilla marbete_sin_placas_de_vehiculos, sus datos y el PDF', [sentLog[0].opts.template.name, sentLog[0].opts.params, sentLog[0].opts.document.fileName], ['marbete_sin_placas_de_vehiculos', ['Ana', 'La Perla', 'A1'], 'Marbete general m1.pdf']);
     { const MT3 = require('../functions/src/meta-tope.js'); for (const d of (await db.collection(MT3.COL).get()).docs) await d.ref.delete(); }
     const info = await R.connectionInfo({ db: null, whatsapp: { ...whatsapp, loadConfig: async () => META_M } });
-    equal('el estado de la conexion trae la plantilla del marbete general', info.templates.marbete && info.templates.marbete.name, 'marbete_general');
+    equal('el estado de la conexion trae la plantilla del marbete general', info.templates.marbete && info.templates.marbete.name, 'marbete_sin_placas_de_vehiculos');
     cfg = SIMULADO;
 
     // A UN residente y la prueba: el PDF llega en la misma llamada

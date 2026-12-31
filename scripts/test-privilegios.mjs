@@ -2555,7 +2555,7 @@ console.log('\nMarbete general del propietario (sin placas; al leerlo, solo un n
     const MT = require('../functions/src/rondas/meta-estado.js');
     const tpl = MT.DEFAULT_TEMPLATES.marbete;
     const asText = tpl.body.replace(/\{\{(\d+)\}\}/g, (_, n) => `{${tpl.params[Number(n) - 1]}}`);
-    equal('Mensajes masivos: sin la plantilla de Meta, el texto que acompana al marbete es el mismo de la plantilla marbete_general', (oik.match(/var REM_MARBETE_TEXT = '([^']+)';/) || [])[1], asText);
+    equal('Mensajes masivos: sin la plantilla de Meta, el texto que acompana al marbete es el mismo de la plantilla marbete_sin_placas_de_vehiculos', (oik.match(/var REM_MARBETE_TEXT = '([^']+)';/) || [])[1], asText);
     yes('Mensajes masivos: el cuarto tipo "Marbete general en PDF" solo con el privilegio; crea los codigos que faltan, arma el PDF de cada uno y envia con su tipo',
         /onclick="setReminderMode\('marbete'\)" id="rem-mode-marbete"/.test(oik) && /mode === 'marbete' && ownerMarbeteBridge\(\)/.test(oik) && /async function remPdfOf\(r\) \{ return currentRemMode === 'marbete' \? remMarbetePdfOf\(r\) : remEstadoPdfOf\(r\); \}/.test(oik)
         && /if \(mode === 'marbete'\) \{\s*paintRemEstadoPrep\('Generando los códigos de los marbetes que faltan\.\.\.', 3\);\s*if \(!\(await remMarbeteEnsure\(list\)\)\)/.test(oik) && /bridge\.start\(\{ mode, items, filesBatch: batchId/.test(oik)
